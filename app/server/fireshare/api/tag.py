@@ -5,13 +5,19 @@ from pathlib import Path
 from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from .. import db, logger, util, discord_notify
 from ..models import Video, VideoInfo, VideoView, VideoGameLink, VideoTagLink, CustomTag
 from .. import permissions as P
 from . import api
 from .decorators import require_perm
-from .helpers import cancel_pending_transcode_jobs, delete_video_files, viewer_sees_private
+from .helpers import (
+    cancel_pending_transcode_jobs,
+    delete_video_files,
+    refuse_unless_can_delete_all,
+    viewer_sees_private,
+)
 
 
 def _discord_tag_ping(video_id, tag_ids):
@@ -93,7 +99,16 @@ def create_tag():
         updated_at=datetime.utcnow(),
     )
     db.session.add(tag)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # Another request made a tag by this name after the check above, as when the
+        # same name is sent twice at once. Answer as if it had been there all along.
+        db.session.rollback()
+        existing = CustomTag.query.filter_by(name=name).first()
+        if not existing:
+            raise
+        return jsonify(existing.json()), 409
     return jsonify(tag.json()), 201
 
 
@@ -133,6 +148,11 @@ def delete_tag(tag_id):
 
     orphaned_folder_ids = set()
     if delete_videos:
+        refusal = refuse_unless_can_delete_all(
+            [link.video for link in video_links if link.video is not None], 'tag'
+        )
+        if refusal:
+            return refusal
         paths = current_app.config['PATHS']
         for link in video_links:
             video = link.video
@@ -220,7 +240,16 @@ def add_tag_to_video(video_id):
         created_at=datetime.utcnow(),
     )
     db.session.add(link)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        # A request sent at the same time linked it first; that one redraws the
+        # background.
+        db.session.rollback()
+        existing = VideoTagLink.query.filter_by(video_id=video_id, tag_id=data['tag_id']).first()
+        if not existing:
+            raise
+        return jsonify(existing.json()), 200
     _regenerate_boomerang_bg(video.video_id, video.extension, current_app.config["PROCESSED_DIRECTORY"])
     _discord_tag_ping(video.video_id, [tag.id])
     return jsonify(link.json()), 201
