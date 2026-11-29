@@ -535,21 +535,45 @@ def create_video_crop(source_path, out_path, start_time=None, end_time=None):
     return result == 0
 
 
+def has_audio_stream(path):
+    """True when the file has an audio stream, False when it has none, None when
+    ffprobe could not tell."""
+    try:
+        cmd = ['ffprobe', '-v', 'quiet', '-select_streams', 'a', '-show_entries', 'stream=index',
+               '-of', 'csv=p=0', str(path)]
+        logger.debug(f"$ {' '.join(cmd)}")
+        return bool(sp.check_output(cmd).decode('utf-8').strip())
+    except Exception as ex:
+        logger.debug(f'Could not probe {path} for audio: {ex}')
+        return None
+
+
 def create_audio_extract(source_path, out_path):
     """
     Extract a tiny mono audio-only MP3 from source_path for waveform display.
     Low bitrate + mono keeps the file small so WaveSurfer loads/decodes quickly.
     Returns True on success, False on failure.
+
+    A video with no audio track (a screen capture, an AI render) gets silence of the
+    same length instead. ffmpeg has nothing to extract from it, and without an extract
+    the editor had no timeline to set a crop on.
     """
-    cmd = [
-        'ffmpeg', '-v', 'quiet', '-y',
-        '-i', str(source_path),
-        '-vn',           # drop video
+    encode = [
         '-ac', '1',      # mono
         '-ar', '22050',  # 22 kHz sample rate (plenty for a waveform visual)
         '-b:a', '32k',   # 32 kbps — keeps file tiny
         str(out_path),
     ]
+    if has_audio_stream(source_path) is False:
+        duration = get_video_duration(source_path)
+        if not duration:
+            logger.error(f'Failed to create audio extract {str(out_path)}: {source_path} has no audio '
+                         f'and its duration is unknown')
+            return False
+        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-f', 'lavfi', '-i', 'anullsrc',
+               '-t', f'{duration:.3f}', *encode]
+    else:
+        cmd = ['ffmpeg', '-v', 'quiet', '-y', '-i', str(source_path), '-vn', *encode]
     logger.debug(f"$ {' '.join(cmd)}")
     result = sp.call(cmd)
     if result == 0:
@@ -634,8 +658,20 @@ def image_id(path: Path, mb: int = 16) -> str:
     return xxhash.xxh3_128_hexdigest(file_header)
 
 
+# libwebp refuses to encode an image wider or taller than this.
+WEBP_MAX_DIMENSION = 16383
+
+
+def _webp_ready(img):
+    """img in a mode WebP can store. convert() copies even when the mode already
+    matches, which for a very large image is hundreds of MB spent on nothing."""
+    mode = 'RGBA' if img.mode in ('RGBA', 'LA', 'P') else 'RGB'
+    return img if img.mode == mode else img.convert(mode)
+
+
 def create_image_webp(src_path: Path, out_path: Path, quality: int = 90) -> bool:
-    """Convert an image to full-quality WebP for the detail/viewer page."""
+    """Convert an image to full-quality WebP for the detail/viewer page. One wider or
+    taller than WebP allows is scaled down to fit, keeping its aspect ratio."""
     try:
         from PIL import Image as PILImage
         s = time.time()
@@ -643,7 +679,12 @@ def create_image_webp(src_path: Path, out_path: Path, quality: int = 90) -> bool
             # Handle animated GIFs — use first frame only
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
-            img = img.convert('RGBA') if img.mode in ('RGBA', 'LA', 'P') else img.convert('RGB')
+            img = _webp_ready(img)
+            if max(img.size) > WEBP_MAX_DIMENSION:
+                original_size = img.size
+                img.thumbnail((WEBP_MAX_DIMENSION, WEBP_MAX_DIMENSION), PILImage.LANCZOS)
+                logger.info(f'Scaled {src_path.name} from {original_size[0]}x{original_size[1]} to '
+                            f'{img.width}x{img.height} to fit the WebP size limit')
             img.save(str(out_path), 'WEBP', quality=quality, method=4)
         e = time.time()
         logger.debug(f'Created full-quality WebP {str(out_path)} in {e - s:.2f}s')
@@ -661,11 +702,16 @@ def create_image_thumbnail(src_path: Path, out_path: Path, max_width: int = 400,
         with PILImage.open(str(src_path)) as img:
             if hasattr(img, 'n_frames') and img.n_frames > 1:
                 img.seek(0)
-            img = img.convert('RGBA') if img.mode in ('RGBA', 'LA', 'P') else img.convert('RGB')
+            size = None
             if img.width > max_width:
-                ratio = max_width / img.width
-                new_height = int(img.height * ratio)
-                img = img.resize((max_width, new_height))
+                size = (max_width, max(1, int(img.height * max_width / img.width)))
+                # A JPEG can decode straight to 1/2, 1/4 or 1/8 of its size, so a very
+                # large photo never has to be held in memory at full resolution just to
+                # make a 400px card. Other formats ignore this.
+                img.draft(None, size)
+            img = _webp_ready(img)
+            if size and img.size != size:
+                img = img.resize(size)
             img.save(str(out_path), 'WEBP', quality=quality, method=4)
         e = time.time()
         logger.debug(f'Created thumbnail {str(out_path)} in {e - s:.2f}s')

@@ -6,16 +6,13 @@ import {
   CircularProgress,
   IconButton,
   InputAdornment,
-  Popover,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material'
 import TagChip from '../ui/TagChip'
-import { DayPicker } from 'react-day-picker'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import AccessTimeIcon from '@mui/icons-material/AccessTime'
-import CalendarMonthIcon from '@mui/icons-material/CalendarMonth'
 import CloseIcon from '@mui/icons-material/Close'
 import CheckIcon from '@mui/icons-material/Check'
 import LinkIcon from '@mui/icons-material/Link'
@@ -25,7 +22,6 @@ import LockIcon from '@mui/icons-material/Lock'
 import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import PhotoCameraIcon from '@mui/icons-material/PhotoCamera'
-import './datepicker-dark.css'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import {
@@ -40,7 +36,8 @@ import {
   getSetting,
   getPosterUrl as getVideoPosterUrl,
 } from '../../common/utils'
-import { ConfigService, VideoService, GameService, TagService } from '../../services'
+import { loadUiConfig } from '../../common/uiConfig'
+import { VideoService, GameService, TagService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
 import VideoJSPlayer from '../player/VideoJSPlayer'
 import SuggestionCard from '../cards/SuggestionCard'
@@ -58,94 +55,12 @@ import MediaModalShell, {
   panelButtonSx,
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
+import DateField from './DateField'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
 const APP_ORIGIN = window.location.origin
 
-
-const timeInputStyle = {
-  background: '#FFFFFF0D',
-  border: '1px solid #FFFFFF26',
-  borderRadius: 6,
-  color: 'white',
-  fontSize: 13,
-  padding: '4px 8px',
-  colorScheme: 'dark',
-  flex: 1,
-}
-
-const DateField = ({ selectedDate, selectedTime, onDateChange, onTimeChange }) => {
-  const [anchor, setAnchor] = React.useState(null)
-  const display = selectedDate
-    ? selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-      (selectedTime ? ` at ${selectedTime}` : '')
-    : null
-  return (
-    <>
-      <Box
-        onClick={(e) => setAnchor(e.currentTarget)}
-        sx={{ ...rowBoxSx, cursor: 'pointer', py: 1.1, '&:hover': { borderColor: '#FFFFFF55' } }}
-      >
-        <CalendarMonthIcon sx={{ color: '#FFFFFF66', fontSize: 20 }} />
-        <Typography sx={{ color: display ? 'white' : '#FFFFFF4D', fontSize: 14, flex: 1 }}>
-          {display || 'Pick a date…'}
-        </Typography>
-        {selectedDate && (
-          <IconButton
-            size="small"
-            onClick={(e) => {
-              e.stopPropagation()
-              onDateChange(null)
-              onTimeChange('')
-            }}
-            sx={{ color: '#FFFFFF66', '&:hover': { color: 'white' }, p: 0.25 }}
-          >
-            <CloseIcon sx={{ fontSize: 16 }} />
-          </IconButton>
-        )}
-      </Box>
-      <Popover
-        open={Boolean(anchor)}
-        anchorEl={anchor}
-        onClose={() => setAnchor(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { bgcolor: 'transparent', boxShadow: 'none', mt: 0.5 } } }}
-      >
-        <div className="fireshare-rdp">
-          <DayPicker
-            animate
-            mode="single"
-            selected={selectedDate}
-            onSelect={(d) => onDateChange(d || null)}
-            defaultMonth={selectedDate || new Date()}
-            captionLayout="dropdown"
-            startMonth={new Date(1970, 0)}
-            endMonth={new Date(new Date().getFullYear() + 1, 11)}
-          />
-          <Box sx={{ px: 1, pb: 1, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Typography sx={{ color: '#FFFFFFB3', fontSize: 13 }}>Time</Typography>
-            <input
-              type="time"
-              value={selectedTime}
-              onChange={(e) => onTimeChange(e.target.value)}
-              style={timeInputStyle}
-            />
-            <Button
-              size="small"
-              variant="contained"
-              onClick={() => setAnchor(null)}
-              sx={{ bgcolor: '#3399FF', '&:hover': { bgcolor: '#1976D2' }, minWidth: 60 }}
-            >
-              Done
-            </Button>
-          </Box>
-        </div>
-      </Popover>
-    </>
-  )
-}
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -170,7 +85,9 @@ const VideoModal = ({
   const [vid, setVideo] = React.useState(null)
   const [viewAdded, setViewAdded] = React.useState(false)
   const [alert, setAlert] = React.useState({ open: false, type: 'info', message: '' })
-  const [autoplay, setAutoplay] = useState(false)
+  // The public config; the player waits for it, since it holds autoplay and the
+  // default quality and both are taken when the player mounts.
+  const [uiConfig, setUiConfig] = useState(null)
   const [selectedGame, setSelectedGame] = React.useState(null)
   const [editMode, setEditMode] = React.useState(false)
   const [hasPassword, setHasPassword] = React.useState(false)
@@ -226,16 +143,33 @@ const VideoModal = ({
   }
 
   useEffect(() => {
-    const fetchConfig = async () => {
-      try {
-        const result = await ConfigService.getConfig()
-        setAutoplay(result.data?.autoplay || false)
-      } catch (error) {
+    let cancelled = false
+    loadUiConfig()
+      .catch((error) => {
         console.error('Error fetching config:', error)
-      }
+        return {}
+      })
+      .then((config) => {
+        if (!cancelled) setUiConfig(config)
+      })
+    return () => {
+      cancelled = true
     }
-    fetchConfig()
   }, [])
+
+  // Built once per video and mode rather than on every render. Picking the other
+  // Source variant by hand is remembered, and a list rebuilt from that would reorder
+  // under the player and send it back to its starting source.
+  const sources = React.useMemo(
+    () =>
+      vid && uiConfig
+        ? getVideoSources(vid.video_id, vid.info, vid.extension, {
+            forceOriginal: editMode,
+            defaultQuality: uiConfig.default_quality,
+          })
+        : null,
+    [vid, editMode, uiConfig],
+  )
 
   React.useEffect(() => {
     let cancelled = false
@@ -372,9 +306,9 @@ const VideoModal = ({
       let tagId = tag.id
       if (!tagId) {
         // Create the tag if it doesn't exist yet
-        const res = await TagService.createTag({ name: tag.name })
+        const res = await TagService.findOrCreateTag(tag.name)
         tagId = res.data.id
-        setAllTags((prev) => [...prev, res.data])
+        setAllTags((prev) => (prev.some((t) => t.id === res.data.id) ? prev : [...prev, res.data]))
       }
       await TagService.addTagToVideo(vid.video_id, tagId)
       const updatedTags = (await TagService.getVideoTags(vid.video_id)).data
@@ -636,21 +570,23 @@ const VideoModal = ({
         }}
         stage={
           <>
-            <VideoJSPlayer
-              key={`${vid.video_id}-${playerVersion}`}
-              sources={getVideoSources(vid.video_id, vid?.info, vid.extension, { forceOriginal: editMode })}
-              poster={getPosterUrl()}
-              autoplay={autoplay}
-              controls={true}
-              onTimeUpdate={handleTimeUpdate}
-              onReady={(player) => {
-                playerRef.current = player
-              }}
-              startTime={getResumeTime(vid.video_id, vid.info?.duration)}
-              fill={true}
-              fluid={false}
-              playsinline={true}
-            />
+            {sources && (
+              <VideoJSPlayer
+                key={`${vid.video_id}-${playerVersion}`}
+                sources={sources}
+                poster={getPosterUrl()}
+                autoplay={uiConfig?.autoplay || false}
+                controls={true}
+                onTimeUpdate={handleTimeUpdate}
+                onReady={(player) => {
+                  playerRef.current = player
+                }}
+                startTime={getResumeTime(vid.video_id, vid.info?.duration)}
+                fill={true}
+                fluid={false}
+                playsinline={true}
+              />
+            )}
             {cropProcessing && (
               <Box
                 sx={{
