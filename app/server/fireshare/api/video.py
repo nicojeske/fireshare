@@ -29,6 +29,7 @@ from .helpers import (
     cancel_pending_transcode_jobs,
     delete_video_files,
     get_video_path,
+    home_feed_own_uploads_only,
     resolve_media_subfolder,
     viewer_sees_private,
 )
@@ -284,8 +285,13 @@ def get_videos():
     if sort not in allowed_sorts:
         return jsonify({"error": "Invalid sort parameter"}), 400
 
+    own_uploads_only = home_feed_own_uploads_only(request.args.get('feed'))
     query = Video.query.join(VideoInfo)
-    if not viewer_sees_private():
+    if own_uploads_only:
+        # Everything left is the requester's own, and you always see your own
+        # private uploads (as on your profile), view_private or not.
+        query = query.filter(Video.uploaded_by == current_user.id)
+    elif not viewer_sees_private():
         query = query.filter(VideoInfo.private.is_(False))
 
     if "views" in sort:
@@ -307,7 +313,7 @@ def get_videos():
     if sort == 'views desc':
         videos_json = sorted(videos_json, key=lambda d: d['view_count'], reverse=True)
 
-    return jsonify({"videos": videos_json})
+    return jsonify({"videos": videos_json, "own_uploads_only": own_uploads_only})
 
 
 @api.route('/api/video/random')
@@ -810,34 +816,63 @@ def handle_video_details(id):
             }), 404
 
 
+def _derived_dir(video):
+    """A video's derived directory, built from the id stored in the database rather
+    than the one in the request, so a crafted id such as ../../x can't point it
+    anywhere else on disk."""
+    return Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video.video_id)
+
+
+def _uncut_original_access(video_id):
+    """The video when the current user may have its uncut original, else an error response.
+
+    The uncut original still holds whatever the owner cropped out, so having it is an
+    editing capability rather than a viewing one. This is the same check nginx makes on
+    /_content/video-raw/ (nginx_video_auth_admin): signed in, with edit permission on
+    this video. The media password doesn't open it.
+    """
+    if not current_user.is_authenticated:
+        return None, Response(status=403)
+    video, _, error = _editable_video(video_id)
+    return video, error
+
+
 @api.route('/api/video/poster', methods=['GET'])
 def get_video_poster():
-    video_id = request.args['id']
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
+    # Only a video that exists has a poster to serve. Joining the raw id into the
+    # path let ?id=../../x read a poster.jpg from anywhere the app could reach.
+    video = Video.query.filter_by(video_id=request.args['id']).first()
+    if not video:
+        return Response(status=404)
+    video_id = video.video_id
+    derived_dir = _derived_dir(video)
     custom_poster_path = derived_dir / "custom_poster.webp"
     jpg_poster_path = derived_dir / "poster.jpg"
 
+    # A missing file is a 404, not a 500: the boomerang is only made for tagged
+    # videos, and the poster doesn't exist until processing has finished.
     if request.args.get('animated'):
-        mp4_path = derived_dir / "boomerang-preview.mp4"
-        webm_path = derived_dir / "boomerang-preview.webm"
-        if mp4_path.exists():
-            response = send_file(mp4_path, mimetype='video/mp4')
-        else:
-            response = send_file(webm_path, mimetype='video/webm')
-        return add_cache_headers(response, video_id)
-    elif custom_poster_path.exists():
+        for path, mimetype in ((derived_dir / "boomerang-preview.mp4", 'video/mp4'),
+                               (derived_dir / "boomerang-preview.webm", 'video/webm')):
+            if path.exists():
+                return add_cache_headers(send_file(path, mimetype=mimetype), video_id)
+        return Response(status=404)
+    if custom_poster_path.exists():
         response = send_file(custom_poster_path, mimetype='image/webp')
         return add_poster_cache_headers(response, f'{video_id}-custom')
-    else:
-        response = send_file(jpg_poster_path, mimetype='image/jpg')
+    if jpg_poster_path.exists():
+        response = send_file(jpg_poster_path, mimetype='image/jpeg')
         return add_poster_cache_headers(response, f'{video_id}-generated')
+    return Response(status=404)
 
 
 @api.route('/api/video/<video_id>/poster/custom', methods=['POST'])
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def upload_custom_poster(video_id):
     _v = Video.query.filter_by(video_id=video_id).first()
-    if _v and not current_user.can_modify(_v, 'edit'):
+    if not _v:
+        return jsonify({'message': 'Video not found'}), 404
+    if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
     if 'file' not in request.files:
         return jsonify({'message': 'No file provided'}), 400
@@ -849,7 +884,7 @@ def upload_custom_poster(video_id):
     if file.content_type not in allowed_types:
         return jsonify({'message': 'Invalid file type. Allowed: JPEG, PNG, WebP'}), 400
 
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
+    derived_dir = _derived_dir(_v)
     if not derived_dir.exists():
         return jsonify({'message': 'Video derived directory not found'}), 404
 
@@ -865,7 +900,10 @@ def upload_custom_poster(video_id):
     os.close(out_fd)
     try:
         file.save(tmp_path)
-        cmd = ['ffmpeg', '-y', '-i', tmp_path, out_path]
+        # One frame only. The content type is the client's word, and ffmpeg decodes
+        # whatever it is given, so without a limit a video or an animated image
+        # was converted in full, in this request, into an animated poster.
+        cmd = ['ffmpeg', '-y', '-i', tmp_path, '-frames:v', '1', out_path]
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             current_app.logger.error("ffmpeg failed for custom poster: %s", result.stderr)
@@ -888,10 +926,11 @@ def upload_custom_poster(video_id):
 @require_perm(P.EDIT_OWN, P.EDIT_ANY)
 def delete_custom_poster(video_id):
     _v = Video.query.filter_by(video_id=video_id).first()
-    if _v and not current_user.can_modify(_v, 'edit'):
+    if not _v:
+        return jsonify({'message': 'Video not found'}), 404
+    if not current_user.can_modify(_v, 'edit'):
         return Response(status=403, response='You can only edit your own uploads.')
-    derived_dir = Path(current_app.config["PROCESSED_DIRECTORY"], "derived", video_id)
-    custom_poster_path = derived_dir / "custom_poster.webp"
+    custom_poster_path = _derived_dir(_v) / "custom_poster.webp"
     if custom_poster_path.exists():
         custom_poster_path.unlink()
     return Response(status=200)
@@ -916,18 +955,16 @@ def get_video_views(video_id):
 
 @api.route('/api/video/original')
 def get_original_video():
-    """Serves the original unmodified video file, bypassing any crop. Used by the waveform editor."""
-    video_id = request.args.get('id')
-    subid = request.args.get('subid')
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
-            return Response(status=403)
+    """Serves the original unmodified video file, bypassing any crop: Flask's counterpart
+    to nginx's /_content/video-raw/, which the editor plays when Flask serves media."""
+    video, error = _uncut_original_access(request.args.get('id'))
+    if error:
+        return error
     try:
-        video_path = get_video_path(video_id, subid, quality=None)
+        video_path = get_video_path(video.video_id, request.args.get('subid'), quality=None)
         return send_file(video_path, mimetype='video/mp4', conditional=True)
     except Exception as e:
-        logger.error(f"Error serving original video {video_id}: {e}")
+        logger.error(f"Error serving original video {video.video_id}: {e}")
         return Response(status=404)
 
 
@@ -937,21 +974,21 @@ def get_video_audio():
     Serves a tiny mono MP3 extract of the original video, used by the waveform editor.
     The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
+    It is cut from the uncut original, so it carries the audio of anything the owner
+    cropped out, and asks for the same edit permission as the original itself.
     """
     video_id = request.args.get('id')
     if not video_id:
         return Response(status=400)
-    if not current_user.is_authenticated:
-        video_info = VideoInfo.query.filter_by(video_id=video_id).first()
-        if video_info and video_info.password_hash and not _is_session_unlocked(video_id):
-            return Response(status=403)
+    video, error = _uncut_original_access(video_id)
+    if error:
+        return error
     try:
-        paths = current_app.config['PATHS']
-        derived_dir = paths['processed'] / 'derived' / video_id
-        audio_path = derived_dir / f'{video_id}-audio.mp3'
+        derived_dir = _derived_dir(video)
+        audio_path = derived_dir / f'{video.video_id}-audio.mp3'
 
         if not audio_path.exists():
-            video_path = get_video_path(video_id, subid=None, quality=None)
+            video_path = get_video_path(video.video_id, subid=None, quality=None)
             derived_dir.mkdir(parents=True, exist_ok=True)
             if not util.create_audio_extract(video_path, audio_path):
                 return Response(status=500)
@@ -1063,6 +1100,9 @@ def nginx_video_auth():
     video_info = VideoInfo.query.filter_by(video_id=video_id).first()
     if not video_info or not video_info.password_hash:
         return '', 200
+    # The media password is for visitors without an account: the people the owner shares
+    # a link with. Signed-in accounts never need it, here or in any route that checks it,
+    # so a signed-in user playing a password-protected video is expected, not a bypass.
     if current_user.is_authenticated:
         return '', 200
     unlocked = session.get('unlocked_videos', {})
@@ -1074,6 +1114,11 @@ def nginx_video_auth():
 
 
 def _is_session_unlocked(video_id):
+    """Whether this browser entered the video's media password in the last hour.
+
+    Only asked for visitors who aren't signed in. The media password is for the people
+    an owner shares a link with; signed-in accounts don't need it (see nginx_video_auth).
+    """
     unlocked = session.get('unlocked_videos', {})
     if not isinstance(unlocked, dict):
         return False
@@ -1081,11 +1126,19 @@ def _is_session_unlocked(video_id):
     return bool(ts and (_time.time() - ts) < 3600)
 
 
+# The qualities the player can ask /api/video for. Anything else, including no quality,
+# gets the crop when there is one and the original when there is not, as nginx's
+# /_content/video/ does. The uncut original of a cropped video is /api/video/original.
+_PLAYER_QUALITIES = ('480p', '720p', '1080p', 'sdr', 'cropped')
+
+
 @api.route('/api/video')
 def get_video():
     video_id = request.args.get('id')
     subid = request.args.get('subid')
-    quality = request.args.get('quality')  # Support quality parameter (720p, 1080p, cropped)
+    quality = request.args.get('quality')
+    if quality not in _PLAYER_QUALITIES:
+        quality = 'cropped'
     if not current_user.is_authenticated:
         video_info = VideoInfo.query.filter_by(video_id=video_id).first()
         if video_info and video_info.password_hash:
