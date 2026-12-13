@@ -5,7 +5,7 @@ Usage: python score_stt.py <data_dir>"""
 import json, re, sys, pathlib, itertools, collections
 import jiwer
 data = pathlib.Path(sys.argv[1])
-SYS = ["scribe", "scribe-kt", "aai", "gemini-transcribe", "voxtral", "local-turbo-de-t8", "local-turbo-de-t8-prompt"]
+SYS = ["scribe3", "scribe3-kt", "scribe", "scribe-kt", "aai", "gemini-transcribe", "voxtral", "local-turbo-de-t8", "local-turbo-de-t8-prompt"]
 ids = [l.split()[0] for l in open(data / "clips.txt") if "eval" in l]
 
 def norm(t):

@@ -68,10 +68,12 @@ for vid in ids:
     j = r.json()
     if r.status_code != 200 or "choices" not in j:
         print(vid, r.status_code, str(j)[:300]); continue
-    txt = j["choices"][0]["message"]["content"]
+    txt = j["choices"][0]["message"]["content"] or ""
+    if not txt.strip():
+        print(vid, "EMPTY reply", j["choices"][0].get("finish_reason")); continue
     try:
         parsed = json.loads(txt[txt.index("{"):txt.rindex("}") + 1])
-    except ValueError:
+    except (ValueError, json.JSONDecodeError):
         parsed = None
     dest.write_text(json.dumps({"model": model, "mode": mode, "wall_s": wall, "usage": j.get("usage"), "parsed": parsed, "raw": txt}, ensure_ascii=False, indent=1))
     print(vid, f"{wall:.1f}s", "cost", (j.get("usage") or {}).get("cost"), "ok" if parsed else "PARSE FAIL")
