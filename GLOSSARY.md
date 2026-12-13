@@ -1,0 +1,59 @@
+# Fireshare (fork)
+
+A self-hosted library of gaming clips shared within a friend group, extended in this fork toward LLM-assisted highlight compilations.
+
+## Language
+
+### Library
+
+**Clip**:
+A single recorded gameplay video in the library, with its trim, crop, game and tags.
+_Avoid_: Video (except when naming the code model), recording
+
+**Uploader**:
+The account a clip was uploaded through. Often a shared account, so it says nothing about whose recording the clip is.
+_Avoid_: Owner, author
+
+**Recorder**:
+The person whose screen and point of view a clip shows; often unknown. Two clips of the same moment from different Recorders are duplicate POVs.
+_Avoid_: Uploader (a different thing), POV owner
+
+**Group Lore**:
+The friend group's running gags, nicknames and who's who, written down by hand so that an LLM can understand in-jokes and names.
+_Avoid_: Context (overloaded), prompt
+
+### Clip context
+
+**Clip Context**:
+Everything known about what happens inside a clip, gathered so an LLM can judge it without watching it.
+_Avoid_: Metadata (too broad), clip info
+
+**Key Moment**:
+The span inside a clip that carries its point: from the setup, through the payoff, to the end of the reaction.
+_Avoid_: Highlight (the whole clip already is one), segment
+
+**Enrichment**:
+Deriving clip context from a clip's audio and frames.
+_Avoid_: Analysis, processing, tagging
+
+**Transcript**:
+The time-coded speech in a clip, split into turns by speaker.
+_Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
+
+**Speaker**:
+A distinct voice in a clip's transcript, named as a user when identifiable and anonymous otherwise.
+_Avoid_: Player, participant
+
+### Compilation
+
+**Highlight Compilation**:
+A single video cut together from moments of several clips, such as a session recap or funny-moments reel.
+_Avoid_: Montage (a style, not the thing), highlight video, reel
+
+**Edit Plan**:
+The LLM's proposal for a highlight compilation (which clip moments, in what order, with which transitions and captions) that a human reviews before it is rendered.
+_Avoid_: EDL, script, timeline
+
+**Caption**:
+Text burned into a highlight compilation for viewers.
+_Avoid_: Subtitle, transcript
