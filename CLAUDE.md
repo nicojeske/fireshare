@@ -8,6 +8,8 @@ This is the `nicojeske/fireshare` fork of `fireshare-app/fireshare`. Claude work
 
 When a skill needs an answer from the user (grilling sessions, `/grill-me`, `/grill-with-docs`, `/triage`, `/to-spec`, and the mattpocock skills generally), ask with the `AskUserQuestion` tool, not in plain text. Lead with the recommended option, marked "(Recommended)". Fall back to plain text only for open-ended answers that no set of options can capture.
 
+This overrides any text format a skill prescribes. The `grilling` skill's ❓/➡️ round format, for example, is never written out as text: each question in a round goes through `AskUserQuestion` (at most 4 per call; split bigger rounds over several calls). Put the facts the questions depend on in a short message first.
+
 ### Issue tracker
 
 Issues live in GitHub Issues on the fork `nicojeske/fireshare`, never upstream. See `docs/agents/issue-tracker.md`.

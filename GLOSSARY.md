@@ -15,7 +15,7 @@ The account a clip was uploaded through. Often a shared account, so it says noth
 _Avoid_: Owner, author
 
 **Recorder**:
-The person whose screen and point of view a clip shows; often unknown. Two clips of the same moment from different Recorders are duplicate POVs.
+The person whose screen and point of view a clip shows: the Uploader when the Uploader is a person's own account, unknown otherwise. Two clips of the same moment from different Recorders are duplicate POVs.
 _Avoid_: Uploader (a different thing), POV owner
 
 **Gaming night**:
@@ -27,6 +27,10 @@ The friend group's running gags, nicknames and who's who, written down by hand s
 _Avoid_: Context (overloaded), prompt
 
 ### Clip context
+
+**Source Note**:
+What the tool a clip came from said about it at upload (its highlight kind, the reason it was picked, a quote), kept as a hint for the LLM, never as fact.
+_Avoid_: Seed context, highlight data
 
 **Clip Context**:
 Everything known about what happens inside a clip, gathered so an LLM can judge it without watching it.
