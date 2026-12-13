@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Speaker labels</title>
+<style>
+  :root { color-scheme: dark; --bg:#16181c; --panel:#1f2228; --line:#2c3038; --text:#e6e6e6; --dim:#8b919c; --accent:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); display:grid; grid-template-columns:260px 1fr; height:100vh; }
+  nav { border-right:1px solid var(--line); overflow:auto; }
+  nav h1 { font-size:13px; font-weight:600; margin:12px 14px 4px; }
+  nav .progress { color:var(--dim); font-size:12px; margin:0 14px 8px; }
+  nav a { display:block; padding:5px 14px; color:var(--text); text-decoration:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  nav a.cur { background:var(--panel); }
+  nav a.done::before { content:"✓ "; color:#6c6; }
+  nav a:not(.done)::before { content:"· "; color:var(--dim); }
+  main { overflow:auto; padding:14px 20px 40px; display:grid; grid-template-columns:minmax(0,1.3fr) minmax(320px,1fr); gap:18px; align-content:start; }
+  h2 { margin:0 0 2px; font-size:18px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:10px; }
+  video { width:100%; max-height:52vh; background:#000; border-radius:4px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--c); border-radius:4px; padding:8px 10px; margin-bottom:8px; }
+  .card .top { display:flex; gap:8px; align-items:center; }
+  .card .lab { font-weight:600; }
+  .card .secs { color:var(--dim); font-size:12px; }
+  .card .pre { color:#e0b85a; font-size:12px; }
+  .card input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:3px; padding:4px 6px; font:inherit; }
+  .chips { margin-top:6px; display:flex; flex-wrap:wrap; gap:4px; }
+  button { background:#2b3039; color:var(--text); border:1px solid var(--line); border-radius:3px; padding:3px 8px; font:inherit; font-size:12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); color:#000; }
+  button.save { font-size:14px; padding:6px 14px; background:var(--accent); color:#000; font-weight:600; }
+  .tx { max-height:calc(100vh - 120px); overflow:auto; }
+  .line { padding:3px 6px; border-left:3px solid var(--c); margin-bottom:2px; cursor:pointer; border-radius:2px; }
+  .line:hover { background:var(--panel); }
+  .line.now { background:#2a3240; }
+  .line .t { color:var(--dim); font-size:11px; margin-right:6px; font-variant-numeric:tabular-nums; }
+  .line .s { font-size:11px; color:var(--c); margin-right:6px; }
+  textarea { width:100%; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:3px; font:inherit; padding:6px; }
+  .help { color:var(--dim); font-size:12px; margin-top:8px; }
+  .msg { color:#6c6; margin-left:10px; }
+</style>
+</head>
+<body>
+<nav><h1>Speaker labels</h1><div class="progress" id="progress"></div><div id="list"></div></nav>
+<main>
+  <section>
+    <h2 id="title"></h2><div class="sub" id="sub"></div>
+    <video id="v" controls preload="auto"></video>
+    <div class="help">Name each Scribe Speaker. <b>mixed</b> = one label holds two or more people, <b>?</b> = a person you can't tell, <b>not a person</b> = game voice, NPC, music. Yellow text is a suggestion from the bake-off sheets: check it, then save. Keys: <b>Ctrl+S</b> save and next, <b>Space</b> play/pause (outside a text box).</div>
+    <div id="cards" style="margin-top:10px"></div>
+    <textarea id="note" rows="2" placeholder="Note (optional): diarization trouble, a Speaker split in two, etc."></textarea>
+    <div style="margin-top:8px"><button class="save" id="save">Save and next</button><span class="msg" id="msg"></span></div>
+  </section>
+  <section><div class="sub">Transcript (click a line to jump)</div><div class="tx" id="tx"></div></section>
+</main>
+<script>
+const COLORS = ["#5aa9ff","#e0805a","#6ccf7a","#c78cf2","#e0c45a","#5ad6d0","#f06292","#a1887f"];
+const EXTRA = ["mixed","?","not a person"];
+let roster = [], clips = [], cur = null, data = null, stopAt = null;
+const $ = id => document.getElementById(id);
+const v = $("v");
+const fmt = s => s.toFixed(1);
+
+async function loadList() {
+  const r = await (await fetch("/api/clips")).json(); roster = r.roster; clips = r.clips;
+  $("progress").textContent = `${clips.filter(c => c.done).length} / ${clips.length} labelled`;
+  $("list").innerHTML = clips.map(c => `<a href="#${c.id}" data-id="${c.id}" class="${c.done ? "done" : ""} ${c.id === cur ? "cur" : ""}">${esc(c.title)}</a>`).join("");
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function open(id) {
+  cur = id; await loadList();
+  data = await (await fetch("/api/clip/" + id)).json();
+  $("title").textContent = data.title;
+  $("sub").textContent = [data.game, data.uploaded, data.duration ? Math.round(data.duration) + " s" : ""].filter(Boolean).join(" · ");
+  v.src = "/video/" + id; $("msg").textContent = "";
+  if (data.missing) { $("cards").innerHTML = "<p>No transcript for this clip yet.</p>"; $("tx").innerHTML = ""; return; }
+  const color = s => COLORS[data.speakers.indexOf(s) % COLORS.length];
+  const saved = data.saved ? data.saved.speakers : {};
+  $("cards").innerHTML = data.speakers.map(s => {
+    const pre = data.prefill[s], val = saved[s] ?? "";
+    return `<div class="card" style="--c:${color(s)}" data-s="${s}">
+      <div class="top"><span class="lab">${s}</span><span class="secs">${fmt(data.seconds[s])} s</span>
+        <button data-play="${s}">▶ longest turn</button>
+        <input list="names" value="${esc(val)}" placeholder="${pre ? esc(pre) : "name"}">
+        ${pre && !data.saved ? `<span class="pre">suggested: ${esc(pre)}</span>` : ""}</div>
+      <div class="chips">${roster.concat(EXTRA).map(n => `<button data-n="${esc(n)}" class="${val === n ? "on" : ""}">${esc(n)}</button>`).join("")}</div></div>`;
+  }).join("") + `<datalist id="names">${roster.concat(EXTRA).map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
+  if (!data.saved) document.querySelectorAll(".card").forEach(c => { const p = data.prefill[c.dataset.s]; if (p) setName(c, p); });
+  $("note").value = data.saved ? data.saved.note : "";
+  $("tx").innerHTML = data.turns.map((t, i) => `<div class="line" style="--c:${color(t.speaker)}" data-i="${i}">
+    <span class="t">${fmt(t.start)}</span><span class="s">${t.speaker.replace("speaker_", "S")}</span>${esc(t.text)}</div>`).join("");
+}
+function setName(card, n) {
+  card.querySelector("input").value = n;
+  card.querySelectorAll(".chips button").forEach(b => b.classList.toggle("on", b.dataset.n === n));
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"), line = e.target.closest(".line"), a = e.target.closest("nav a");
+  if (a) { e.preventDefault(); location.hash = a.dataset.id; return; }
+  if (line) { const t = data.turns[+line.dataset.i]; stopAt = null; v.currentTime = Math.max(0, t.start - 0.2); v.play(); return; }
+  if (!b) return;
+  if (b.dataset.n) setName(b.closest(".card"), b.dataset.n);
+  if (b.dataset.play) { const [s, en] = data.longest[b.dataset.play]; v.currentTime = Math.max(0, s - 0.2); stopAt = en + 0.3; v.play(); }
+  if (b.id === "save") save();
+});
+document.addEventListener("input", e => { if (e.target.matches(".card input")) setName(e.target.closest(".card"), e.target.value); });
+v.addEventListener("timeupdate", () => {
+  if (stopAt !== null && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
+  if (!data || !data.turns) return;
+  document.querySelectorAll(".line").forEach(l => { const t = data.turns[+l.dataset.i]; l.classList.toggle("now", v.currentTime >= t.start && v.currentTime <= t.end + 0.3); });
+});
+async function save() {
+  if (!data || data.missing) return;
+  const speakers = {}; let empty = 0;
+  document.querySelectorAll(".card").forEach(c => { const n = c.querySelector("input").value.trim(); if (n) speakers[c.dataset.s] = n; else empty++; });
+  if (empty && !confirm(`${empty} Speaker(s) without a name. Save anyway?`)) return;
+  await fetch("/api/clip/" + cur, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ speakers, note: $("note").value }) });
+  await loadList();
+  const i = clips.findIndex(c => c.id === cur);
+  const next = clips.slice(i + 1).concat(clips.slice(0, i)).find(c => !c.done);
+  if (next) location.hash = next.id; else $("msg").textContent = "Saved. All clips labelled.";
+}
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); }
+  if (e.key === " " && !e.target.matches("input,textarea,button")) { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+});
+window.addEventListener("hashchange", () => open(location.hash.slice(1)));
+loadList().then(() => open(location.hash.slice(1) || (clips.find(c => !c.done) || clips[0]).id));
+</script>
+</body>
+</html>
