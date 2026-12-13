@@ -51,7 +51,7 @@ for vid, t in tags.items():
             continue
         k = p.get("key_moment") or {}
         kind = "both" if p.get("recap_worthy") and p.get("funny_score", 0) >= 6 else ("funny" if p.get("funny_score", 0) >= 6 else "recap")
-        L.append(f"- moment {k.get('setup_start')}-{k.get('payoff')}-{k.get('reaction_end')} {kind}: {p.get('summary', '')[:160]}  <!-- {mod.split('__')[1]} -->")
+        L.append(f"- moment {k.get('setup_start')}-{k.get('payoff')}-{k.get('reaction_end')} {kind}: {p.get('summary', '')}  <!-- {mod.split('__')[1]} -->")
         events += [(e.get("t", 0), e.get("type"), e.get("desc"), mod.split("__")[1]) for e in p.get("visual_events", [])]
     L += ["", "## events", ""] + [f"- event {t} {ty}: {d}  <!-- {mo} -->" for t, ty, d, mo in sorted(events, key=lambda e: float(e[0] or 0))]
     L += ["", "## verdict", "", "funny: ?   recap_worthy: ?", ""]

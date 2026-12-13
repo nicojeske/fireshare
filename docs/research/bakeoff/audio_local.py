@@ -1,6 +1,6 @@
 """Bake-off: local audio cues (ebur128 loudness jumps, YAMNet events) and duplicate-POV detection.
 
-Usage: CUDA_VISIBLE_DEVICES= python audio_local.py <data_dir> cues|dupes
+Usage: CUDA_VISIBLE_DEVICES= python audio_local.py <data_dir> cues|dupes [--all]
 cues  -> <data_dir>/out/cues/<id>.json  (eval clips)
 dupes -> <data_dir>/out/dupes.json      (all clips: pairwise audio cross-correlation)
 """
@@ -38,7 +38,7 @@ if mode == "cues":
     out = data / "out" / "cues"; out.mkdir(parents=True, exist_ok=True)
     tl = ty = dur = 0
     for vid, tags in clips:
-        if "eval" not in tags:
+        if (out / f"{vid}.json").exists() or ("eval" not in tags and "--all" not in sys.argv):
             continue
         t0 = time.time(); t, m = loudness(vid); tl += time.time() - t0
         audio, _ = sf.read(data / "wav" / f"{vid}.wav", dtype="float32"); dur += len(audio) / 16000
