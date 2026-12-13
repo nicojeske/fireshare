@@ -18,6 +18,10 @@ _Avoid_: Owner, author
 The person whose screen and point of view a clip shows; often unknown. Two clips of the same moment from different Recorders are duplicate POVs.
 _Avoid_: Uploader (a different thing), POV owner
 
+**Gaming night**:
+One evening of the group playing together, counted from midday to 6 am the next morning by when its clips were recorded (or uploaded, when that's all that is known). Worked out when needed, never kept as a thing of its own.
+_Avoid_: Session (Steam's word for a recording), event, batch
+
 **Group Lore**:
 The friend group's running gags, nicknames and who's who, written down by hand so that an LLM can understand in-jokes and names.
 _Avoid_: Context (overloaded), prompt
@@ -47,7 +51,7 @@ _Avoid_: Player, participant
 ### Compilation
 
 **Highlight Compilation**:
-A single video cut together from moments of several clips, such as a session recap or funny-moments reel.
+A single video cut together from moments of several clips, such as a recap of one or more gaming nights or a funny-moments reel.
 _Avoid_: Montage (a style, not the thing), highlight video, reel
 
 **Edit Plan**:
