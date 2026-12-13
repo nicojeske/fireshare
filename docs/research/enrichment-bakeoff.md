@@ -63,7 +63,7 @@ get the proxy video with sound. Haiku gets one frame per 2 s plus the Scribe Tra
 | Claude Haiku 5.5 (frames + Transcript) | 3 | 4/11 | 0.40 | 0.14 |
 | Gemini 4 Hydrogen | not shown to human | 7/11 | 0.59 | 1.36 |
 | Gemini 4 Neon | not shown to human | 6/11 | 0.61 | 3.26 |
-| Qwen 3.8 Omni Flash | not shown to human | 3/9 (of 9 answered) | 0.37 | 0.42 |
+| Qwen 3.8 Omni Flash | not shown to human | 4/10 (one clip never answered) | 0.39 | 0.46 |
 
 - **Gemini 3.8 Flash wins.** Its moment was kept on every clip, and its summaries read the situation right (for example, who
   complains about what). Backfill about $1, about $0.07 per week.
