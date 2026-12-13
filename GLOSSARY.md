@@ -14,6 +14,10 @@ _Avoid_: Video (except when naming the code model), recording
 The account a clip was uploaded through. Often a shared account, so it says nothing about whose recording the clip is.
 _Avoid_: Owner, author
 
+**Person**:
+A member of the friend group, known in the library by their person tag. A person can be a Recorder, a named Speaker, and the owner of a Fireshare account.
+_Avoid_: User (an account, not a human), player, member
+
 **Recorder**:
 The person whose screen and point of view a clip shows: the Uploader when the Uploader is a person's own account, unknown otherwise. Two clips of the same moment from different Recorders are duplicate POVs.
 _Avoid_: Uploader (a different thing), POV owner
@@ -49,8 +53,12 @@ The time-coded speech in a clip, split into turns by speaker.
 _Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
 
 **Speaker**:
-A distinct voice in a clip's transcript, named as a user when identifiable and anonymous otherwise.
+A distinct voice in one clip's transcript, named as a person once a human confirms who it is, and anonymous otherwise. The same person in two clips is two Speakers.
 _Avoid_: Player, participant
+
+**Voice Profile**:
+How a person's voice sounds, learned only from Speakers a human confirmed as that person. It suggests names for new Speakers and never names anyone on its own.
+_Avoid_: Voiceprint, speaker model
 
 ### Compilation
 
