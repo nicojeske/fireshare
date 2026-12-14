@@ -9,6 +9,7 @@ Time convention: stored times are naive datetimes and are read as UTC.
 from datetime import timezone
 
 from ..models import VideoGameLink, VideoTagLink
+from ..persons import Person, recorder_for
 
 
 def as_utc(dt):
@@ -34,14 +35,16 @@ def clip_section(video):
     link = VideoGameLink.query.filter_by(video_id=video.video_id).first()
     tag_links = VideoTagLink.query.filter_by(video_id=video.video_id).all()
     _, time_source = effective_time(video)
+    person_tag_ids = {p.tag_id for p in Person.query.all()}
+    recorder = recorder_for(video)
     return {
         'id': video.video_id,
         'title': info.title if info else None,
         'description': info.description if info else None,
         'game': link.game.name if link and link.game else None,
-        'tags': [{'name': tl.tag.name, 'person': False} for tl in tag_links if tl.tag],
+        'tags': [{'name': tl.tag.name, 'person': tl.tag_id in person_tag_ids} for tl in tag_links if tl.tag],
         'uploader': video.uploader.mention_json() if video.uploader else None,
-        'recorder': None,
+        'recorder': {'id': recorder.id, 'name': recorder.name} if recorder else None,
         'recorded_at': iso(video.recorded_at),
         'uploaded_at': iso(video.created_at),
         'time_source': time_source,
