@@ -15,6 +15,7 @@ import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
 import ClipEnrichment from '../components/enrichment/ClipEnrichment'
 import ClipContextCard from '../components/enrichment/ClipContextCard'
+import { createPlayhead, trimFromInfo } from '../components/enrichment/clipSeek'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -66,6 +67,8 @@ const Watch = ({ authenticated }) => {
   const [uiConfig, setUiConfig] = React.useState(null)
 
   const videoPlayerRef = useRef(null)
+  const playhead = React.useMemo(() => createPlayhead(), [])
+  const trim = React.useMemo(() => trimFromInfo(details?.info), [details?.info])
   const lastSavedRef = useRef(0)
   const [alert, setAlert] = React.useState({ open: false })
 
@@ -202,6 +205,7 @@ const Watch = ({ authenticated }) => {
   }
 
   const handleTimeUpdate = (e) => {
+    playhead.set(e.playedSeconds)
     if (!viewAdded && e.playedSeconds >= 10) {
       setViewAdded(true)
       VideoService.addView(id).catch((err) => console.error(err))
@@ -479,7 +483,7 @@ const Watch = ({ authenticated }) => {
           )}
 
           {authenticated && <ClipEnrichment videoId={id} />}
-          {authenticated && <ClipContextCard videoId={id} />}
+          {authenticated && <ClipContextCard videoId={id} playerRef={videoPlayerRef} playhead={playhead} trim={trim} />}
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
