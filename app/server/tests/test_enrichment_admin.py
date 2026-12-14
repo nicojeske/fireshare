@@ -1,0 +1,142 @@
+"""Enrichment admin: staleness, counts, backfill, retry failed, re-run, CLI parity."""
+import pytest
+from click.testing import CliRunner
+
+from fireshare import cli as cli_module
+from fireshare.enrichment import registry
+from fireshare.enrichment.models import EnrichmentStep
+from fireshare.enrichment.providers import Adapter
+
+from test_enrichment import ctx, fake, keys, run, upload  # noqa: F401  (shared fixtures)
+
+BASE = "/api/admin/enrichment"
+
+
+class Dep(Adapter):
+    provider, model, prompt_version = "dep", "dep-1", "1"
+
+    def __init__(self):
+        self.outputs = iter(range(1, 100))
+
+    def run(self, inp):
+        return "raw", {"n": next(self.outputs)}
+
+
+@pytest.fixture
+def dep(app):
+    """A second step that depends on ebur128, as scribe/gemini/embed will."""
+    registry.register_step("dep", prerequisites=("ebur128",), adapter=Dep())
+    yield registry.get("dep").adapter
+    registry._STEPS.pop("dep", None)
+
+
+def counts(client, step="ebur128"):
+    s = client.get(BASE).get_json()
+    return next(x for x in s["steps"] if x["step"] == step)
+
+
+def dep_row(app, vid, step="dep"):
+    with app.app_context():
+        r = EnrichmentStep.query.filter_by(video_id=vid, step=step).first()
+        return r.status, r.output
+
+
+def test_routes_refuse_non_admins(client, user_client):
+    for c, code in ((client, 401), (user_client, 403)):
+        assert c.get(BASE).status_code == code
+        assert c.post(BASE + "/backfill").status_code == code
+        assert c.post(BASE + "/retry-failed", json={"step": "ebur128"}).status_code == code
+        assert c.post(BASE + "/rerun", json={"step": "ebur128"}).status_code == code
+
+
+def test_status_reports_keys_and_off_reason(admin_client, monkeypatch):
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret-value")
+    s = admin_client.get(BASE).get_json()
+    assert s["enabled"] is False
+    assert s["keys"] == {"ELEVENLABS_API_KEY": False, "OPENROUTER_API_KEY": True}
+    assert "ELEVENLABS_API_KEY" in s["reason"]
+    assert "secret-value" not in str(s)
+
+
+def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload, fake, monkeypatch):
+    vid = upload("a")  # uploaded while Enrichment is off: no rows
+    assert ctx(admin_client, vid)["steps"] == {}
+    assert admin_client.post(BASE + "/backfill").status_code == 400
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "y")
+    assert admin_client.post(BASE + "/backfill").get_json() == {"count": 1}
+    assert admin_client.post(BASE + "/backfill").get_json() == {"count": 0}
+    assert counts(admin_client)["pending"] == 1
+    run(app)
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
+    assert counts(admin_client)["done"] == 1
+
+
+def test_prompt_version_bump_marks_stale_in_counts_and_context(app, admin_client, upload, keys, fake):
+    vid = upload("a")
+    run(app)
+    assert counts(admin_client)["stale"] == 0
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["stale"] is False
+    fake.prompt_version = "8"
+    assert counts(admin_client)["stale"] == 1
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["stale"] is True
+
+
+def test_rerun_stale_resets_dependents_and_overwrites(app, admin_client, upload, keys, fake, dep):
+    vid = upload("a")
+    run(app)
+    assert dep_row(app, vid) == ("done", {"n": 1})
+    fake.prompt_version = "8"
+    assert admin_client.post(BASE + "/rerun", json={"step": "ebur128"}).get_json() == {"count": 2}
+    assert dep_row(app, vid)[0] == "pending"
+    assert counts(admin_client)["pending"] == 1 and counts(admin_client, "dep")["pending"] == 1
+    run(app)
+    assert dep_row(app, vid) == ("done", {"n": 2})
+    assert counts(admin_client)["stale"] == 0
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["prompt_version"] == "8"
+
+
+def test_rerun_chosen_clips_touches_only_those(app, admin_client, upload, keys, fake, dep):
+    a, b = upload("a"), upload("b")
+    run(app)
+    assert admin_client.post(BASE + "/rerun", json={"step": "ebur128", "video_ids": [a]}).get_json() == {"count": 2}
+    assert dep_row(app, a)[0] == "pending" and dep_row(app, b)[0] == "done"
+    assert admin_client.post(BASE + "/rerun", json={"step": "ebur128", "video_ids": ["nope"]}).status_code == 400
+    assert admin_client.post(BASE + "/rerun", json={"step": "bogus"}).status_code == 400
+
+
+def test_retry_failed_resets_only_failed_rows_of_the_step(app, admin_client, upload, keys, fake, dep):
+    a = upload("a")
+    fake.fail = True
+    run(app)  # ebur128 fails 3x; dep never runs
+    assert counts(admin_client)["failed"] == 1
+    assert dep_row(app, a)[0] == "pending"
+    fake.fail = False
+    assert admin_client.post(BASE + "/retry-failed", json={"step": "dep"}).get_json() == {"count": 0}
+    assert counts(admin_client)["failed"] == 1
+    assert admin_client.post(BASE + "/retry-failed", json={"step": "ebur128"}).get_json() == {"count": 1}
+    run(app)
+    assert counts(admin_client)["done"] == 1 and dep_row(app, a)[0] == "done"
+
+
+def invoke(*args):
+    return CliRunner().invoke(cli_module.cli, list(args), catch_exceptions=False)
+
+
+def test_cli_commands_match_routes(app, admin_client, upload, keys, fake, dep):
+    a, b = upload("a"), upload("b")
+    run(app)
+    assert "ebur128: done 2" in invoke("enrichment-status").output
+    fake.prompt_version = "8"
+    assert "Reset 4 row(s)" in invoke("enrichment-rerun", "--step", "ebur128").output
+    run(app)
+    assert "Reset 2 row(s)" in invoke("enrichment-rerun", "--step", "ebur128", "--clip", a).output
+    assert dep_row(app, b)[0] == "done"
+    run(app)
+    fake.fail = True
+    invoke("enrichment-rerun", "--step", "ebur128", "--clip", a)
+    run(app)
+    assert "Reset 1 row(s)" in invoke("enrichment-retry-failed", "--step", "ebur128").output
+    assert "Created 0 step row(s)" in invoke("enrichment-backfill").output
+    assert invoke("enrichment-rerun", "--step", "bogus").exit_code != 0
