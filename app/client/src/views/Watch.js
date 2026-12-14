@@ -479,7 +479,7 @@ const Watch = ({ authenticated }) => {
           )}
 
           {authenticated && <ClipEnrichment videoId={id} />}
-          {authenticated && <ContextCardPrototype videoId={id} playerRef={videoPlayerRef} info={details?.info} />}
+          {<ContextCardPrototype videoId={id} playerRef={videoPlayerRef} info={details?.info} />}
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
