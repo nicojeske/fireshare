@@ -1,0 +1,120 @@
+"""Shared fixtures for the server suite.
+
+- app: real Flask app on temp data/video/processed dirs and a temp SQLite DB
+- client / admin_client / user_client: Flask test clients (anonymous, admin, non-admin)
+- make_clip: generate a tiny ffmpeg lavfi clip (video + tone), no real footage
+- the scan the upload routes launch as a subprocess runs in-process
+  (see _run_scan_command in fireshare.api.upload)
+"""
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+MIGRATIONS = REPO_ROOT / "migrations"
+
+_ENV_KEYS = ("DATA_DIRECTORY", "VIDEO_DIRECTORY", "PROCESSED_DIRECTORY", "IMAGE_DIRECTORY",
+             "ADMIN_USERNAME", "ADMIN_PASSWORD", "ENVIRONMENT", "DOMAIN",
+             "ENABLE_TRANSCODING", "DEMO_MODE", "SECRET_KEY")
+
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "admin-test-password"
+USER_USERNAME = "member"
+USER_PASSWORD = "member-test-password"
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    for key in _ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("DATA_DIRECTORY", str(tmp_path / "data"))
+    monkeypatch.setenv("VIDEO_DIRECTORY", str(tmp_path / "videos"))
+    monkeypatch.setenv("PROCESSED_DIRECTORY", str(tmp_path / "processed"))
+    monkeypatch.setenv("ADMIN_USERNAME", ADMIN_USERNAME)
+    monkeypatch.setenv("ADMIN_PASSWORD", ADMIN_PASSWORD)
+    monkeypatch.setenv("ENVIRONMENT", "dev")
+
+    from flask_migrate import upgrade
+    from fireshare import create_app
+
+    # Tables come from the migrations, as in production. The admin account is
+    # created by create_app once they exist, so the app is built twice.
+    migrating = create_app(init_schedule=False)
+    with migrating.app_context():
+        upgrade(directory=str(MIGRATIONS))
+    app = create_app(init_schedule=False)
+    app.config.update(TESTING=True)
+    return app
+
+
+@pytest.fixture(autouse=True)
+def in_process_scan(monkeypatch):
+    """The upload routes launch `fireshare scan-video` as a subprocess; run it in-process."""
+    from click.testing import CliRunner
+    from fireshare import cli as cli_module
+    from fireshare.api import upload
+
+    def run(cmd):
+        assert cmd[:2] == ["fireshare", "scan-video"], cmd
+        result = CliRunner().invoke(cli_module.cli, cmd[1:], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        return SimpleNamespace(pid=-1, wait=lambda: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(upload, "_run_scan_command", run)
+
+
+def _login(app, username, password):
+    client = app.test_client()
+    resp = client.post("/api/login", json={"username": username, "password": password})
+    assert resp.status_code == 200, resp.get_data(as_text=True)
+    return client
+
+
+@pytest.fixture
+def client(app):
+    """Anonymous client."""
+    return app.test_client()
+
+
+@pytest.fixture
+def admin_client(app):
+    return _login(app, ADMIN_USERNAME, ADMIN_PASSWORD)
+
+
+@pytest.fixture
+def user_client(app):
+    """Signed-in non-admin with the view_private and upload permissions."""
+    from werkzeug.security import generate_password_hash
+    from fireshare import db
+    from fireshare.models import User
+
+    with app.app_context():
+        db.session.add(User(username=USER_USERNAME, admin=False,
+                            password=generate_password_hash(USER_PASSWORD, method="pbkdf2:sha256"),
+                            permissions=json.dumps(["view_private", "upload"])))
+        db.session.commit()
+    return _login(app, USER_USERNAME, USER_PASSWORD)
+
+
+@pytest.fixture
+def make_clip(tmp_path_factory):
+    """make_clip(name, duration=1.0, color="red", freq=440) -> Path of a tiny mp4 with a tone.
+
+    Vary color/freq so two clips differ in bytes and duplicate detection lets both in.
+    """
+    out_dir = tmp_path_factory.mktemp("clips")
+
+    def make(name="clip.mp4", duration=1.0, color="red", freq=440, size="160x120"):
+        path = out_dir / name
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y",
+             "-f", "lavfi", "-i", f"color=c={color}:s={size}:r=15:d={duration}",
+             "-f", "lavfi", "-i", f"sine=frequency={freq}:duration={duration}",
+             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)],
+            check=True)
+        return path
+
+    return make

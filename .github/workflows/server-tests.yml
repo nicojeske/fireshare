@@ -1,0 +1,26 @@
+name: Server tests
+
+# Fork-only: a new file so upstream syncs never conflict with it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: app/server/requirements*.txt
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install dependencies
+        working-directory: app/server
+        run: pip install -r requirements-dev.txt -e .
+      - name: Run server suite
+        working-directory: app/server
+        run: python -m pytest -q

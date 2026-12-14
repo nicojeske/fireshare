@@ -157,6 +157,12 @@ def _reject_duplicate(save_path):
     return resp
 
 
+def _run_scan_command(cmd):
+    """Start the scan-video command and return its process handle. Tests replace this
+    to run the scan in-process."""
+    return Popen(cmd, shell=False, start_new_session=True)
+
+
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
                        client_mtime=None):
     """
@@ -181,7 +187,7 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--uploaded-by={int(uploaded_by)}")
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
-    scan_proc = Popen(cmd, shell=False, start_new_session=True)
+    scan_proc = _run_scan_command(cmd)
 
     def reap_and_cleanup():
         try:
