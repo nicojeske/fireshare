@@ -9,6 +9,7 @@ Time convention: stored times are naive datetimes and are read as UTC.
 from datetime import timezone
 
 from ..models import VideoGameLink, VideoTagLink
+from ..enrichment.context import audio_cues_section, steps_section
 
 
 def as_utc(dt):
@@ -55,8 +56,8 @@ SECTIONS = {
     'clip': clip_section,
     'transcript': lambda video: {},
     'visual': lambda video: {},
-    'audio_cues': lambda video: [],
-    'steps': lambda video: {},
+    'audio_cues': audio_cues_section,
+    'steps': steps_section,
     'hints': lambda video: None,
 }
 

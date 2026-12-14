@@ -17,7 +17,7 @@ import requests
 import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
-from . import discord_notify
+from . import discord_notify, enrichment
 
 # Helper functions for persistent game suggestions storage
 def _get_suggestions_file():
@@ -683,6 +683,7 @@ def scan_videos(root):
                 logger.warning(f"Skipping webhook for {nv.video_id}: poster not ready")
                 continue
             _notify_new_video(nv.video_id, config, domain)
+            enrichment.create_steps_for_video(nv.video_id)
 
         # Discord posts wait for transcoding (flushed in transcode_videos/bulk_import);
         # with no automatic transcoding coming, post them now.
@@ -896,6 +897,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                     poster_ready = poster_path.exists() and poster_path.stat().st_size > 0
                     if poster_ready:
                         _notify_new_video(video_id, config, domain)
+                        enrichment.create_steps_for_video(video_id)
                     elif _has_webhook(config):
                         logger.warning(f"Skipping webhooks for {video_id}: poster not ready")
 

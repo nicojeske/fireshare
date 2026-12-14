@@ -491,6 +491,15 @@ def create_app(init_schedule=False):
     from .library_api import library_api as library_api_blueprint
     app.register_blueprint(library_api_blueprint)
 
+    # fork-only Enrichment: model registration, status line, worker (scheduler-elected process)
+    from . import enrichment
+    from .enrichment import models as _enrichment_models  # noqa: F401
+    if init_schedule:
+        enrichment.log_status()
+        if enrichment.enabled() and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
+            from .enrichment.runner import start_worker as _start_enrichment
+            _start_enrichment(app)
+
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
