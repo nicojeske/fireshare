@@ -4,7 +4,9 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { ClipEnrichmentService } from '../../services'
 import ClipContextSummaries from './ClipContextSummaries'
 import ClipContextTimeline from './ClipContextTimeline'
-import { ClipPlayerProvider } from './clipSeek'
+import { ClipPlayerProvider, seekPlayer } from './clipSeek'
+import ClipContextFlags from './ClipContextFlags'
+import { qualityFlags } from './clipFlags'
 import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
 
@@ -18,11 +20,13 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   const [ctx, setCtx] = React.useState(null)
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState('transcript')
+  const [marked, setMarked] = React.useState(null)
 
   React.useEffect(() => {
     let live = true
     setCtx(null)
     setOpen(false)
+    setMarked(null)
     setTab('transcript')
     ClipEnrichmentService.context(videoId)
       .then((r) => live && setCtx(r.data))
@@ -34,6 +38,12 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
 
   if (!hasEnrichment(ctx)) return null
   const status = stepStatus(ctx.steps)
+  const flags = qualityFlags(ctx)
+  const jump = (flag) => {
+    setOpen(true)
+    setMarked(flag)
+    seekPlayer(playerRef, trim, flag.t)
+  }
 
   return (
     <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66' }} data-testid="clip-context-card">
@@ -51,10 +61,11 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
           <ExpandMoreIcon />
         </IconButton>
       </Box>
+      <ClipContextFlags flags={flags} onJump={jump} />
       <Collapse in={open} unmountOnExit>
         <ClipPlayerProvider playerRef={playerRef} playhead={playhead} trim={trim}>
         <Box sx={{ px: 1.5, pb: 1.5 }}>
-          <ClipContextTimeline ctx={ctx} />
+          <ClipContextTimeline ctx={ctx} marks={marked ? [marked] : []} />
           <Tabs
             value={tab}
             onChange={(_, v) => setTab(v)}
