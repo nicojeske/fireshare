@@ -1,0 +1,74 @@
+import React from 'react'
+import { Box, Chip, Collapse, IconButton, Tab, Tabs, Typography } from '@mui/material'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import { ClipEnrichmentService } from '../../services'
+import ClipContextSummaries from './ClipContextSummaries'
+import { hasEnrichment, stepStatus } from './clipContextFormat'
+
+const Placeholder = ({ children }) => <Typography sx={{ color: '#FFFFFF80', fontSize: 13 }}>{children}</Typography>
+
+// Collapsible Clip Context card below the player. Always starts collapsed; renders nothing
+// when the context cannot be read or the Clip has no Enrichment. Transcript and Details are
+// placeholders until their tickets land.
+const ClipContextCard = ({ videoId }) => {
+  const [ctx, setCtx] = React.useState(null)
+  const [open, setOpen] = React.useState(false)
+  const [tab, setTab] = React.useState('transcript')
+
+  React.useEffect(() => {
+    let live = true
+    setCtx(null)
+    setOpen(false)
+    setTab('transcript')
+    ClipEnrichmentService.context(videoId)
+      .then((r) => live && setCtx(r.data))
+      .catch(() => live && setCtx(null))
+    return () => {
+      live = false
+    }
+  }, [videoId])
+
+  if (!hasEnrichment(ctx)) return null
+  const status = stepStatus(ctx.steps)
+
+  return (
+    <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66' }} data-testid="clip-context-card">
+      <Box
+        onClick={() => setOpen((o) => !o)}
+        sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.5, py: 1, cursor: 'pointer' }}
+      >
+        <Typography sx={{ fontSize: 14, fontWeight: 600, color: '#fff', flex: 1 }}>Clip Context</Typography>
+        <Chip size="small" variant="outlined" label={status.label} color={status.color} data-testid="context-step-status" />
+        <IconButton
+          size="small"
+          aria-label={open ? 'Collapse Clip Context' : 'Expand Clip Context'}
+          sx={{ color: '#FFFFFFB3', transform: open ? 'rotate(180deg)' : 'none' }}
+        >
+          <ExpandMoreIcon />
+        </IconButton>
+      </Box>
+      <Collapse in={open} unmountOnExit>
+        <Box sx={{ px: 1.5, pb: 1.5 }}>
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            variant="scrollable"
+            scrollButtons={false}
+            sx={{ minHeight: 36, '& .MuiTab-root': { minHeight: 36, fontSize: 13 } }}
+          >
+            <Tab value="transcript" label="Transcript" />
+            <Tab value="summaries" label="Summaries" />
+            <Tab value="details" label="Details" />
+          </Tabs>
+          <Box sx={{ pt: 1.5 }}>
+            {tab === 'transcript' && <Placeholder>Transcript coming soon.</Placeholder>}
+            {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
+            {tab === 'details' && <Placeholder>Details coming soon.</Placeholder>}
+          </Box>
+        </Box>
+      </Collapse>
+    </Box>
+  )
+}
+
+export default ClipContextCard
