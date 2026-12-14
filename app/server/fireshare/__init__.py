@@ -487,6 +487,10 @@ def create_app(init_schedule=False):
     from .main import main as main_blueprint
     app.register_blueprint(main_blueprint)
 
+    # fork-only library read API (Clip Context)
+    from .library_api import library_api as library_api_blueprint
+    app.register_blueprint(library_api_blueprint)
+
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule
         _init_schedule(app.config['SCHEDULED_JOBS_DATABASE_URI'],
