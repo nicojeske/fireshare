@@ -6,8 +6,8 @@ from fireshare import cli as cli_module
 from fireshare.enrichment import registry
 from fireshare.enrichment.models import EnrichmentStep
 from fireshare.enrichment.providers import Adapter
+from conftest import clip_context, run_enrichment
 
-from test_enrichment import ctx, fake, keys, run, upload  # noqa: F401  (shared fixtures)
 
 BASE = "/api/admin/enrichment"
 
@@ -59,9 +59,9 @@ def test_status_reports_keys_and_off_reason(admin_client, monkeypatch):
     assert "secret-value" not in str(s)
 
 
-def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload, fake, monkeypatch):
-    vid = upload("a")  # uploaded while Enrichment is off: no rows
-    assert ctx(admin_client, vid)["steps"] == {}
+def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload_clip, fake_ebur128, monkeypatch):
+    vid = upload_clip("a")  # uploaded while Enrichment is off: no rows
+    assert clip_context(admin_client, vid)["steps"] == {}
     assert admin_client.post(BASE + "/backfill").status_code == 400
     monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
@@ -69,55 +69,55 @@ def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload, fake
     assert admin_client.post(BASE + "/backfill").get_json() == {"count": len(registry.step_names())}
     assert admin_client.post(BASE + "/backfill").get_json() == {"count": 0}
     assert counts(admin_client)["pending"] == 1
-    run(app)
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
+    run_enrichment(app)
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
     assert counts(admin_client)["done"] == 1
 
 
-def test_prompt_version_bump_marks_stale_in_counts_and_context(app, admin_client, upload, keys, fake):
-    vid = upload("a")
-    run(app)
+def test_prompt_version_bump_marks_stale_in_counts_and_context(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+    vid = upload_clip("a")
+    run_enrichment(app)
     assert counts(admin_client)["stale"] == 0
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["stale"] is False
-    fake.prompt_version = "8"
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["stale"] is False
+    fake_ebur128.prompt_version = "8"
     assert counts(admin_client)["stale"] == 1
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["stale"] is True
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["stale"] is True
 
 
-def test_rerun_stale_resets_dependents_and_overwrites(app, admin_client, upload, keys, fake, dep):
-    vid = upload("a")
-    run(app)
+def test_rerun_stale_resets_dependents_and_overwrites(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, dep):
+    vid = upload_clip("a")
+    run_enrichment(app)
     assert dep_row(app, vid) == ("done", {"n": 1})
-    fake.prompt_version = "8"
+    fake_ebur128.prompt_version = "8"
     assert admin_client.post(BASE + "/rerun", json={"step": "ebur128"}).get_json() == {"count": 2}
     assert dep_row(app, vid)[0] == "pending"
     assert counts(admin_client)["pending"] == 1 and counts(admin_client, "dep")["pending"] == 1
-    run(app)
+    run_enrichment(app)
     assert dep_row(app, vid) == ("done", {"n": 2})
     assert counts(admin_client)["stale"] == 0
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["prompt_version"] == "8"
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["prompt_version"] == "8"
 
 
-def test_rerun_chosen_clips_touches_only_those(app, admin_client, upload, keys, fake, dep):
-    a, b = upload("a"), upload("b")
-    run(app)
+def test_rerun_chosen_clips_touches_only_those(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, dep):
+    a, b = upload_clip("a"), upload_clip("b")
+    run_enrichment(app)
     assert admin_client.post(BASE + "/rerun", json={"step": "ebur128", "video_ids": [a]}).get_json() == {"count": 2}
     assert dep_row(app, a)[0] == "pending" and dep_row(app, b)[0] == "done"
     assert admin_client.post(BASE + "/rerun", json={"step": "ebur128", "video_ids": ["nope"]}).status_code == 400
     assert admin_client.post(BASE + "/rerun", json={"step": "bogus"}).status_code == 400
 
 
-def test_retry_failed_resets_only_failed_rows_of_the_step(app, admin_client, upload, keys, fake, dep):
-    a = upload("a")
-    fake.fail = True
-    run(app)  # ebur128 fails 3x; dep never runs
+def test_retry_failed_resets_only_failed_rows_of_the_step(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, dep):
+    a = upload_clip("a")
+    fake_ebur128.fail = True
+    run_enrichment(app)  # ebur128 fails 3x; dep never runs
     assert counts(admin_client)["failed"] == 1
     assert dep_row(app, a)[0] == "pending"
-    fake.fail = False
+    fake_ebur128.fail = False
     assert admin_client.post(BASE + "/retry-failed", json={"step": "dep"}).get_json() == {"count": 0}
     assert counts(admin_client)["failed"] == 1
     assert admin_client.post(BASE + "/retry-failed", json={"step": "ebur128"}).get_json() == {"count": 1}
-    run(app)
+    run_enrichment(app)
     assert counts(admin_client)["done"] == 1 and dep_row(app, a)[0] == "done"
 
 
@@ -125,19 +125,19 @@ def invoke(*args):
     return CliRunner().invoke(cli_module.cli, list(args), catch_exceptions=False)
 
 
-def test_cli_commands_match_routes(app, admin_client, upload, keys, fake, dep):
-    a, b = upload("a"), upload("b")
-    run(app)
+def test_cli_commands_match_routes(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, dep):
+    a, b = upload_clip("a"), upload_clip("b")
+    run_enrichment(app)
     assert "ebur128: done 2" in invoke("enrichment-status").output
-    fake.prompt_version = "8"
+    fake_ebur128.prompt_version = "8"
     assert "Reset 4 row(s)" in invoke("enrichment-rerun", "--step", "ebur128").output
-    run(app)
+    run_enrichment(app)
     assert "Reset 2 row(s)" in invoke("enrichment-rerun", "--step", "ebur128", "--clip", a).output
     assert dep_row(app, b)[0] == "done"
-    run(app)
-    fake.fail = True
+    run_enrichment(app)
+    fake_ebur128.fail = True
     invoke("enrichment-rerun", "--step", "ebur128", "--clip", a)
-    run(app)
+    run_enrichment(app)
     assert "Reset 1 row(s)" in invoke("enrichment-retry-failed", "--step", "ebur128").output
     assert "Created 0 step row(s)" in invoke("enrichment-backfill").output
     assert invoke("enrichment-rerun", "--step", "bogus").exit_code != 0

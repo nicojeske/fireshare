@@ -8,8 +8,8 @@ import sys
 import pytest
 
 from fireshare.speakers.overlap import best_match, overlap_fraction
+from conftest import TWO, clip_context, confirm_speaker, run_enrichment, speakers_of
 
-from test_enrichment import ctx, keys, run, upload  # noqa: F401  (shared fixtures)
 
 PERSONS = "/api/admin/persons"
 SPK = "/api/clips/{}/speakers"
@@ -25,54 +25,22 @@ def unit(cos):
     return [cos, math.sqrt(1 - cos * cos), 0.0, 0.0]
 
 
-@pytest.fixture
-def person(admin_client):
-    def make(name):
-        tag = admin_client.post("/api/tags", json={"name": name}).get_json()["id"]
-        assert admin_client.put(f"{PERSONS}/{tag}", json={}).status_code == 200
-        pid = next(p["id"] for p in admin_client.get(PERSONS).get_json() if p["name"] == name)
-        return {"tag": tag, "id": pid}
-    return make
-
-
-@pytest.fixture
-def enriched(app, admin_client, upload, keys, scribe_client, embedder):
-    """enriched(title, words, vectors) -> video_id with scribe and embed done."""
-    def make(title, words, vectors):
-        scribe_client.reply = {"language_code": "deu", "words": words}
-        embedder.vectors = vectors
-        vid = upload(title)
-        run(app)
-        return vid
-    return make
-
-
-def speakers(client, vid):
-    return {s["label"]: s for s in ctx(client, vid)["transcript"]["speakers"]}
-
-
-def confirm(client, vid, label, person_id):
-    return client.put(SPK_ONE.format(vid, label), json={"person_id": person_id})
-
-
-TWO = [w("eins", 0.0, 1.0, "speaker_0"), w("zwei", 1.0, 2.0, "speaker_0"),
-       w("drei", 2.0, 3.0, "speaker_1"), w("vier", 3.0, 4.0, "speaker_1")]
 
 
 def test_embed_runs_after_scribe_with_each_speakers_spans(app, enriched, embedder, admin_client):
     vid = enriched("a", TWO, {})
-    steps = ctx(admin_client, vid)["steps"]
+    steps = clip_context(admin_client, vid)["steps"]
     assert steps["scribe"]["status"] == "done" and steps["embed"]["status"] == "done"
     assert embedder.calls[0]["labels"] == ["speaker_0", "speaker_1"] and embedder.calls[0]["wav_exists"]
     assert embedder.calls[0]["spans"]["speaker_1"] == [(2.0, 4.0)]
-    assert set(speakers(admin_client, vid)) == {"speaker_0", "speaker_1"}
+    assert set(speakers_of(admin_client, vid)) == {"speaker_0", "speaker_1"}
 
 
-def test_embed_waits_for_scribe(app, admin_client, upload, keys, scribe_client, embedder):
+def test_embed_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys, scribe_client, embedder):
     scribe_client.error = "boom"
-    vid = upload("a")
-    run(app)
-    steps = ctx(admin_client, vid)["steps"]
+    vid = upload_clip("a")
+    run_enrichment(app)
+    steps = clip_context(admin_client, vid)["steps"]
     assert steps["scribe"]["status"] == "failed" and steps["embed"]["status"] == "pending"
     assert embedder.calls == []
 
@@ -80,9 +48,9 @@ def test_embed_waits_for_scribe(app, admin_client, upload, keys, scribe_client, 
 def test_suggestion_with_score_at_cutoff_and_anonymous_below(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert confirm(admin_client, a, "speaker_0", ana["id"]).status_code == 200
+    assert confirm_speaker(admin_client, a, "speaker_0", ana["id"]).status_code == 200
     b = enriched("b", TWO, {"speaker_0": unit(0.36), "speaker_1": unit(0.34)})
-    s = speakers(admin_client, b)
+    s = speakers_of(admin_client, b)
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"], s["speaker_0"]["score"]) == ("suggested", "ana", 0.36)
     assert s["speaker_0"]["person_id"] == ana["id"]
     assert (s["speaker_1"]["status"], s["speaker_1"]["name"], s["speaker_1"]["score"]) == ("anonymous", None, None)
@@ -91,18 +59,18 @@ def test_suggestion_with_score_at_cutoff_and_anonymous_below(enriched, admin_cli
 def test_candidates_are_person_tags_and_recorder_else_everyone_with_a_profile(enriched, admin_client, person):
     ana, ben = person("ana"), person("ben")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
-    confirm(admin_client, a, "speaker_1", ben["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_1", ben["id"])
 
     # no person tag, no Recorder: all Persons with a profile compete, the best wins
     c = enriched("c", TWO, {"speaker_0": [0.9, 0.1, 0, 0], "speaker_1": [0.1, 0.9, 0, 0]})
-    s = speakers(admin_client, c)
+    s = speakers_of(admin_client, c)
     assert (s["speaker_0"]["name"], s["speaker_1"]["name"]) == ("ana", "ben")
 
     # tagged ben only: ana is no candidate, so a voice like ana's stays anonymous
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0.1, 0.9, 0, 0]})
     assert admin_client.post(f"/api/videos/{b}/tags", json={"tag_id": ben["tag"]}).status_code in (200, 201)
-    s = speakers(admin_client, b)
+    s = speakers_of(admin_client, b)
     assert s["speaker_0"]["status"] == "anonymous"
     assert s["speaker_1"]["name"] == "ben"
 
@@ -111,26 +79,26 @@ def test_confirming_on_one_clip_changes_suggestions_on_another_without_rerun(enr
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
-    confirm(admin_client, a, "speaker_0", ana["id"])
-    assert speakers(admin_client, b)["speaker_0"]["name"] == "ana"
-    confirm(admin_client, a, "speaker_0", None)  # clearing takes the sample away again
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
+    confirm_speaker(admin_client, a, "speaker_0", None)  # clearing takes the sample away again
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
 def test_confirm_change_clear(enriched, admin_client, person):
     ana, ben = person("ana"), person("ben")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    r = confirm(admin_client, a, "speaker_0", ana["id"])
+    r = confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert r.get_json() == {"label": "speaker_0", "name": "ana", "person_id": ana["id"],
                             "status": "confirmed", "score": None}
-    assert confirm(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
-    assert speakers(admin_client, a)["speaker_0"]["status"] == "confirmed"
-    cleared = confirm(admin_client, a, "speaker_0", None).get_json()
+    assert confirm_speaker(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
+    assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
+    cleared = confirm_speaker(admin_client, a, "speaker_0", None).get_json()
     assert cleared["status"] == "anonymous" and cleared["person_id"] is None
-    assert confirm(admin_client, a, "speaker_0", 9999).status_code == 404
-    assert confirm(admin_client, a, "speaker_9", ana["id"]).status_code == 404
-    assert confirm(admin_client, "nosuchclip", "speaker_0", ana["id"]).status_code == 404
+    assert confirm_speaker(admin_client, a, "speaker_0", 9999).status_code == 404
+    assert confirm_speaker(admin_client, a, "speaker_9", ana["id"]).status_code == 404
+    assert confirm_speaker(admin_client, "nosuchclip", "speaker_0", ana["id"]).status_code == 404
 
 
 def test_listing_gives_views_and_persons(enriched, admin_client, person):
@@ -144,8 +112,8 @@ def test_listing_gives_views_and_persons(enriched, admin_client, person):
 def test_permissions(app, enriched, admin_client, user_client, client, person, make_clip):
     ana = person("ana")
     a = enriched("a", TWO, {})
-    assert confirm(user_client, a, "speaker_0", ana["id"]).status_code == 403  # no edit rights
-    assert confirm(client, a, "speaker_0", ana["id"]).status_code == 401
+    assert confirm_speaker(user_client, a, "speaker_0", ana["id"]).status_code == 403  # no edit rights
+    assert confirm_speaker(client, a, "speaker_0", ana["id"]).status_code == 401
     assert client.get(SPK.format(a)).status_code == 401
 
     from werkzeug.security import generate_password_hash
@@ -159,12 +127,12 @@ def test_permissions(app, enriched, admin_client, user_client, client, person, m
     editor, owner = app.test_client(), app.test_client()
     for c, n in ((editor, "editor"), (owner, "owner")):
         assert c.post("/api/login", json={"username": n, "password": "pw-" + n}).status_code == 200
-    assert confirm(editor, a, "speaker_0", ana["id"]).status_code == 200
+    assert confirm_speaker(editor, a, "speaker_0", ana["id"]).status_code == 200
     # edit_own covers only the user's own uploads
-    assert confirm(owner, a, "speaker_0", ana["id"]).status_code == 403
+    assert confirm_speaker(owner, a, "speaker_0", ana["id"]).status_code == 403
 
 
-def test_edit_own_user_may_confirm_on_own_upload(app, admin_client, keys, scribe_client, person, make_clip):
+def test_edit_own_user_may_confirm_on_own_upload(app, admin_client, enrichment_keys, scribe_client, person, make_clip):
     from werkzeug.security import generate_password_hash
     from fireshare import db
     from fireshare.models import User
@@ -178,45 +146,45 @@ def test_edit_own_user_may_confirm_on_own_upload(app, admin_client, keys, scribe
     with make_clip("own.mp4", color="green", freq=777).open("rb") as f:
         assert owner.post("/api/upload", data={"file": (f, "own.mp4")},
                           content_type="multipart/form-data").status_code == 201
-    run(app)
+    run_enrichment(app)
     vid = next(v["video_id"] for v in admin_client.get("/api/videos?sort=updated_at desc").get_json()["videos"])
     ana = person("ana")
-    assert confirm(owner, vid, "speaker_0", ana["id"]).status_code == 200
+    assert confirm_speaker(owner, vid, "speaker_0", ana["id"]).status_code == 200
 
 
 def test_two_speakers_may_be_the_same_person(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {})
-    assert confirm(admin_client, a, "speaker_0", ana["id"]).status_code == 200
-    assert confirm(admin_client, a, "speaker_1", ana["id"]).status_code == 200
-    assert {s["name"] for s in speakers(admin_client, a).values()} == {"ana"}
+    assert confirm_speaker(admin_client, a, "speaker_0", ana["id"]).status_code == 200
+    assert confirm_speaker(admin_client, a, "speaker_1", ana["id"]).status_code == 200
+    assert {s["name"] for s in speakers_of(admin_client, a).values()} == {"ana"}
 
 
 def _rerun(app, admin_client, vid, words, scribe_client):
     scribe_client.reply = {"words": words}
     assert admin_client.post("/api/admin/enrichment/rerun",
                              json={"step": "scribe", "video_ids": [vid]}).status_code == 200
-    run(app)
+    run_enrichment(app)
 
 
 def test_scribe_rerun_carries_confirmation_over_at_50_percent_overlap(
         app, enriched, admin_client, person, scribe_client, embedder):
     ana, ben = person("ana"), person("ben")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
-    confirm(admin_client, a, "speaker_1", ben["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_1", ben["id"])
     # labels swap: new speaker_0 is old speaker_1's speech (100%); new speaker_1 has 1 of
     # 5 seconds inside old speaker_0 (20%) -> confirmation dropped
     new = [w("x", 2.0, 3.0, "speaker_0"), w("y", 3.0, 4.0, "speaker_0"),
            w("z", 0.0, 1.0, "speaker_1"), w("q", 5.0, 9.0, "speaker_1")]
     embedder.vectors = {"speaker_0": [0, 1, 0, 0], "speaker_1": [0, 0, 1, 0]}
     _rerun(app, admin_client, a, new, scribe_client)
-    s = speakers(admin_client, a)
+    s = speakers_of(admin_client, a)
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"]) == ("confirmed", "ben")
     assert s["speaker_1"]["status"] == "anonymous"
     # the voice samples survive: another clip still gets suggestions from both profiles
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
-    s = speakers(admin_client, b)
+    s = speakers_of(admin_client, b)
     assert (s["speaker_0"]["name"], s["speaker_1"]["name"]) == ("ana", "ben")
 
 
@@ -224,15 +192,15 @@ def test_confirmed_name_survives_a_scribe_rerun_before_embed_has_run(
         app, enriched, admin_client, person, scribe_client, embedder, monkeypatch):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
 
     def broken(*args, **kwargs):
         raise RuntimeError("embedder down")
     monkeypatch.setattr(embedder, "embed", broken)
     _rerun(app, admin_client, a, TWO, scribe_client)  # scribe done, embed failing
-    steps = ctx(admin_client, a)["steps"]
+    steps = clip_context(admin_client, a)["steps"]
     assert steps["scribe"]["status"] == "done" and steps["embed"]["status"] == "failed"
-    assert (speakers(admin_client, a)["speaker_0"]["status"], speakers(admin_client, a)["speaker_0"]["name"]) == (
+    assert (speakers_of(admin_client, a)["speaker_0"]["status"], speakers_of(admin_client, a)["speaker_0"]["name"]) == (
         "confirmed", "ana")
     clip_page = admin_client.get(SPK.format(a)).get_json()["speakers"]
     assert {s["label"]: s["name"] for s in clip_page}["speaker_0"] == "ana"
@@ -241,32 +209,32 @@ def test_confirmed_name_survives_a_scribe_rerun_before_embed_has_run(
 def test_rerun_exactly_50_percent_inherits_just_below_does_not(app, enriched, admin_client, person, scribe_client):
     ana = person("ana")
     a = enriched("a", [w("a", 0.0, 4.0, "speaker_0")], {})
-    confirm(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     _rerun(app, admin_client, a, [w("a", 2.0, 6.0, "speaker_0")], scribe_client)  # 2 of 4 s inside
-    assert speakers(admin_client, a)["speaker_0"]["status"] == "confirmed"
+    assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     _rerun(app, admin_client, a, [w("a", 5.0, 9.0, "speaker_0")], scribe_client)  # 1 of 4 s inside old (2-6)
-    assert speakers(admin_client, a)["speaker_0"]["status"] != "confirmed"
+    assert speakers_of(admin_client, a)["speaker_0"]["status"] != "confirmed"
 
 
 def test_clearing_after_carry_over_removes_the_sample(app, enriched, admin_client, person, scribe_client):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     _rerun(app, admin_client, a, TWO, scribe_client)
-    assert speakers(admin_client, a)["speaker_0"]["status"] == "confirmed"
-    confirm(admin_client, a, "speaker_0", None)
+    assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
+    confirm_speaker(admin_client, a, "speaker_0", None)
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
 def test_deleting_a_clip_removes_its_speakers_and_voice_samples(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
-    assert speakers(admin_client, b)["speaker_0"]["name"] == "ana"
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
     assert admin_client.delete(f"/api/video/delete/{a}").status_code == 200
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
     assert admin_client.get(SPK.format(a)).status_code == 404
 
 
@@ -274,7 +242,7 @@ def test_admin_database_reset_clears_enrichment_speakers_samples_and_raw_files(
         app, enriched, admin_client, person, tmp_path):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert (tmp_path / "data" / "enrichment" / a).exists()
     resp = admin_client.post("/api/admin/reset-database", json={"options": {"videos": True}})
     assert resp.status_code == 200
@@ -283,23 +251,23 @@ def test_admin_database_reset_clears_enrichment_speakers_samples_and_raw_files(
     assert sum(s[k] for s in steps for k in ("done", "pending", "running", "failed")) == 0
     # the voice sample taken from the wiped clip is gone, so nobody is suggested on a new clip
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
 def test_deleting_a_person_takes_their_samples_and_confirmations(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm(admin_client, a, "speaker_0", ana["id"])
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert admin_client.delete(f"{PERSONS}/{ana['tag']}").status_code == 204
-    assert speakers(admin_client, a)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, a)["speaker_0"]["status"] == "anonymous"
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
 def test_no_speech_clip_has_no_speakers(enriched, admin_client, embedder):
     a = enriched("a", [], {})
-    assert ctx(admin_client, a)["steps"]["embed"]["status"] == "done"
-    assert ctx(admin_client, a)["transcript"]["speakers"] == [] and embedder.calls == []
+    assert clip_context(admin_client, a)["steps"]["embed"]["status"] == "done"
+    assert clip_context(admin_client, a)["transcript"]["speakers"] == [] and embedder.calls == []
 
 
 def test_real_model_is_not_imported_by_the_app():

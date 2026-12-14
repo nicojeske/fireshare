@@ -3,8 +3,7 @@ from werkzeug.security import generate_password_hash
 
 from fireshare import db
 from fireshare.models import VideoInfo
-from tests.test_api_tokens import bearer, fresh_throttle, mint  # noqa: F401  (fixtures)
-from tests.test_library_api import upload  # noqa: F401  (fixture)
+from conftest import bearer
 
 URL = "/api/library/clips/{}/video"
 OFFSET = "X-Fireshare-Trim-Offset"
@@ -29,8 +28,8 @@ def set_info(app, vid, **fields):
         db.session.commit()
 
 
-def test_source_returns_original_with_zero_offset(admin_client, app, upload):
-    vid = upload("a")
+def test_source_returns_original_with_zero_offset(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     resp = admin_client.get(URL.format(vid) + "?copy=source")
     assert resp.status_code == 200
     assert resp.data == source_bytes(app, vid)
@@ -39,24 +38,24 @@ def test_source_returns_original_with_zero_offset(admin_client, app, upload):
     assert resp.headers["ETag"]
 
 
-def test_preview_falls_back_to_source_when_no_1080p(admin_client, app, upload):
-    vid = upload("a")
+def test_preview_falls_back_to_source_when_no_1080p(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     set_info(app, vid, has_crop=True, start_time=2.5, end_time=4.0)
     resp = admin_client.get(URL.format(vid) + "?copy=preview")
     assert resp.data == source_bytes(app, vid)
     assert resp.headers[OFFSET] == "0"  # uncut original starts at source second 0
 
 
-def test_source_of_trimmed_clip_has_zero_offset(admin_client, app, upload):
-    vid = upload("a")
+def test_source_of_trimmed_clip_has_zero_offset(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     set_info(app, vid, has_crop=True, start_time=2.5, end_time=4.0)
     resp = admin_client.get(URL.format(vid) + "?copy=source")
     assert resp.data == source_bytes(app, vid)
     assert resp.headers[OFFSET] == "0"
 
 
-def test_preview_serves_1080p_cut_from_crop_with_start_time_offset(admin_client, app, upload):
-    vid = upload("a")
+def test_preview_serves_1080p_cut_from_crop_with_start_time_offset(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     (derived(app, vid) / f"{vid}-1080p.mp4").write_bytes(b"fake1080p" * 100)
     set_info(app, vid, has_crop=True, start_time=2.5, end_time=4.0)
     resp = admin_client.get(URL.format(vid) + "?copy=preview")
@@ -64,8 +63,8 @@ def test_preview_serves_1080p_cut_from_crop_with_start_time_offset(admin_client,
     assert resp.headers[OFFSET] == "2.5"
 
 
-def test_preview_1080p_of_untrimmed_clip_has_zero_offset(admin_client, app, upload):
-    vid = upload("a")
+def test_preview_1080p_of_untrimmed_clip_has_zero_offset(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     (derived(app, vid) / f"{vid}-1080p.mp4").write_bytes(b"x" * 50)
     set_info(app, vid, has_crop=False, start_time=None)
     resp = admin_client.get(URL.format(vid) + "?copy=preview")
@@ -73,15 +72,15 @@ def test_preview_1080p_of_untrimmed_clip_has_zero_offset(admin_client, app, uplo
     assert resp.headers[OFFSET] == "0"
 
 
-def test_copy_defaults_to_preview_and_rejects_unknown(admin_client, upload):
-    vid = upload("a")
+def test_copy_defaults_to_preview_and_rejects_unknown(admin_client, upload_clip):
+    vid = upload_clip("a")
     assert admin_client.get(URL.format(vid)).status_code == 200
     assert admin_client.get(URL.format(vid) + "?copy=nope").status_code == 400
     assert admin_client.get(URL.format("missing") + "?copy=source").status_code == 404
 
 
-def test_range_request_returns_206(admin_client, app, upload):
-    vid = upload("a")
+def test_range_request_returns_206(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     data = source_bytes(app, vid)
     resp = admin_client.get(URL.format(vid) + "?copy=source", headers={"Range": "bytes=10-19"})
     assert resp.status_code == 206
@@ -90,8 +89,8 @@ def test_range_request_returns_206(admin_client, app, upload):
     assert resp.headers[OFFSET] == "0"
 
 
-def test_etag_stable_and_changes_with_file(admin_client, app, upload):
-    vid = upload("a")
+def test_etag_stable_and_changes_with_file(admin_client, app, upload_clip):
+    vid = upload_clip("a")
     f = derived(app, vid) / f"{vid}-1080p.mp4"
     f.write_bytes(b"one" * 10)
     url = URL.format(vid) + "?copy=preview"
@@ -102,15 +101,15 @@ def test_etag_stable_and_changes_with_file(admin_client, app, upload):
     assert admin_client.get(url).headers["ETag"] != e1
 
 
-def test_password_protected_clip_downloads_without_password(admin_client, client, app, upload, mint):
-    vid = upload("a")
+def test_password_protected_clip_downloads_without_password(admin_client, client, app, upload_clip, mint):
+    vid = upload_clip("a")
     set_info(app, vid, password_hash=generate_password_hash("pw"))
     resp = client.get(URL.format(vid) + "?copy=source", headers=bearer(mint()["secret"]))
     assert resp.status_code == 200
 
 
-def test_read_token_allowed_and_others_refused(admin_client, user_client, client, upload, mint):
-    vid = upload("a")
+def test_read_token_allowed_and_others_refused(admin_client, user_client, client, upload_clip, mint):
+    vid = upload_clip("a")
     url = URL.format(vid) + "?copy=source"
     assert client.get(url).status_code == 401
     token = mint()

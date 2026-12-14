@@ -7,6 +7,7 @@ from fireshare.enrichment import registry, runner
 from fireshare.enrichment.models import EnrichmentStep
 from fireshare.enrichment.providers import Adapter
 from fireshare.enrichment.steps import ebur128
+from conftest import clip_context, run_enrichment
 
 CTX = "/api/library/clips/{}/context"
 
@@ -18,63 +19,11 @@ def _log(levels):
         for i, m in enumerate(levels)) + "\nSummary:\n"
 
 
-@pytest.fixture
-def keys(monkeypatch):
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "y")
-
-
-@pytest.fixture
-def upload(admin_client, make_clip):
-    counter = iter(range(1000))
-
-    def _upload(title="clip"):
-        n = next(counter)
-        clip = make_clip(f"{title}.mp4", duration=1.0, color=["red", "blue", "green"][n % 3], freq=300 + 50 * n)
-        with clip.open("rb") as f:
-            assert admin_client.post("/api/upload", data={"file": (f, f"{title}.mp4")},
-                                     content_type="multipart/form-data").status_code == 201
-        vids = admin_client.get("/api/videos?sort=updated_at desc").get_json()["videos"]
-        return next(v["video_id"] for v in vids if v["info"]["title"] == title)
-    return _upload
-
-
-@pytest.fixture
-def fake(app):
-    """Swap ebur128's adapter for a scriptable fake; restore afterwards."""
-    original = registry.get("ebur128").adapter
-
-    class Fake(Adapter):
-        provider, model, prompt_version = "fake", "fake-1", "7"
-        calls = 0
-        fail = False
-
-        def run(self, inp):
-            self.calls += 1
-            if self.fail:
-                raise RuntimeError("boom")
-            return "raw-response", {"jumps": [{"t": 1.5, "direction": "up", "delta_lu": 12.0}]}
-
-    f = Fake()
-    registry.set_adapter("ebur128", f)
-    yield f
-    registry.set_adapter("ebur128", original)
-
-
-def ctx(client, vid):
-    return client.get(CTX.format(vid)).get_json()
-
-
-def run(app):
-    with app.app_context():
-        return runner.run_until_idle(ignore_backoff=True)
-
-
-def test_ingest_and_run_gives_steps_and_audio_cues(app, admin_client, upload, keys, fake):
-    vid = upload("a")
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
-    run(app)
-    c = ctx(admin_client, vid)
+def test_ingest_and_run_gives_steps_and_audio_cues(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+    vid = upload_clip("a")
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
+    run_enrichment(app)
+    c = clip_context(admin_client, vid)
     s = c["steps"]["ebur128"]
     assert (s["status"], s["provider"], s["model"], s["prompt_version"]) == ("done", "fake", "fake-1", "7")
     assert s["finished_at"] and s["lore_hash"] is None
@@ -83,29 +32,29 @@ def test_ingest_and_run_gives_steps_and_audio_cues(app, admin_client, upload, ke
     assert "raw-response" not in str(c)
 
 
-def test_real_ffmpeg_adapter_runs_on_generated_clip(app, admin_client, upload, keys):
-    vid = upload("real")
-    run(app)
-    s = ctx(admin_client, vid)["steps"]["ebur128"]
+def test_real_ffmpeg_adapter_runs_on_generated_clip(app, admin_client, upload_clip, enrichment_keys):
+    vid = upload_clip("real")
+    run_enrichment(app)
+    s = clip_context(admin_client, vid)["steps"]["ebur128"]
     assert (s["status"], s["provider"]) == ("done", "ffmpeg")
 
 
-def test_clip_whose_poster_fails_is_still_enriched(app, admin_client, upload, keys, fake, monkeypatch):
+def test_clip_whose_poster_fails_is_still_enriched(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, monkeypatch):
     from fireshare import util
     monkeypatch.setattr(util, "create_poster", lambda *a, **k: False)
-    vid = upload("noposter")
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
+    vid = upload_clip("noposter")
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
 
 
 @pytest.mark.parametrize("missing", ["ELEVENLABS_API_KEY", "OPENROUTER_API_KEY"])
-def test_missing_key_creates_nothing(app, admin_client, upload, keys, monkeypatch, missing):
+def test_missing_key_creates_nothing(app, admin_client, upload_clip, enrichment_keys, monkeypatch, missing):
     monkeypatch.delenv(missing)
-    vid = upload("off")
-    assert ctx(admin_client, vid)["steps"] == {}
-    assert run(app) == 0
+    vid = upload_clip("off")
+    assert clip_context(admin_client, vid)["steps"] == {}
+    assert run_enrichment(app) == 0
 
 
-def test_off_state_is_logged(app, keys, monkeypatch):
+def test_off_state_is_logged(app, enrichment_keys, monkeypatch):
     from fireshare import enrichment, logger
     lines = []
     monkeypatch.setattr(logger, "info", lines.append)
@@ -114,32 +63,32 @@ def test_off_state_is_logged(app, keys, monkeypatch):
     assert any("Enrichment is off" in line and "OPENROUTER_API_KEY" in line for line in lines)
 
 
-def test_failing_step_retried_three_times_then_failed(app, admin_client, upload, keys, fake):
-    fake.fail = True
-    vid = upload("f")
-    run(app)
-    s = ctx(admin_client, vid)["steps"]["ebur128"]
+def test_failing_step_retried_three_times_then_failed(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+    fake_ebur128.fail = True
+    vid = upload_clip("f")
+    run_enrichment(app)
+    s = clip_context(admin_client, vid)["steps"]["ebur128"]
     assert (s["status"], s["error"]) == ("failed", "boom")
-    assert fake.calls == 3
-    assert run(app) == 0
+    assert fake_ebur128.calls == 3
+    assert run_enrichment(app) == 0
 
 
-def test_running_step_goes_back_to_pending_and_completes(app, admin_client, upload, keys, fake):
-    vid = upload("r")
+def test_running_step_goes_back_to_pending_and_completes(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+    vid = upload_clip("r")
     with app.app_context():
         from fireshare import db
         EnrichmentStep.query.update({"status": "running"})
         db.session.commit()
         assert runner.run_until_idle() == 0
         runner.reset_running()
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
-    run(app)
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
+    run_enrichment(app)
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
 
 
-def test_startup_reset_leaves_a_step_a_live_runner_is_still_running(app, admin_client, upload, keys, fake):
+def test_startup_reset_leaves_a_step_a_live_runner_is_still_running(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
     import fcntl
-    vid = upload("live")
+    vid = upload_clip("live")
     with app.app_context():
         from fireshare import db
         EnrichmentStep.query.update({"status": "running"})
@@ -148,11 +97,11 @@ def test_startup_reset_leaves_a_step_a_live_runner_is_still_running(app, admin_c
         with open(app.config["PATHS"]["data"] / "enrichment.lock", "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             runner.reset_running()
-    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "running"
+    assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "running"
 
 
-def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload, keys, fake):
-    upload("c")
+def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+    upload_clip("c")
     with app.app_context():
         row_id = EnrichmentStep.query.filter_by(step="ebur128").one().id
     wins, barrier = [], threading.Barrier(2)
@@ -168,7 +117,7 @@ def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload, keys,
     assert sorted(wins) == [False, True]
 
 
-def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload, keys, fake):
+def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
     class Dep(Adapter):
         provider, model = "dep", "dep-1"
         saw = None
@@ -179,7 +128,7 @@ def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload,
 
     registry.register_step("dep", prerequisites=("ebur128",), adapter=Dep())
     try:
-        vid = upload("p")
+        vid = upload_clip("p")
         with app.app_context():
             from fireshare import db
             # dep is the only pending row: not claimable while ebur128 is not done
@@ -188,17 +137,17 @@ def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload,
             assert runner.claim_next() is None
             EnrichmentStep.query.filter(EnrichmentStep.step != "dep").update({"status": "pending"})
             db.session.commit()
-        run(app)
-        steps = ctx(admin_client, vid)["steps"]
+        run_enrichment(app)
+        steps = clip_context(admin_client, vid)["steps"]
         assert steps["dep"]["status"] == "done"
         assert Dep.saw == {"ebur128": {"jumps": [{"t": 1.5, "direction": "up", "delta_lu": 12.0}]}}
     finally:
         registry._STEPS.pop("dep")
 
 
-def test_delete_clip_removes_rows_and_raw_files(app, admin_client, upload, keys, fake, tmp_path):
-    vid = upload("d")
-    run(app)
+def test_delete_clip_removes_rows_and_raw_files(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, tmp_path):
+    vid = upload_clip("d")
+    run_enrichment(app)
     raw_dir = tmp_path / "data" / "enrichment" / vid
     assert raw_dir.exists()
     assert admin_client.delete(f"/api/video/delete/{vid}").status_code == 200
@@ -213,9 +162,9 @@ def _step_totals(client):
 
 
 @pytest.mark.parametrize("route", ["video", "bulk", "tag"])
-def test_every_delete_route_leaves_no_enrichment_rows(app, admin_client, upload, keys, fake, route):
-    vid = upload("gone")
-    run(app)
+def test_every_delete_route_leaves_no_enrichment_rows(app, admin_client, upload_clip, enrichment_keys, fake_ebur128, route):
+    vid = upload_clip("gone")
+    run_enrichment(app)
     assert _step_totals(admin_client) > 0
     if route == "video":
         assert admin_client.delete(f"/api/video/delete/{vid}").status_code == 200

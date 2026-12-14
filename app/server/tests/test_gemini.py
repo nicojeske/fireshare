@@ -3,9 +3,8 @@ import json
 
 import pytest
 
-from conftest import gemini_reply
+from conftest import clip_context, gemini_reply, run_enrichment
 from fireshare.enrichment.steps import gemini
-from test_scribe import ctx, keys, run, upload  # noqa: F401  (fixtures)
 
 
 def _reply(**over):
@@ -72,20 +71,20 @@ def test_transcript_lines_and_prompt():
 
 # --- through HTTP with a fake client ---------------------------------------
 
-def test_gemini_waits_for_scribe(app, admin_client, upload, keys, gemini_client, scribe_client):
-    vid = upload("waits")
+def test_gemini_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys, gemini_client, scribe_client):
+    vid = upload_clip("waits")
     scribe_client.error = "boom"
-    run(app)
-    steps = ctx(admin_client, vid)["steps"]
+    run_enrichment(app)
+    steps = clip_context(admin_client, vid)["steps"]
     assert steps["scribe"]["status"] == "failed"
     assert steps["gemini"]["status"] == "pending"
     assert gemini_client.calls == []
 
 
-def test_context_shows_visual_and_gemini_cues(app, admin_client, upload, keys, gemini_client):
-    vid = upload("visual")
-    run(app)
-    c = ctx(admin_client, vid)
+def test_context_shows_visual_and_gemini_cues(app, admin_client, upload_clip, enrichment_keys, gemini_client):
+    vid = upload_clip("visual")
+    run_enrichment(app)
+    c = clip_context(admin_client, vid)
     assert c["steps"]["gemini"]["status"] == "done"
     assert c["visual"]["summary"] == "Ana wins the round."
     assert c["visual"]["visual_events"][0]["type"] == "win"
@@ -94,46 +93,46 @@ def test_context_shows_visual_and_gemini_cues(app, admin_client, upload, keys, g
     assert {"t": 0.6, "source": "gemini", "kind": "cheer", "desc": "cheering"} in c["audio_cues"]
 
 
-def test_visual_is_empty_before_gemini_ran(admin_client, upload, keys):
-    assert ctx(admin_client, upload("early"))["visual"] == {}
+def test_visual_is_empty_before_gemini_ran(admin_client, upload_clip, enrichment_keys):
+    assert clip_context(admin_client, upload_clip("early"))["visual"] == {}
 
 
-def test_fake_receives_transcript_and_lore(app, admin_client, upload, keys, gemini_client):
+def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     assert admin_client.put("/api/admin/group-lore", json={"note": "Ana ist der Chaot", "terms": ["Kasten"]}
                             ).status_code == 200
-    vid = upload("lorey")
-    run(app)
+    vid = upload_clip("lorey")
+    run_enrichment(app)
     prompt = gemini_client.calls[0]["prompt"]
     assert gemini_client.calls[0]["proxy_exists"]
     assert "Title: lorey" in prompt and "Ana ist der Chaot" in prompt and "Kasten" in prompt
     assert "[0.1s] speaker_0: hallo" in prompt
-    assert ctx(admin_client, vid)["steps"]["gemini"]["lore_hash"]
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["lore_hash"]
 
 
-def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload, keys, gemini_client):
-    vid = upload("nolore")
-    run(app)
-    step = ctx(admin_client, vid)["steps"]["gemini"]
+def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload_clip, enrichment_keys, gemini_client):
+    vid = upload_clip("nolore")
+    run_enrichment(app)
+    step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "done" and not step["lore_hash"]
     admin_client.put("/api/admin/group-lore", json={"note": "new", "terms": []})
-    assert ctx(admin_client, vid)["steps"]["gemini"]["stale"] is False
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["stale"] is False
 
 
-def test_rerunning_scribe_resets_gemini(app, admin_client, upload, keys, gemini_client):
-    vid = upload("again")
-    run(app)
+def test_rerunning_scribe_resets_gemini(app, admin_client, upload_clip, enrichment_keys, gemini_client):
+    vid = upload_clip("again")
+    run_enrichment(app)
     assert admin_client.post("/api/admin/enrichment/rerun", json={"step": "scribe", "video_ids": [vid]}
                              ).get_json()["count"] == 3  # scribe, embed, gemini
-    steps = ctx(admin_client, vid)["steps"]
+    steps = clip_context(admin_client, vid)["steps"]
     assert steps["gemini"]["status"] == "pending"
-    run(app)
+    run_enrichment(app)
     assert len(gemini_client.calls) == 2
 
 
-def test_bad_reply_fails_the_step_after_retries(app, admin_client, upload, keys, gemini_client):
-    vid = upload("bad")
+def test_bad_reply_fails_the_step_after_retries(app, admin_client, upload_clip, enrichment_keys, gemini_client):
+    vid = upload_clip("bad")
     gemini_client.reply = {"choices": [{"message": {"content": ""}}]}
-    run(app)
-    step = ctx(admin_client, vid)["steps"]["gemini"]
+    run_enrichment(app)
+    step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "failed" and "empty" in step["error"]
-    assert ctx(admin_client, vid)["visual"] == {}
+    assert clip_context(admin_client, vid)["visual"] == {}

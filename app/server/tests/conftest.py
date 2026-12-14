@@ -204,3 +204,130 @@ def gemini_client():
     gemini.ADAPTER.client = FakeGeminiClient()
     yield gemini.ADAPTER.client
     gemini.ADAPTER.client = original
+
+
+# --- shared helpers and fixtures for the enrichment, speaker and library tests ----------
+
+CLIP_CONTEXT_URL = "/api/library/clips/{}/context"
+
+# Two Speakers, two seconds of speech each (Scribe words)
+TWO = [
+    {"text": "eins", "type": "word", "start": 0.0, "end": 1.0, "speaker_id": "speaker_0"},
+    {"text": "zwei", "type": "word", "start": 1.0, "end": 2.0, "speaker_id": "speaker_0"},
+    {"text": "drei", "type": "word", "start": 2.0, "end": 3.0, "speaker_id": "speaker_1"},
+    {"text": "vier", "type": "word", "start": 3.0, "end": 4.0, "speaker_id": "speaker_1"},
+]
+
+
+def clip_context(client, video_id):
+    return client.get(CLIP_CONTEXT_URL.format(video_id)).get_json()
+
+
+def run_enrichment(app):
+    """Run every claimable Enrichment step to completion, ignoring retry backoff."""
+    from fireshare.enrichment import runner
+    with app.app_context():
+        return runner.run_until_idle(ignore_backoff=True)
+
+
+def bearer(raw):
+    return {"Authorization": f"Bearer {raw}"}
+
+
+@pytest.fixture
+def enrichment_keys(monkeypatch):
+    """Turn Enrichment on. Request it BEFORE the clip is uploaded."""
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "y")
+
+
+@pytest.fixture
+def upload_clip(admin_client, make_clip):
+    """upload_clip(title="clip") -> video_id of a freshly generated clip uploaded by the admin."""
+    counter = iter(range(1000))
+
+    def upload(title="clip"):
+        n = next(counter)
+        clip = make_clip(f"{title}.mp4", duration=1.0, color=["red", "blue", "green", "yellow", "white"][n % 5],
+                         freq=300 + 50 * n)
+        with clip.open("rb") as f:
+            assert admin_client.post("/api/upload", data={"file": (f, f"{title}.mp4")},
+                                     content_type="multipart/form-data").status_code == 201
+        videos = admin_client.get("/api/videos?sort=updated_at desc").get_json()["videos"]
+        return next(v["video_id"] for v in videos if v["info"]["title"] == title)
+
+    return upload
+
+
+@pytest.fixture
+def fake_ebur128(app):
+    """Swap the ebur128 adapter for a scriptable fake (`.calls`, `.fail`); restored afterwards."""
+    from fireshare.enrichment import registry
+    from fireshare.enrichment.providers import Adapter
+    original = registry.get("ebur128").adapter
+
+    class Fake(Adapter):
+        provider, model, prompt_version = "fake", "fake-1", "7"
+        calls = 0
+        fail = False
+
+        def run(self, inp):
+            self.calls += 1
+            if self.fail:
+                raise RuntimeError("boom")
+            return "raw-response", {"jumps": [{"t": 1.5, "direction": "up", "delta_lu": 12.0}]}
+
+    adapter = Fake()
+    registry.set_adapter("ebur128", adapter)
+    yield adapter
+    registry.set_adapter("ebur128", original)
+
+
+@pytest.fixture(autouse=True)
+def fresh_token_throttle():
+    from fireshare.library_api import tokens
+    tokens._failures.clear()
+    yield
+    tokens._failures.clear()
+
+
+@pytest.fixture
+def mint(admin_client):
+    """mint(name="desktop") -> the new read-only API token (dict with the one-time `secret`)."""
+    def _mint(name="desktop"):
+        resp = admin_client.post("/api/admin/api-tokens", json={"name": name})
+        assert resp.status_code == 201
+        return resp.get_json()["token"]
+    return _mint
+
+
+@pytest.fixture
+def person(admin_client):
+    """person(name) -> {"tag": tag id, "id": person id}: a tag marked as a Person."""
+    def make(name):
+        tag = admin_client.post("/api/tags", json={"name": name}).get_json()["id"]
+        assert admin_client.put(f"/api/admin/persons/{tag}", json={}).status_code == 200
+        pid = next(p["id"] for p in admin_client.get("/api/admin/persons").get_json() if p["name"] == name)
+        return {"tag": tag, "id": pid}
+    return make
+
+
+@pytest.fixture
+def enriched(app, upload_clip, enrichment_keys, scribe_client, embedder):
+    """enriched(title, words, vectors) -> video_id with scribe and embed done."""
+    def make(title, words, vectors):
+        scribe_client.reply = {"language_code": "deu", "words": words}
+        embedder.vectors = vectors
+        vid = upload_clip(title)
+        run_enrichment(app)
+        return vid
+    return make
+
+
+def speakers_of(client, video_id):
+    """{label: view} of a Clip's Speakers as Clip Context shows them."""
+    return {s["label"]: s for s in clip_context(client, video_id)["transcript"]["speakers"]}
+
+
+def confirm_speaker(client, video_id, label, person_id):
+    return client.put(f"/api/clips/{video_id}/speakers/{label}", json={"person_id": person_id})

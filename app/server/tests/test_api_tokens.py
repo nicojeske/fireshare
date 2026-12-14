@@ -2,6 +2,7 @@
 import pytest
 
 from fireshare.library_api import tokens as tokens_module
+from conftest import bearer
 
 TOKENS = "/api/admin/api-tokens"
 CHECK = "/api/library/token-check"
@@ -9,29 +10,9 @@ CTX = "/api/library/clips/{}/context"
 RANGE = "/api/library/clips/context?from=2000-01-01T00:00:00%2B00:00&to=2100-01-01T00:00:00%2B00:00"
 
 
-@pytest.fixture(autouse=True)
-def fresh_throttle():
-    tokens_module._failures.clear()
-    yield
-    tokens_module._failures.clear()
-
-
-@pytest.fixture
-def mint(admin_client):
-    def _mint(name="desktop"):
-        resp = admin_client.post(TOKENS, json={"name": name})
-        assert resp.status_code == 201
-        return resp.get_json()["token"]
-    return _mint
-
-
 @pytest.fixture
 def secret(mint):
     return mint()["secret"]
-
-
-def bearer(raw):
-    return {"Authorization": f"Bearer {raw}"}
 
 
 @pytest.fixture

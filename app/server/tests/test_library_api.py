@@ -11,23 +11,6 @@ KEYS = {"clip", "transcript", "visual", "audio_cues", "steps", "hints"}
 
 
 @pytest.fixture
-def upload(admin_client, make_clip):
-    counter = iter(range(1000))
-
-    def _upload(title="clip"):
-        n = next(counter)
-        clip = make_clip(f"{title}.mp4", duration=1.0, color=["red", "blue", "green", "yellow", "white"][n % 5],
-                         freq=300 + 50 * n)
-        with clip.open("rb") as f:
-            assert admin_client.post("/api/upload", data={"file": (f, f"{title}.mp4")},
-                                     content_type="multipart/form-data").status_code == 201
-        videos = admin_client.get("/api/videos?sort=updated_at desc").get_json()["videos"]
-        return next(v["video_id"] for v in videos if v["info"]["title"] == title)
-
-    return _upload
-
-
-@pytest.fixture
 def set_times(app):
     def _set(video_id, recorded=None, created=None):
         with app.app_context():
@@ -40,8 +23,8 @@ def set_times(app):
     return _set
 
 
-def test_admin_gets_clip_context_with_all_sections(admin_client, upload):
-    vid = upload("hello")
+def test_admin_gets_clip_context_with_all_sections(admin_client, upload_clip):
+    vid = upload_clip("hello")
     resp = admin_client.get(CTX.format(vid))
     assert resp.status_code == 200
     ctx = resp.get_json()
@@ -56,8 +39,8 @@ def test_admin_gets_clip_context_with_all_sections(admin_client, upload):
     assert ctx["steps"] == {} and ctx["hints"] is None
 
 
-def test_tags_have_person_flag_false(admin_client, upload):
-    vid = upload("tagged")
+def test_tags_have_person_flag_false(admin_client, upload_clip):
+    vid = upload_clip("tagged")
     tag = admin_client.post("/api/tags", json={"name": "alice"})
     assert tag.status_code in (200, 201), tag.data
     tag_id = tag.get_json()["id"]
@@ -66,8 +49,8 @@ def test_tags_have_person_flag_false(admin_client, upload):
     assert admin_client.get(CTX.format(vid)).get_json()["clip"]["tags"] == [{"name": "alice", "person": False}]
 
 
-def test_non_admin_and_anonymous_are_refused(client, user_client, admin_client, upload):
-    vid = upload()
+def test_non_admin_and_anonymous_are_refused(client, user_client, admin_client, upload_clip):
+    vid = upload_clip()
     assert client.get(CTX.format(vid)).status_code == 401
     assert user_client.get(CTX.format(vid)).status_code == 403
     assert client.get(RANGE + "?from=2026-01-01T00:00:00Z&to=2026-01-02T00:00:00Z").status_code == 401
@@ -78,10 +61,10 @@ def test_unknown_clip_is_404(admin_client):
     assert admin_client.get(CTX.format("nope")).status_code == 404
 
 
-def test_time_range_matches_recorded_else_upload_time_inclusive(admin_client, upload, set_times):
-    rec = upload("rec")
-    up = upload("up")
-    out = upload("out")
+def test_time_range_matches_recorded_else_upload_time_inclusive(admin_client, upload_clip, set_times):
+    rec = upload_clip("rec")
+    up = upload_clip("up")
+    out = upload_clip("out")
     set_times(rec, recorded=datetime(2026, 5, 1, 18, 0, 0), created=datetime(2020, 1, 1))
     set_times(up, recorded=None, created=datetime(2026, 5, 1, 20, 0, 0))
     set_times(out, recorded=datetime(2026, 5, 2, 0, 0, 1), created=datetime(2026, 5, 1, 19, 0, 0))
@@ -100,15 +83,15 @@ def test_time_range_validation(admin_client):
     assert admin_client.get(RANGE + "?from=junk&to=2026-05-02T00:00:00Z").status_code == 400
 
 
-def test_unenriched_clips_are_included(admin_client, upload):
-    vid = upload("plain")
+def test_unenriched_clips_are_included(admin_client, upload_clip):
+    vid = upload_clip("plain")
     got = admin_client.get(RANGE + "?from=2000-01-01T00:00:00Z&to=2100-01-01T00:00:00Z").get_json()
     assert [c["clip"]["id"] for c in got] == [vid]
     assert set(got[0]) == KEYS
 
 
-def test_client_version_gate(admin_client, upload):
-    vid = upload()
+def test_client_version_gate(admin_client, upload_clip):
+    vid = upload_clip()
     h = "X-Fireshare-Client-Version"
     assert admin_client.get(CTX.format(vid)).status_code == 200  # header absent
     assert admin_client.get(CTX.format(vid), headers={h: "99.0.0"}).status_code == 200
