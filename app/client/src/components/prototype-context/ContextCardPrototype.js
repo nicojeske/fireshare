@@ -31,16 +31,22 @@ function useCtx(videoId, info) {
   return { ctx, lo: lo ?? 0, hi: hi ?? ctx?.clip.duration, matches: ctx?.clip.id === videoId }
 }
 
-function usePlayhead(playerRef, offset) {
+// The playhead lives in a context so only its consumers (playhead line, Transcript turns)
+// re-render every tick, not the whole card with its many Tooltips.
+const PlayheadCtx = React.createContext(null)
+function PlayheadProvider({ playerRef, offset, children }) {
   const [t, setT] = React.useState(null)
   React.useEffect(() => {
     const id = setInterval(() => {
       const p = playerRef.current
-      if (p && typeof p.currentTime === 'function') setT(p.currentTime() + offset)
+      if (p && typeof p.currentTime === 'function') {
+        const v = Math.round((p.currentTime() + offset) * 4) / 4
+        setT((old) => (old === v ? old : v))
+      }
     }, 250)
     return () => clearInterval(id)
   }, [playerRef, offset])
-  return t
+  return <PlayheadCtx.Provider value={t}>{children}</PlayheadCtx.Provider>
 }
 
 // Quality flags: the known problems, found by cheap heuristics.
@@ -97,7 +103,7 @@ function FlagChips({ fl, onJump }) {
 }
 
 // Time axis with lanes. compact = single combined row (variant C).
-function Strip({ d, playhead, seek, can, lo, hi, compact }) {
+function Strip({ d, seek, can, lo, hi, compact }) {
   const { ctx } = d
   const span = hi - lo || 1
   const x = (t) => `${Math.min(100, Math.max(0, ((t - lo) / span) * 100))}%`
@@ -135,7 +141,7 @@ function Strip({ d, playhead, seek, can, lo, hi, compact }) {
         title={c.kind === 'loudness_jump' ? `loudness ${c.direction} ${c.delta_lu} LU` : `${c.kind} ${c.desc || ''}`} />
     ))
   }
-  const Head = ({ t }) => t != null && t >= lo && t <= hi && <Box sx={{ position: 'absolute', left: x(t), top: 0, bottom: 0, width: 2, bgcolor: '#fff', pointerEvents: 'none', zIndex: 2 }} />
+  const Head = () => { const t = React.useContext(PlayheadCtx); return t != null && t >= lo && t <= hi && <Box sx={{ position: 'absolute', left: x(t), top: 0, bottom: 0, width: 2, bgcolor: '#fff', pointerEvents: 'none', zIndex: 2 }} /> }
   return (
     <Box sx={{ position: 'relative' }}>
       {(compact ? [{ key: 'one' }] : lanes).map((l) => (
@@ -147,7 +153,7 @@ function Strip({ d, playhead, seek, can, lo, hi, compact }) {
                 {['km', 'ev', 'ebur128', 'scribe', 'gemini'].map((k) => <React.Fragment key={k}>{laneBody(k)}</React.Fragment>)}
               </>
             ) : laneBody(l.key)}
-            <Head t={playhead} />
+            <Head />
           </Box>
         </Box>
       ))}
@@ -158,7 +164,8 @@ function Strip({ d, playhead, seek, can, lo, hi, compact }) {
   )
 }
 
-function Turn({ turn, ctx, playhead, seek, can, words }) {
+function Turn({ turn, ctx, seek, can, words }) {
+  const playhead = React.useContext(PlayheadCtx)
   const active = playhead != null && playhead >= turn.start && playhead <= turn.end
   return (
     <Box onClick={() => seek(turn.start)} sx={{ display: 'flex', gap: 1, py: 0.5, px: 0.75, borderRadius: 1, cursor: can(turn.start) ? 'pointer' : 'not-allowed', opacity: can(turn.start) ? 1 : 0.35, bgcolor: active ? '#FFFFFF14' : 'transparent', '&:hover': { bgcolor: '#FFFFFF0D' } }}>
@@ -339,14 +346,13 @@ export default function ContextCardPrototype({ videoId, playerRef, info }) {
   const variant = VARIANTS[sp.get('variant')] ? sp.get('variant') : 'A'
   const d = useCtx(videoId, info)
   const { lo, hi } = d
-  const playhead = usePlayhead(playerRef, lo)
   const { can, seek } = useSeek(playerRef, lo, hi)
   if (!d.ctx) return <Typography sx={{ color: '#FFB74D', fontSize: 13 }}>PROTOTYPE: no fixtures.local.json found.</Typography>
   const V = VARIANTS[variant][1]
   return (
     <>
-      {!d.matches && <Typography sx={{ fontSize: 11, color: '#FFB74D' }}>PROTOTYPE: showing “{d.ctx.clip.title}”, not this clip, so seeks only line up if the clip is similar. Playhead is {playhead != null ? mmss(playhead) : '–'}; trim sim {lo}–{hi}.</Typography>}
-      <V d={d} lo={lo} hi={hi} playhead={d.matches || true ? playhead : null} seek={seek} can={can} />
+      {!d.matches && <Typography sx={{ fontSize: 11, color: '#FFB74D' }}>PROTOTYPE: showing “{d.ctx.clip.title}”, not this clip, so seeks only line up if the clip is similar. Range {lo}–{hi}.</Typography>}
+      <PlayheadProvider playerRef={playerRef} offset={lo}><V d={d} lo={lo} hi={hi} seek={seek} can={can} /></PlayheadProvider>
       {import.meta.env.DEV && <Switcher variant={variant} nClips={FIXTURES.length} />}
     </>
   )
