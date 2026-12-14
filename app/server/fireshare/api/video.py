@@ -269,6 +269,17 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
     threading.Thread(target=run, daemon=True).start()
 
 
+@api.route('/api/clips/<video_id>/context')
+@login_required
+def get_clip_context(video_id):
+    """Member read path: a Clip's Clip Context for any logged-in user (no private/password check)."""
+    from ..library_api.context import assemble_clip_context
+    video = Video.query.filter_by(video_id=video_id).first()
+    if video is None:
+        return jsonify(error='Clip not found'), 404
+    return jsonify(assemble_clip_context(video))
+
+
 @api.route('/api/videos')
 @login_required
 def get_videos():
