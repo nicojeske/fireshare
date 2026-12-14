@@ -12,6 +12,17 @@ def steps_section(video):
             for r in EnrichmentStep.query.filter_by(video_id=video.video_id)}
 
 
+def transcript_section(video):
+    """The Transcript from the scribe step; every Speaker anonymous (name None) for now."""
+    row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='scribe', status=DONE).first()
+    out = (row.output or {}) if row else {}
+    if 'words' not in out:
+        return {}
+    return {'language': out.get('language'),
+            'speakers': [{'label': s, 'name': None} for s in out['speakers']],
+            'turns': out['turns'], 'words': out['words']}
+
+
 def audio_cues_section(video):
     """Time-coded cues from every done step that yields some, tagged by source."""
     cues = []
@@ -20,4 +31,7 @@ def audio_cues_section(video):
             cues += [{'t': j['t'], 'source': 'ebur128', 'kind': 'loudness_jump',
                       'direction': j['direction'], 'delta_lu': j['delta_lu']}
                      for j in (r.output or {}).get('jumps', [])]
+        elif r.step == 'scribe':
+            cues += [{'t': e['start'], 'end': e['end'], 'source': 'scribe', 'kind': 'laughter'}
+                     for e in (r.output or {}).get('laughter', [])]
     return sorted(cues, key=lambda c: c['t'])

@@ -65,7 +65,8 @@ def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload, fake
     assert admin_client.post(BASE + "/backfill").status_code == 400
     monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
-    assert admin_client.post(BASE + "/backfill").get_json() == {"count": 1}
+    # one row per registered step (ebur128, scribe, and later gemini/embed)
+    assert admin_client.post(BASE + "/backfill").get_json() == {"count": len(registry.step_names())}
     assert admin_client.post(BASE + "/backfill").get_json() == {"count": 0}
     assert counts(admin_client)["pending"] == 1
     run(app)

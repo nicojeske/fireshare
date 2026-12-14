@@ -118,3 +118,30 @@ def make_clip(tmp_path_factory):
         return path
 
     return make
+
+
+class FakeScribeClient:
+    """Stands in for ElevenLabs: records what it receives, returns a scriptable reply."""
+
+    def __init__(self):
+        self.calls = []
+        self.error = None
+        self.reply = {"language_code": "deu", "text": "hallo", "words": [
+            {"text": "hallo", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"}]}
+
+    def transcribe(self, audio_path, keyterms):
+        self.calls.append({"keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
+                           "audio_suffix": Path(audio_path).suffix})
+        if self.error:
+            raise RuntimeError(self.error)
+        return self.reply
+
+
+@pytest.fixture(autouse=True)
+def scribe_client():
+    """Never call ElevenLabs from tests: the scribe adapter gets a fake client."""
+    from fireshare.enrichment.steps import scribe
+    original = scribe.ADAPTER.client
+    scribe.ADAPTER.client = FakeScribeClient()
+    yield scribe.ADAPTER.client
+    scribe.ADAPTER.client = original
