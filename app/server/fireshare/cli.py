@@ -416,6 +416,8 @@ def _root_admin():
 def cli():
     pass
 
+enrichment.cli.register(cli)
+
 @cli.command()
 def init_db():
     with create_app().app_context():
