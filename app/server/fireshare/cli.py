@@ -18,6 +18,7 @@ import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
 from . import discord_notify, enrichment
+from .speakers import cli as speakers_cli
 from .source_note import parse_recorded_at, save_source_note
 
 # Helper functions for persistent game suggestions storage
@@ -417,6 +418,7 @@ def cli():
     pass
 
 enrichment.cli.register(cli)
+speakers_cli.register(cli)
 
 @cli.command()
 def init_db():
