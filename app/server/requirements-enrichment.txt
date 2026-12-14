@@ -2,8 +2,10 @@
 # Installed by the Docker images, NOT by setup.py, requirements-dev.txt or CI; the server
 # and the test suite run without these (the model is imported lazily).
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch
-torchaudio
-speechbrain>=1.0,<2
-soundfile
-numpy
+# torch and torchaudio must be the same release; 2.11.0 is the newest torchaudio with a
+# cp314 manylinux x86_64 CPU wheel.
+torch==2.11.0
+torchaudio==2.11.0
+speechbrain==1.1.2
+soundfile==0.13.1
+numpy==2.4.4
