@@ -70,7 +70,7 @@ const Item = ({ t, end, range, color, outside, title, onSeek, testId }) => {
 
 // Timeline strip on top of the Clip Context card: Key Moment span with payoff marker, visual
 // events and one lane per audio-cue source. Click seeks the player through the shared helper.
-const ClipContextTimeline = ({ ctx }) => {
+const ClipContextTimeline = ({ ctx, marks = [] }) => {
   const { trim, seek, canSeek } = useClipPlayer()
   const tl = React.useMemo(() => buildTimeline(ctx, trim), [ctx, trim])
   const { range, keyMoment, events, lanes } = tl
@@ -137,6 +137,23 @@ const ClipContextTimeline = ({ ctx }) => {
         ))}
         {/* playhead overlay aligned to the lane tracks (label column is 64px + 8px gap) */}
         <Box sx={{ position: 'absolute', top: 0, bottom: 0, left: '72px', right: 0, pointerEvents: 'none' }}>
+          {marks.map((m) => (
+            <Tooltip key={m.id} title={m.label} arrow placement="bottom">
+              <Box
+                data-testid="timeline-flag-mark"
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: `${((Math.min(Math.max(m.t, range.start), range.end) - range.start) / (range.end - range.start)) * 100}%`,
+                  width: '2px',
+                  bgcolor: 'warning.main',
+                  pointerEvents: 'auto',
+                  zIndex: 2,
+                }}
+              />
+            </Tooltip>
+          ))}
           <Playhead range={range} />
         </Box>
       </Box>

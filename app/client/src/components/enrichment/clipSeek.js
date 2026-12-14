@@ -16,6 +16,15 @@ export const seekTarget = (t, trim) => {
   return t - trim.start
 }
 
+// Seek the player (VideoJSPlayer wrapper in `playerRef`) to a source second; false when not seekable.
+export const seekPlayer = (playerRef, trim, t) => {
+  const target = seekTarget(t, trim)
+  const player = playerRef && playerRef.current
+  if (target === null || !player || typeof player.seek !== 'function') return false
+  player.seek(target)
+  return true
+}
+
 // Player time -> source second (the playhead as a Clip Context time).
 export const playheadToSource = (playerTime, trim) => playerTime + (trim ? trim.start : 0)
 
@@ -48,13 +57,7 @@ export const ClipPlayerProvider = ({ playerRef, playhead, trim, children }) => {
       trim,
       playhead,
       canSeek: (t) => seekTarget(t, trim) !== null,
-      seek: (t) => {
-        const target = seekTarget(t, trim)
-        const player = playerRef && playerRef.current
-        if (target === null || !player || typeof player.seek !== 'function') return false
-        player.seek(target)
-        return true
-      },
+      seek: (t) => seekPlayer(playerRef, trim, t),
     }),
     [playerRef, playhead, trim],
   )
