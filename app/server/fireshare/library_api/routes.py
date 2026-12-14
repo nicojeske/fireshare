@@ -12,6 +12,13 @@ def _gate():
     return versioning.check() or auth.check()
 
 
+@library_api.route('/token-check')
+def token_check():
+    """Used by `fireshare-lib login`: reaching here means the credential is valid."""
+    return jsonify(server_version=versioning.SERVER_VERSION,
+                   min_client_version=versioning.min_client_version())
+
+
 @library_api.route('/clips/<video_id>/context')
 def clip_context(video_id):
     video = Video.query.filter_by(video_id=video_id).first()

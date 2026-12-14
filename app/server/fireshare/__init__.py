@@ -490,6 +490,8 @@ def create_app(init_schedule=False):
     # fork-only library read API (Clip Context)
     from .library_api import library_api as library_api_blueprint
     app.register_blueprint(library_api_blueprint)
+    from .library_api.tokens import api_tokens_admin
+    app.register_blueprint(api_tokens_admin)
 
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule
