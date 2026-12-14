@@ -19,6 +19,7 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, tri
         data-testid="transcript-speaker"
         sx={{
           all: 'unset',
+          fontFamily: 'inherit', // `all: unset` drops the font to the browser's serif default
           cursor: 'pointer',
           fontSize: 12,
           fontWeight: 600,
