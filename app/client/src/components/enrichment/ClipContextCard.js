@@ -4,15 +4,13 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { ClipEnrichmentService } from '../../services'
 import ClipContextSummaries from './ClipContextSummaries'
 import ClipContextTimeline from './ClipContextTimeline'
+import ClipContextTranscript from './ClipContextTranscript'
 import { ClipPlayerProvider } from './clipSeek'
 import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
 
-const Placeholder = ({ children }) => <Typography sx={{ color: '#FFFFFF80', fontSize: 13 }}>{children}</Typography>
-
 // Collapsible Clip Context card below the player. Always starts collapsed; renders nothing
-// when the context cannot be read or the Clip has no Enrichment. Transcript and Details are
-// placeholders until their tickets land.
+// when the context cannot be read or the Clip has no Enrichment.
 // `playerRef`, `playhead` and `trim` wire the card to the player (see clipSeek.js).
 const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   const [ctx, setCtx] = React.useState(null)
@@ -67,7 +65,7 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
             <Tab value="details" label="Details" />
           </Tabs>
           <Box sx={{ pt: 1.5 }}>
-            {tab === 'transcript' && <Placeholder>Transcript coming soon.</Placeholder>}
+            {tab === 'transcript' && <ClipContextTranscript ctx={ctx} videoId={videoId} />}
             {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
             {tab === 'details' && <ClipContextDetails ctx={ctx} videoId={videoId} />}
           </Box>
