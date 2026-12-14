@@ -52,6 +52,7 @@ import DiscordTagMentions from '../components/settings/DiscordTagMentions'
 import DiscordLogin from '../components/settings/DiscordLogin'
 import ChangePassword from '../components/settings/ChangePassword'
 import UserManagement from '../components/settings/UserManagement'
+import PersonSettings from '../components/settings/PersonSettings'
 import GroupLore from '../components/settings/GroupLore'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
@@ -98,6 +99,7 @@ const TAB_DEFS = [
   // inside it are gated individually.
   { key: 'actions', label: 'Actions', mobileLabel: 'Actions', perm: ['manage_library', 'manage_games'] },
   { key: 'users', label: 'Users', mobileLabel: 'Users', admin: true },
+  { key: 'persons', label: 'Persons', mobileLabel: 'Persons', admin: true },
   { key: 'lore', label: 'Group Lore', mobileLabel: 'Lore', admin: true },
   { key: 'security', label: 'Security', mobileLabel: 'Security' },
 ]
@@ -1804,6 +1806,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
 
               {/* Security */}
               {activeTab === 'users' && <UserManagement />}
+              {activeTab === 'persons' && <PersonSettings />}
               {activeTab === 'lore' && <GroupLore />}
 
               {activeTab === 'security' && (
@@ -1829,7 +1832,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             </Box>
 
             {/* Save button pinned to bottom */}
-            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'lore' && (
+            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'lore' && activeTab !== 'persons' && (
               <Box sx={{ pt: 2, maxWidth: 500, flexShrink: 0 }}>
                 <Divider sx={{ mb: 2 }} />
                 <Tooltip title={demoMode ? 'Settings cannot be changed in demo mode' : ''} placement="top">
