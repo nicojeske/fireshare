@@ -1,6 +1,8 @@
 """Persons: person tags linked to Users, the Recorder, and the candidate-Person functions."""
 import pytest
 
+from conftest import confirm_speaker, run_enrichment, speakers_of
+
 CTX = "/api/library/clips/{}/context"
 PERSONS = "/api/admin/persons"
 
@@ -12,7 +14,7 @@ def upload(app, make_clip):
     def _upload(client, title="clip"):
         n = next(counter)
         clip = make_clip(f"{title}.mp4", duration=1.0, color=["red", "blue", "green", "yellow", "white"][n % 5],
-                         freq=300 + 50 * n)
+                         freq=900 + 50 * n)
         with clip.open("rb") as f:
             assert client.post("/api/upload", data={"file": (f, f"{title}.mp4")},
                                content_type="multipart/form-data").status_code == 201
@@ -125,34 +127,48 @@ def test_deleting_user_keeps_person_unlinked(admin_client, make_tag, member_id):
     assert [(p["name"], p["user_id"]) for p in persons] == [("alice", None)]
 
 
-def test_person_tag_names_and_candidates(app, admin_client, user_client, upload, make_tag, member_id):
-    from fireshare.models import Video
-    from fireshare.persons import candidate_persons, person_tag_names
-
-    vid = upload(user_client, "by-member")
+def test_person_names_reach_scribe_and_suggestions_come_from_tags_and_the_recorder(
+        app, admin_client, user_client, upload, make_tag, member_id, enriched, enrichment_keys,
+        scribe_client, embedder):
     alice, bob, carol = make_tag("alice"), make_tag("bob"), make_tag("carol")
-    make_tag("loud")
+    make_tag("loud")  # not a person tag
     for t in (alice, bob, carol):
         admin_client.put(f"{PERSONS}/{t}", json={"user_id": member_id if t == carol else None})
-    admin_client.post(f"/api/videos/{vid}/tags", json={"tag_id": bob})
+    person_ids = {p["name"]: p["id"] for p in admin_client.get(PERSONS).get_json()}
 
-    with app.app_context():
-        assert person_tag_names() == ["alice", "bob", "carol"]
-        video = Video.query.filter_by(video_id=vid).one()
-        # bob is tagged, carol is the Recorder, alice is neither
-        assert [p.name for p in candidate_persons(video)] == ["bob", "carol"]
+    # one Voice Profile per Person, each from a confirmed Speaker on its own clip
+    voices = {"alice": [1, 0, 0, 0], "bob": [0, 1, 0, 0], "carol": [0, 0, 1, 0]}
+    for name, vec in voices.items():
+        clip = enriched(f"voice-{name}", [{"text": "hi", "type": "word", "start": 0.0, "end": 1.0,
+                                           "speaker_id": "speaker_0"}], {"speaker_0": vec})
+        assert confirm_speaker(admin_client, clip, "speaker_0", person_ids[name]).status_code == 200
+
+    words = [{"text": "a", "type": "word", "start": float(i), "end": i + 1.0, "speaker_id": f"speaker_{i}"}
+             for i in range(3)]
+    scribe_client.reply = {"words": words}
+    embedder.vectors = {f"speaker_{i}": vec for i, vec in enumerate(voices.values())}
+    vid = upload(user_client, "by-member")  # Recorder: carol
+    run_enrichment(app)
+    # only the person tags are Scribe keyterms
+    assert {"alice", "bob", "carol"} <= set(scribe_client.calls[-1]["keyterms"])
+    assert "loud" not in scribe_client.calls[-1]["keyterms"]
+
+    admin_client.post(f"/api/videos/{vid}/tags", json={"tag_id": bob})
+    # bob is tagged, carol is the Recorder, alice is neither: her voice stays anonymous
+    s = speakers_of(admin_client, vid)
+    assert [(s[f"speaker_{i}"]["status"], s[f"speaker_{i}"]["name"]) for i in range(3)] == [
+        ("anonymous", None), ("suggested", "bob"), ("suggested", "carol")]
 
     admin_client.post(f"/api/videos/{vid}/tags", json={"tag_id": carol})
-    with app.app_context():
-        video = Video.query.filter_by(video_id=vid).one()
-        assert [p.name for p in candidate_persons(video)] == ["bob", "carol"]  # recorder not duplicated
+    s = speakers_of(admin_client, vid)  # the Recorder tagged as well is no duplicate candidate
+    assert [s[f"speaker_{i}"]["name"] for i in range(3)] == [None, "bob", "carol"]
 
 
-def test_no_persons_gives_no_candidates(app, admin_client, upload):
-    from fireshare.models import Video
-    from fireshare.persons import candidate_persons, person_tag_names
-
+def test_no_persons_means_no_person_keyterms_and_no_suggestions(
+        app, admin_client, upload, enrichment_keys, scribe_client):
+    scribe_client.reply = {"words": [{"text": "hi", "type": "word", "start": 0.0, "end": 1.0,
+                                      "speaker_id": "speaker_0"}]}
     vid = upload(admin_client, "plain")
-    with app.app_context():
-        assert person_tag_names() == []
-        assert candidate_persons(Video.query.filter_by(video_id=vid).one()) == []
+    run_enrichment(app)
+    assert scribe_client.calls[-1]["keyterms"] == []
+    assert speakers_of(admin_client, vid)["speaker_0"]["status"] == "anonymous"

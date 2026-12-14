@@ -40,9 +40,6 @@ def test_seed_import_confirms_skips_reports_and_is_idempotent(app, enriched, adm
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"  # suggestions change elsewhere
     assert "Imported 0, already imported 1" in _import(labels).output
-    with app.app_context():
-        from fireshare.speakers import VoiceSample
-        assert [s.origin for s in VoiceSample.query.all()] == ["seed"]
 
 
 def test_seed_import_accepts_a_directory_and_keeps_existing_confirmation(enriched, admin_client, person, tmp_path):

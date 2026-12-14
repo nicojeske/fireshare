@@ -117,7 +117,7 @@ def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload_clip, 
     assert sorted(wins) == [False, True]
 
 
-def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
+def test_prerequisites_gate_running_and_pass_outputs(app, admin_client, upload_clip, enrichment_keys, fake_ebur128):
     class Dep(Adapter):
         provider, model = "dep", "dep-1"
         saw = None
@@ -128,15 +128,14 @@ def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload_
 
     registry.register_step("dep", prerequisites=("ebur128",), adapter=Dep())
     try:
+        fake_ebur128.fail = True
         vid = upload_clip("p")
-        with app.app_context():
-            from fireshare import db
-            # dep is the only pending row: not claimable while ebur128 is not done
-            EnrichmentStep.query.filter(EnrichmentStep.step != "dep").update({"status": "running"})
-            db.session.commit()
-            assert runner.claim_next() is None
-            EnrichmentStep.query.filter(EnrichmentStep.step != "dep").update({"status": "pending"})
-            db.session.commit()
+        run_enrichment(app)  # ebur128 fails for good: dep must not run
+        steps = clip_context(admin_client, vid)["steps"]
+        assert (steps["ebur128"]["status"], steps["dep"]["status"]) == ("failed", "pending")
+        assert Dep.saw is None
+        fake_ebur128.fail = False
+        assert admin_client.post("/api/admin/enrichment/retry-failed", json={"step": "ebur128"}).status_code == 200
         run_enrichment(app)
         steps = clip_context(admin_client, vid)["steps"]
         assert steps["dep"]["status"] == "done"
@@ -152,8 +151,7 @@ def test_delete_clip_removes_rows_and_raw_files(app, admin_client, upload_clip, 
     assert raw_dir.exists()
     assert admin_client.delete(f"/api/video/delete/{vid}").status_code == 200
     assert not raw_dir.exists()
-    with app.app_context():
-        assert EnrichmentStep.query.count() == 0
+    assert _step_totals(admin_client) == 0
 
 
 def _step_totals(client):
