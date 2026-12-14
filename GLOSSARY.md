@@ -70,6 +70,14 @@ _Avoid_: Montage (a style, not the thing), highlight video, reel
 The LLM's proposal for a highlight compilation (which clip moments, in what order, with which transitions and captions) that a human reviews before it is rendered.
 _Avoid_: EDL, script, timeline
 
+**Review Round**:
+One pass over an Edit Plan in which a human accepts, revises or vetoes its segments and may leave a note on the whole plan, followed by the LLM's redraft of everything not accepted or hand-edited.
+_Avoid_: Iteration, revision (a Revise is one segment's verdict)
+
+**Drafting Rules**:
+The group's standing rules for how an Edit Plan is drafted (where a segment starts and ends, what to avoid), written down by hand from what Review Rounds taught.
+_Avoid_: Few-shot examples, prompt, Group Lore (that's about the people, not the cutting)
+
 **Caption**:
 Text burned into a highlight compilation for viewers.
 _Avoid_: Subtitle, transcript
