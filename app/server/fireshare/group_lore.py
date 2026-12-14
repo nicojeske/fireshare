@@ -6,12 +6,11 @@ Admin editing: GET/PUT /api/admin/group-lore (strict admin only).
 """
 import hashlib
 import json
-from datetime import datetime
-
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 from . import db
+from .clock import utcnow
 from .api.decorators import demo_restrict, json_body, strict_admin_required
 
 group_lore_admin = Blueprint('group_lore_admin', __name__)
@@ -61,7 +60,7 @@ def save_group_lore(note, terms, user_id=None):
     row.note = note
     row.terms = '\n'.join(terms)
     row.hash = compute_hash(note, terms)
-    row.updated_at = datetime.utcnow()
+    row.updated_at = utcnow()
     row.updated_by = user_id
     db.session.add(row)
     db.session.commit()

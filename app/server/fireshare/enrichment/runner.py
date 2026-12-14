@@ -3,13 +3,14 @@ worker loop and the tests; `start_worker` runs it on a polling thread."""
 import fcntl
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import sqlalchemy as sa
 from flask import current_app
 
 from .. import db, logger
+from ..clock import utcnow
 from ..models import Video
 from . import registry, steps, storage  # noqa: F401  (steps registers them)
 from .models import DONE, FAILED, PENDING, RUNNING, EnrichmentStep
@@ -56,14 +57,14 @@ def claim(row_id):
     res = db.session.execute(
         sa.update(EnrichmentStep)
         .where(sa.and_(EnrichmentStep.id == row_id, EnrichmentStep.status == PENDING))
-        .values(status=RUNNING, started_at=datetime.utcnow()))
+        .values(status=RUNNING, started_at=utcnow()))
     db.session.commit()
     return res.rowcount == 1
 
 
 def claim_next():
     """Claim one claimable row (prerequisites done, backoff over); None if there is none."""
-    now = datetime.utcnow()
+    now = utcnow()
     candidates = (EnrichmentStep.query.filter_by(status=PENDING)
                   .filter(sa.or_(EnrichmentStep.not_before.is_(None), EnrichmentStep.not_before <= now))
                   .order_by(EnrichmentStep.created_at, EnrichmentStep.id).all())
@@ -98,7 +99,7 @@ def _execute(row):
         storage.save_raw(video_id, step, raw)
         row.status, row.output, row.last_error = DONE, output, None
         row.provider, row.model, row.prompt_version = adapter.provider, adapter.model, adapter.prompt_version
-        row.finished_at = datetime.utcnow()
+        row.finished_at = utcnow()
     except Exception as e:
         db.session.rollback()
         logger.warning(f'Enrichment step {step} failed for {video_id}: {e}')
@@ -111,10 +112,10 @@ def _execute(row):
         row.model = getattr(adapter, 'model', None)
         row.prompt_version = getattr(adapter, 'prompt_version', None)
         if row.attempts >= MAX_ATTEMPTS:
-            row.status, row.finished_at = FAILED, datetime.utcnow()
+            row.status, row.finished_at = FAILED, utcnow()
         else:
             row.status = PENDING
-            row.not_before = datetime.utcnow() + timedelta(seconds=BACKOFF_S[row.attempts - 1])
+            row.not_before = utcnow() + timedelta(seconds=BACKOFF_S[row.attempts - 1])
     db.session.commit()
 
 

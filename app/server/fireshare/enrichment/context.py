@@ -1,9 +1,9 @@
 """Clip Context builders for the enrichment-backed sections."""
+from ..clock import iso
 from .models import DONE, FAILED, EnrichmentStep
 
 
 def steps_section(video):
-    from ..library_api.context import iso  # lazy: library_api.context imports this module
     from .admin import is_stale
     return {r.step: {'status': r.status, 'stale': is_stale(r), 'provider': r.provider, 'model': r.model,
                      'prompt_version': r.prompt_version, 'lore_hash': r.lore_hash,

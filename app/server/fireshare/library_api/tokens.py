@@ -10,12 +10,12 @@ import hashlib
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 from .. import db, logger
+from ..clock import iso, utcnow
 from ..api.decorators import json_body, strict_admin_required
 from ..ip_whitelist import get_client_ip
 from ..models import User
@@ -41,9 +41,6 @@ class ApiToken(db.Model):
 
     def json(self):
         creator = db.session.get(User, self.created_by) if self.created_by else None
-
-        def iso(d):
-            return d.isoformat() if d else None
 
         return {
             'id': self.id,
@@ -103,10 +100,6 @@ def _clear(ip):
 
 # --- helpers ---------------------------------------------------------------
 
-def _now():
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
 def _hash(raw):
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
 
@@ -126,7 +119,7 @@ def _bearer():
 
 
 def _note_use(token):
-    now = _now()
+    now = utcnow()
     if token.last_used_at and (now - token.last_used_at).total_seconds() < LAST_USED_WRITE_INTERVAL:
         return
     token.last_used_at = now
@@ -185,7 +178,7 @@ def create_token():
     name = _clean_name(request.json_body.get('name')) or 'Read-only token'
     raw = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_ENTROPY_BYTES)
     token = ApiToken(name=name, token_hash=_hash(raw), prefix=raw[:PREFIX_DISPLAY_LENGTH],
-                     created_by=current_user.id, created_at=_now())
+                     created_by=current_user.id, created_at=utcnow())
     db.session.add(token)
     db.session.commit()
     logger.info(f"User '{current_user.username}' created API token {token.prefix}")
@@ -199,7 +192,7 @@ def revoke_token(token_id):
     if token is None:
         return jsonify(error='API token not found.'), 404
     if token.revoked_at is None:
-        token.revoked_at = _now()
+        token.revoked_at = utcnow()
         db.session.commit()
         logger.info(f"User '{current_user.username}' revoked API token {token.prefix}")
     return jsonify({'token': token.json()})

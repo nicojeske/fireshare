@@ -31,7 +31,7 @@ def key_status():
 
 def status():
     keys = key_status()
-    counts = {n: {'done': 0, 'pending': 0, 'running': 0, 'failed': 0, 'stale': 0} for n in registry.step_names()}
+    counts = {n: {DONE: 0, PENDING: 0, RUNNING: 0, FAILED: 0, 'stale': 0} for n in registry.step_names()}
     for r in EnrichmentStep.query.all():
         c = counts.get(r.step)
         if c is None:

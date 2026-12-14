@@ -6,23 +6,11 @@ an entry. Builders must work for a Clip with no Enrichment at all.
 
 Time convention: stored times are naive datetimes and are read as UTC.
 """
-from datetime import timezone
-
 from .. import source_note
+from ..clock import as_utc, iso
 from ..models import VideoGameLink, VideoTagLink
 from ..enrichment.context import audio_cues_section, steps_section, transcript_section, visual_section
 from ..persons import Person, recorder_for
-
-
-def as_utc(dt):
-    if dt is None:
-        return None
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
-
-
-def iso(dt):
-    dt = as_utc(dt)
-    return dt.isoformat() if dt else None
 
 
 def effective_time(video):
