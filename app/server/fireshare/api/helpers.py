@@ -194,6 +194,9 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     """
     errors = []
 
+    from ..enrichment import delete_for_video  # fork: step rows and raw responses
+    delete_for_video(video_id)
+
     try:
         if file_path.exists():
             file_path.unlink()

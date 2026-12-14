@@ -10,6 +10,7 @@ from datetime import timezone
 
 from .. import source_note
 from ..models import VideoGameLink, VideoTagLink
+from ..enrichment.context import audio_cues_section, steps_section
 from ..persons import Person, recorder_for
 
 
@@ -59,8 +60,8 @@ SECTIONS = {
     'clip': clip_section,
     'transcript': lambda video: {},
     'visual': lambda video: {},
-    'audio_cues': lambda video: [],
-    'steps': lambda video: {},
+    'audio_cues': audio_cues_section,
+    'steps': steps_section,
     'hints': source_note.hints_section,
 }
 
