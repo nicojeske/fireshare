@@ -56,6 +56,8 @@ import MediaModalShell, {
 } from './MediaModalShell'
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
+import ClipContextCard from '../enrichment/ClipContextCard'
+import { createPlayhead, trimFromInfo } from '../enrichment/clipSeek'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -113,11 +115,16 @@ const VideoModal = ({
   const thumbnailInputRef = React.useRef(null)
   const lastSavedRef = useRef(0)
   const cropPollRef = useRef(null)
+  // A new playhead per Clip, so the Clip Context never shows the previous one's position.
+  const playhead = React.useMemo(() => createPlayhead(), [vid?.video_id])
+  const trim = React.useMemo(() => trimFromInfo(vid?.info), [vid?.info])
 
   useEffect(() => {
     if (!open || editMode) return
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      // Arrows on a tab switch tabs (Clip Context), not videos.
+      if (e.target.getAttribute('role') === 'tab') return
       if (e.key === 'ArrowRight') onNext?.()
       if (e.key === 'ArrowLeft') onPrev?.()
     }
@@ -465,6 +472,7 @@ const VideoModal = ({
 
   const handleTimeUpdate = (e) => {
     const currentTime = e.playedSeconds || 0
+    playhead.set(currentTime)
 
     // Sync waveform cursor with video playback
     waveformRef.current?.seekTo(currentTime)
@@ -744,6 +752,11 @@ const VideoModal = ({
                   </Typography>
                 )}
               </Box>
+            )}
+
+            {/* Clip Context. Not in edit mode, where the player shows the uncropped original. */}
+            {authenticated && !editMode && (
+              <ClipContextCard videoId={vid.video_id} playerRef={playerRef} playhead={playhead} trim={trim} />
             )}
 
             {/* Game (edit mode only) */}
