@@ -1,15 +1,15 @@
 """add source_note
 
-Revision ID: fork_008_source_note
-Revises: fork_005_person
+Revision ID: fork_005_source_note
+Revises: fork_004_person
 Create Date: 2026-12-14 12:00:00.000000
 
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = 'fork_008_source_note'
-down_revision = 'fork_005_person'
+revision = 'fork_005_source_note'
+down_revision = 'fork_004_person'
 branch_labels = None
 depends_on = None
 

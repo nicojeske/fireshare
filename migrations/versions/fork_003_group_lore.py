@@ -1,6 +1,6 @@
 """add group_lore table
 
-Revision ID: fork_004_group_lore
+Revision ID: fork_003_group_lore
 Revises: fork_002_webhook_pending
 Create Date: 2026-12-14 10:00:00.000000
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision = 'fork_004_group_lore'
+revision = 'fork_003_group_lore'
 down_revision = 'fork_002_webhook_pending'
 branch_labels = None
 depends_on = None

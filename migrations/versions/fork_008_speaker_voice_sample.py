@@ -1,13 +1,13 @@
 """add speaker and voice_sample tables
 
-Revision ID: fork_007_voice_sample
-Revises: fork_003_enrichment_step
+Revision ID: fork_008_speaker_voice_sample
+Revises: fork_007_enrichment_step
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = 'fork_007_voice_sample'
-down_revision = 'fork_003_enrichment_step'
+revision = 'fork_008_speaker_voice_sample'
+down_revision = 'fork_007_enrichment_step'
 branch_labels = None
 depends_on = None
 

@@ -1,13 +1,13 @@
 """add person table
 
-Revision ID: fork_005_person
-Revises: fork_004_group_lore
+Revision ID: fork_004_person
+Revises: fork_003_group_lore
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = 'fork_005_person'
-down_revision = 'fork_004_group_lore'
+revision = 'fork_004_person'
+down_revision = 'fork_003_group_lore'
 branch_labels = None
 depends_on = None
 

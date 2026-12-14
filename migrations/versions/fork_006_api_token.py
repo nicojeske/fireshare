@@ -1,13 +1,13 @@
 """add api_token table (read-only library API tokens)
 
-Revision ID: fork_009_api_token
-Revises: fork_008_source_note
+Revision ID: fork_006_api_token
+Revises: fork_005_source_note
 """
 from alembic import op
 import sqlalchemy as sa
 
-revision = 'fork_009_api_token'
-down_revision = 'fork_008_source_note'
+revision = 'fork_006_api_token'
+down_revision = 'fork_005_source_note'
 branch_labels = None
 depends_on = None
 
