@@ -53,6 +53,7 @@ import DiscordLogin from '../components/settings/DiscordLogin'
 import ChangePassword from '../components/settings/ChangePassword'
 import UserManagement from '../components/settings/UserManagement'
 import ApiTokens from '../components/settings/ApiTokens'
+import GroupLore from '../components/settings/GroupLore'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
@@ -99,6 +100,7 @@ const TAB_DEFS = [
   { key: 'actions', label: 'Actions', mobileLabel: 'Actions', perm: ['manage_library', 'manage_games'] },
   { key: 'users', label: 'Users', mobileLabel: 'Users', admin: true },
   { key: 'api-tokens', label: 'API Tokens', mobileLabel: 'API Tokens', admin: true },
+  { key: 'lore', label: 'Group Lore', mobileLabel: 'Lore', admin: true },
   { key: 'security', label: 'Security', mobileLabel: 'Security' },
 ]
 
@@ -1805,6 +1807,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
               {/* Security */}
               {activeTab === 'users' && <UserManagement />}
               {activeTab === 'api-tokens' && <ApiTokens />}
+              {activeTab === 'lore' && <GroupLore />}
 
               {activeTab === 'security' && (
                 <Stack spacing={4} sx={{ pt: 1 }}>
@@ -1829,7 +1832,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             </Box>
 
             {/* Save button pinned to bottom */}
-            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'api-tokens' && (
+            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'api-tokens' && activeTab !== 'lore' && (
               <Box sx={{ pt: 2, maxWidth: 500, flexShrink: 0 }}>
                 <Divider sx={{ mb: 2 }} />
                 <Tooltip title={demoMode ? 'Settings cannot be changed in demo mode' : ''} placement="top">

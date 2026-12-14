@@ -2,6 +2,7 @@ from datetime import datetime
 
 from flask import jsonify, request
 
+from ..group_lore import get_group_lore
 from ..models import Video
 from . import auth, library_api, versioning
 from .context import assemble_clip_context, effective_time
@@ -53,3 +54,8 @@ def clips_context():
             matched.append((when, video))
     matched.sort(key=lambda pair: (pair[0], pair[1].id))
     return jsonify([assemble_clip_context(v) for _, v in matched])
+
+
+@library_api.route('/group-lore')
+def group_lore():
+    return jsonify(get_group_lore())
