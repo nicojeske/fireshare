@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, Button, Chip, MenuItem, Select, Stack, Typography } from '@mui/material'
+import { Box, Button, Chip, NativeSelect, Stack, Typography } from '@mui/material'
 import GroupIcon from '@mui/icons-material/Group'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import { PersonService, TagService, UserService } from '../../services'
@@ -65,22 +65,20 @@ const PersonSettings = () => {
       </Typography>
 
       <Stack direction="row" spacing={1} sx={{ mb: 2 }} alignItems="center">
-        <Select
-          size="small"
-          displayEmpty
+        <NativeSelect
           value={newTagId}
-          onChange={(e) => setNewTagId(e.target.value)}
+          onChange={(e) => setNewTagId(e.target.value === '' ? '' : Number(e.target.value))}
           sx={{ minWidth: 220 }}
         >
-          <MenuItem value="" disabled>
+          <option value="" disabled>
             Mark a tag as a person...
-          </MenuItem>
+          </option>
           {unmarkedTags.map((t) => (
-            <MenuItem key={t.id} value={t.id}>
+            <option key={t.id} value={t.id}>
               {t.name}
-            </MenuItem>
+            </option>
           ))}
-        </Select>
+        </NativeSelect>
         <Button variant="contained" disabled={newTagId === ''} onClick={markTag}>
           Add
         </Button>
@@ -98,25 +96,23 @@ const PersonSettings = () => {
           return (
             <Stack key={p.id} direction="row" spacing={1.5} alignItems="center">
               <Chip label={p.name} sx={{ minWidth: 100, ...(p.color ? { bgcolor: p.color } : {}) }} />
-              <Select
-                size="small"
-                displayEmpty
+              <NativeSelect
                 value={p.user_id ?? NO_USER}
                 onChange={(e) =>
                   run(
-                    () => PersonService.set(p.tag_id, e.target.value === NO_USER ? null : e.target.value),
+                    () => PersonService.set(p.tag_id, e.target.value === String(NO_USER) ? null : Number(e.target.value)),
                     'Could not link the user.'
                   )
                 }
                 sx={{ minWidth: 200 }}
               >
-                <MenuItem value={NO_USER}>No linked user</MenuItem>
+                <option value={NO_USER}>No linked user</option>
                 {users.map((u) => (
-                  <MenuItem key={u.id} value={u.id} disabled={takenByOthers.has(u.id)}>
+                  <option key={u.id} value={u.id} disabled={takenByOthers.has(u.id)}>
                     {u.username}
-                  </MenuItem>
+                  </option>
                 ))}
-              </Select>
+              </NativeSelect>
               <Button
                 size="small"
                 color="inherit"

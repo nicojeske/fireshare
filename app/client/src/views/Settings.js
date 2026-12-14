@@ -56,6 +56,7 @@ import PersonSettings from '../components/settings/PersonSettings'
 import ApiTokens from '../components/settings/ApiTokens'
 import GroupLore from '../components/settings/GroupLore'
 import EnrichmentSettings from '../components/settings/EnrichmentSettings'
+import { FORK_TABS_WITHOUT_SAVE } from '../components/settings/forkTabs'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
@@ -1838,7 +1839,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             </Box>
 
             {/* Save button pinned to bottom */}
-            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'lore' && activeTab !== 'enrichment' && activeTab !== 'persons' && activeTab !== 'api-tokens' && (
+            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && !FORK_TABS_WITHOUT_SAVE.has(activeTab) && (
               <Box sx={{ pt: 2, maxWidth: 500, flexShrink: 0 }}>
                 <Divider sx={{ mb: 2 }} />
                 <Tooltip title={demoMode ? 'Settings cannot be changed in demo mode' : ''} placement="top">
