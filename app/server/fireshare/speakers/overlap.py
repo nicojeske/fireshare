@@ -20,6 +20,14 @@ def merge_spans(spans, pad=0.0):
     return [(s, e) for s, e in out]
 
 
+def speaker_spans(words):
+    """{label: merged (start, end) word spans} from the Transcript's words."""
+    by = {}
+    for w in words:
+        by.setdefault(w['speaker'], []).append((w['start'], w['end']))
+    return {label: merge_spans(spans) for label, spans in by.items()}
+
+
 def _total(merged):
     return sum(e - s for s, e in merged)
 

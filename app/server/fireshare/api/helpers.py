@@ -8,7 +8,7 @@ from functools import wraps
 from pathlib import Path
 from datetime import datetime
 from flask import current_app, Response
-from .. import db, logger
+from .. import db, fork_ext, logger
 from ..models import TranscodeJob, Video, MediaFolder, ImageFolderRule, ImageGameLink
 
 
@@ -194,8 +194,7 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
     """
     errors = []
 
-    from ..enrichment import delete_for_video  # fork: step rows and raw responses
-    delete_for_video(video_id)
+    fork_ext.on_clip_deleted(video_id)  # fork: stages its rows' deletion, the caller commits
 
     try:
         if file_path.exists():
@@ -223,12 +222,6 @@ def delete_video_files(video_id, file_path, link_path, derived_path):
         discord_notify.forget(video_id)
     except Exception as e:
         logger.error(f"Could not clear Discord state for video {video_id}: {e}")
-
-    try:
-        from .. import source_note
-        source_note.forget(video_id)
-    except Exception as e:
-        logger.error(f"Could not clear Source Note for video {video_id}: {e}")
 
     for error in errors:
         logger.error(f"Error deleting files for video {video_id}: {error}")

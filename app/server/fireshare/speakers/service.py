@@ -58,9 +58,9 @@ def embed_done(video_id):
 
 def speaker_views(video, labels):
     """One view per Scribe label: confirmed Person, suggested Person with score, or
-    anonymous. Speakers only count once the `embed` step is done (it rebuilds them)."""
-    rows = ({s.label: s for s in Speaker.query.filter_by(video_id=video.video_id)}
-            if embed_done(video.video_id) else {})
+    anonymous. A confirmation shows as soon as the Speaker exists (Scribe creates it);
+    a suggestion needs the embedding `embed` adds."""
+    rows = {s.label: s for s in Speaker.query.filter_by(video_id=video.video_id)}
     people = {p.id: p for p in Person.query.all()}
     profiles = candidate_ids = None
     views = []
@@ -133,9 +133,9 @@ def replace_speakers(video_id, new):
 
 
 def delete_for_video(video_id):
-    """A deleted Clip takes its Speakers and the voice samples taken from them along."""
+    """A deleted Clip takes its Speakers and the voice samples taken from them along.
+    Stages the deletes only; the caller commits."""
     ids = [i for (i,) in db.session.query(Speaker.id).filter_by(video_id=video_id)]
     if ids:
         VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(ids)).delete(synchronize_session=False)
         Speaker.query.filter(Speaker.id.in_(ids)).delete(synchronize_session=False)
-        db.session.commit()

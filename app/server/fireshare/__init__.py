@@ -487,33 +487,9 @@ def create_app(init_schedule=False):
     from .main import main as main_blueprint
     app.register_blueprint(main_blueprint)
 
-    # fork-only library read API (Clip Context)
-    from .library_api import library_api as library_api_blueprint
-    app.register_blueprint(library_api_blueprint)
-    from .library_api.tokens import api_tokens_admin
-    app.register_blueprint(api_tokens_admin)
-
-    # fork-only Persons (person tags linked to Users)
-    from .persons.routes import persons_api as persons_api_blueprint
-    app.register_blueprint(persons_api_blueprint)
-
-    from .speakers.routes import speakers_api
-    app.register_blueprint(speakers_api)
-
-    from .enrichment.routes import enrichment_admin
-    app.register_blueprint(enrichment_admin)
-
-    from .enrichment.clip_status import clip_enrichment
-    app.register_blueprint(clip_enrichment)
-
-    # fork-only Enrichment: model registration, status line, worker (scheduler-elected process)
-    from . import enrichment
-    from .enrichment import models as _enrichment_models  # noqa: F401
-    if init_schedule:
-        enrichment.log_status()
-        if enrichment.enabled() and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
-            from .enrichment.runner import start_worker as _start_enrichment
-            _start_enrichment(app)
+    # fork-only blueprints, models and Enrichment worker
+    from . import fork_ext
+    fork_ext.register(app, init_schedule)
 
     if init_schedule and os.environ.get('FIRESHARE_START_SCHEDULER') == '1':
         from .schedule import init_schedule as _init_schedule

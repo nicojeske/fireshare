@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 
 from sqlalchemy import func
 
-from .. import db, logger, util, discord_notify, discord_oauth
+from .. import db, logger, util, discord_notify, discord_oauth, fork_ext
 from ..constants import PUBLIC_UPLOAD_WARNING, DISCORD_LOGIN_WARNING
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
 from .. import permissions as perms
@@ -282,6 +282,7 @@ def reset_database():
             current_app.logger.info("Reset video titles and descriptions")
 
         if reset_videos:
+            fork_ext.on_clips_reset()
             VideoInfo.query.delete()
             current_app.logger.info("Deleted all video info")
             Video.query.delete()
@@ -473,6 +474,7 @@ def bulk_delete_files():
             MediaFolder.cleanup_if_orphaned(folder_id, Video)
 
             delete_video_files(vid_id, file_path, link_path, derived_path)
+            db.session.commit()
 
             results['deleted'].append(vid_id)
         except Exception as e:

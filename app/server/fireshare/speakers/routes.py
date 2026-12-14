@@ -14,7 +14,7 @@ from ..enrichment.models import DONE, EnrichmentStep
 from ..models import Video
 from ..persons import Person
 from . import Speaker
-from .service import embed_done, set_person, speaker_views
+from .service import set_person, speaker_views
 
 speakers_api = Blueprint('speakers_api', __name__, url_prefix='/api/clips')
 
@@ -47,7 +47,7 @@ def set_speaker_person(video_id, label):
         return jsonify(error='Clip not found.'), 404
     if not current_user.can_modify(video, 'edit'):
         return jsonify(error='You can only edit your own uploads.'), 403
-    row = Speaker.query.filter_by(video_id=video_id, label=label).first() if embed_done(video_id) else None
+    row = Speaker.query.filter_by(video_id=video_id, label=label).first()
     if row is None:
         return jsonify(error='Speaker not found.'), 404
     data = request.get_json(silent=True) or {}

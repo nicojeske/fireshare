@@ -220,6 +220,24 @@ def test_scribe_rerun_carries_confirmation_over_at_50_percent_overlap(
     assert (s["speaker_0"]["name"], s["speaker_1"]["name"]) == ("ana", "ben")
 
 
+def test_confirmed_name_survives_a_scribe_rerun_before_embed_has_run(
+        app, enriched, admin_client, person, scribe_client, embedder, monkeypatch):
+    ana = person("ana")
+    a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
+    confirm(admin_client, a, "speaker_0", ana["id"])
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("embedder down")
+    monkeypatch.setattr(embedder, "embed", broken)
+    _rerun(app, admin_client, a, TWO, scribe_client)  # scribe done, embed failing
+    steps = ctx(admin_client, a)["steps"]
+    assert steps["scribe"]["status"] == "done" and steps["embed"]["status"] == "failed"
+    assert (speakers(admin_client, a)["speaker_0"]["status"], speakers(admin_client, a)["speaker_0"]["name"]) == (
+        "confirmed", "ana")
+    clip_page = admin_client.get(SPK.format(a)).get_json()["speakers"]
+    assert {s["label"]: s["name"] for s in clip_page}["speaker_0"] == "ana"
+
+
 def test_rerun_exactly_50_percent_inherits_just_below_does_not(app, enriched, admin_client, person, scribe_client):
     ana = person("ana")
     a = enriched("a", [w("a", 0.0, 4.0, "speaker_0")], {})
@@ -250,6 +268,22 @@ def test_deleting_a_clip_removes_its_speakers_and_voice_samples(enriched, admin_
     assert admin_client.delete(f"/api/video/delete/{a}").status_code == 200
     assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
     assert admin_client.get(SPK.format(a)).status_code == 404
+
+
+def test_admin_database_reset_clears_enrichment_speakers_samples_and_raw_files(
+        app, enriched, admin_client, person, tmp_path):
+    ana = person("ana")
+    a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
+    confirm(admin_client, a, "speaker_0", ana["id"])
+    assert (tmp_path / "data" / "enrichment" / a).exists()
+    resp = admin_client.post("/api/admin/reset-database", json={"options": {"videos": True}})
+    assert resp.status_code == 200
+    assert not (tmp_path / "data" / "enrichment" / a).exists()
+    steps = admin_client.get("/api/admin/enrichment").get_json()["steps"]
+    assert sum(s[k] for s in steps for k in ("done", "pending", "running", "failed")) == 0
+    # the voice sample taken from the wiped clip is gone, so nobody is suggested on a new clip
+    b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
+    assert speakers(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
 def test_deleting_a_person_takes_their_samples_and_confirmations(enriched, admin_client, person):

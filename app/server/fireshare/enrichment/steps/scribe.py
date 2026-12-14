@@ -15,6 +15,8 @@ import requests
 
 from ... import db
 from ...models import VideoGameLink
+from ...speakers.overlap import speaker_spans
+from ...speakers.service import replace_speakers
 from ...util import has_audio_stream
 from ..models import EnrichmentStep
 from ..providers import Adapter
@@ -143,7 +145,12 @@ class ScribeAdapter(Adapter):
             audio = Path(tmp) / f'{inp.video_id}.ogg'
             extract_audio(inp.media_path, audio)
             raw = self.client.transcribe(audio, keyterms)
-        return raw, normalise(raw)
+        output = normalise(raw)
+        # Speakers exist as soon as the Transcript does, so a confirmed Person carries
+        # over a re-run without waiting for `embed` (which only adds the embeddings).
+        replace_speakers(inp.video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
+                                        for label, spans in speaker_spans(output['words']).items()})
+        return raw, output
 
 
 ADAPTER = ScribeAdapter()

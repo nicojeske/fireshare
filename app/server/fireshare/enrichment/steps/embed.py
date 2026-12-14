@@ -13,7 +13,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from ...speakers.overlap import merge_spans
+from ...speakers.overlap import merge_spans, speaker_spans
 from ...speakers.service import replace_speakers
 from ..providers import Adapter
 from ..registry import register_step
@@ -21,14 +21,6 @@ from ..registry import register_step
 MODEL_SOURCE = 'speechbrain/spkrec-ecapa-voxceleb'
 SAMPLE_RATE = 16000
 SPAN_PAD_S = 0.1  # each word span is widened by this much on both sides before embedding
-
-
-def speaker_spans(words):
-    """{label: merged (start, end) word spans} from the Transcript's words."""
-    by = {}
-    for w in words:
-        by.setdefault(w['speaker'], []).append((w['start'], w['end']))
-    return {label: merge_spans(spans) for label, spans in by.items()}
 
 
 def extract_wav(media_path, out_path):

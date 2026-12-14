@@ -88,3 +88,38 @@ def test_deleting_clip_removes_source_note(client, admin_client, auth, make_clip
     assert _plain(client, auth, make_clip("a.mp4")).status_code == 201
     ctx, _ = _ctx(admin_client)
     assert ctx["hints"] is None
+
+
+def test_recorded_at_without_offset_is_400_and_stores_nothing(client, admin_client, auth, make_clip):
+    resp = _plain(client, auth, make_clip("a.mp4"), recordedAt="2026-03-04T10:30:00", reason="x")
+    assert resp.status_code == 400
+    assert _videos(admin_client) == []
+
+
+def _scan_again(app, *args):
+    from click.testing import CliRunner
+    from fireshare import cli as cli_module
+    (path,) = list(app.config["PATHS"]["video"].rglob("*.mp4"))
+    return CliRunner().invoke(cli_module.cli, ["scan-video", f"--path={path}", *args])
+
+
+def test_scan_video_cli_requires_an_offset_on_recorded_at(app, client, admin_client, auth, make_clip):
+    assert _plain(client, auth, make_clip("a.mp4")).status_code == 201
+    result = _scan_again(app, "--recorded-at=2026-03-04T10:30:00")
+    assert result.exit_code != 0
+    result = _scan_again(app, "--recorded-at=2026-03-04T10:30:00+01:00")
+    assert result.exit_code == 0, result.output
+    ctx, _ = _ctx(admin_client)
+    assert ctx["clip"]["recorded_at"] == "2026-03-04T09:30:00+00:00"
+
+
+def test_rescan_without_a_note_keeps_the_existing_one_and_a_new_note_replaces_it(
+        app, client, admin_client, auth, make_clip):
+    assert _plain(client, auth, make_clip("a.mp4"), reason="clutch", quote="gg").status_code == 201
+    assert _scan_again(app).exit_code == 0
+    ctx, _ = _ctx(admin_client)
+    assert ctx["hints"] == {"kind": None, "reason": "clutch", "quote": "gg"}
+    result = _scan_again(app, '--source-note={"reason": "ace"}')
+    assert result.exit_code == 0, result.output
+    ctx, _ = _ctx(admin_client)
+    assert ctx["hints"] == {"kind": None, "reason": "ace", "quote": None}

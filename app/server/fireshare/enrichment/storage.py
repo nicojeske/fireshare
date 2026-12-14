@@ -24,3 +24,12 @@ def save_raw(video_id, step, raw):
 
 def delete_raw(video_id):
     shutil.rmtree(_root() / video_id, ignore_errors=True)
+
+
+def delete_all_raw():
+    """Every Clip's raw responses; the downloaded `models` cache stays."""
+    root = _root()
+    if root.is_dir():
+        for child in root.iterdir():
+            if child.name != 'models':
+                shutil.rmtree(child, ignore_errors=True)

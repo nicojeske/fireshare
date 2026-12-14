@@ -90,6 +90,13 @@ def test_real_ffmpeg_adapter_runs_on_generated_clip(app, admin_client, upload, k
     assert (s["status"], s["provider"]) == ("done", "ffmpeg")
 
 
+def test_clip_whose_poster_fails_is_still_enriched(app, admin_client, upload, keys, fake, monkeypatch):
+    from fireshare import util
+    monkeypatch.setattr(util, "create_poster", lambda *a, **k: False)
+    vid = upload("noposter")
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
+
+
 @pytest.mark.parametrize("missing", ["ELEVENLABS_API_KEY", "OPENROUTER_API_KEY"])
 def test_missing_key_creates_nothing(app, admin_client, upload, keys, monkeypatch, missing):
     monkeypatch.delenv(missing)
@@ -128,6 +135,20 @@ def test_running_step_goes_back_to_pending_and_completes(app, admin_client, uplo
     assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
     run(app)
     assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "done"
+
+
+def test_startup_reset_leaves_a_step_a_live_runner_is_still_running(app, admin_client, upload, keys, fake):
+    import fcntl
+    vid = upload("live")
+    with app.app_context():
+        from fireshare import db
+        EnrichmentStep.query.update({"status": "running"})
+        db.session.commit()
+        # another process (the worker being recycled) holds the runner lock
+        with open(app.config["PATHS"]["data"] / "enrichment.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            runner.reset_running()
+    assert ctx(admin_client, vid)["steps"]["ebur128"]["status"] == "running"
 
 
 def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload, keys, fake):
@@ -184,6 +205,28 @@ def test_delete_clip_removes_rows_and_raw_files(app, admin_client, upload, keys,
     assert not raw_dir.exists()
     with app.app_context():
         assert EnrichmentStep.query.count() == 0
+
+
+def _step_totals(client):
+    steps = client.get("/api/admin/enrichment").get_json()["steps"]
+    return sum(s[k] for s in steps for k in ("done", "pending", "running", "failed"))
+
+
+@pytest.mark.parametrize("route", ["video", "bulk", "tag"])
+def test_every_delete_route_leaves_no_enrichment_rows(app, admin_client, upload, keys, fake, route):
+    vid = upload("gone")
+    run(app)
+    assert _step_totals(admin_client) > 0
+    if route == "video":
+        assert admin_client.delete(f"/api/video/delete/{vid}").status_code == 200
+    elif route == "bulk":
+        assert admin_client.post("/api/admin/files/bulk-delete", json={"video_ids": [vid]}).status_code == 200
+    else:
+        tag = admin_client.post("/api/tags", json={"name": "doomed"}).get_json()["id"]
+        assert admin_client.post(f"/api/videos/{vid}/tags", json={"tag_id": tag}).status_code in (200, 201)
+        assert admin_client.delete(f"/api/tags/{tag}?delete_videos=true").status_code == 200
+    assert admin_client.get(CTX.format(vid)).status_code == 404
+    assert _step_totals(admin_client) == 0
 
 
 def test_normaliser_finds_jump_up_and_down():

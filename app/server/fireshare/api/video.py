@@ -588,6 +588,7 @@ def delete_video(id):
         MediaFolder.cleanup_if_orphaned(folder_id, Video)
 
         delete_video_files(id, file_path, link_path, derived_path)
+        db.session.commit()
         return Response(status=200)
 
     else:

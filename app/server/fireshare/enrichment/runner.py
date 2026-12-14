@@ -22,9 +22,23 @@ POLL_S = 5
 _thread_lock = threading.Lock()
 
 
+def _lock_path():
+    return Path(current_app.config['PATHS']['data']) / 'enrichment.lock'
+
+
 def reset_running():
-    n = EnrichmentStep.query.filter_by(status=RUNNING).update({'status': PENDING, 'started_at': None})
-    db.session.commit()
+    """Startup recovery: running rows left by a dead process go back to pending.
+
+    Only done while holding the runner lock, so a live runner in another process (the
+    worker gunicorn is recycling) never has its row reset under it."""
+    with open(_lock_path(), 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.info('Another enrichment runner is active; leaving running steps alone')
+            return
+        n = EnrichmentStep.query.filter_by(status=RUNNING).update({'status': PENDING, 'started_at': None})
+        db.session.commit()
     if n:
         logger.info(f'Reset {n} running enrichment step(s) to pending on startup')
 
@@ -110,9 +124,8 @@ def run_until_idle(ignore_backoff=False):
     One step at a time across the server: a file lock in the data dir is held while
     a step runs, and another process holding it makes this return immediately.
     ignore_backoff (tests) skips the retry wait."""
-    lock_path = Path(current_app.config['PATHS']['data']) / 'enrichment.lock'
     n = 0
-    with _thread_lock, open(lock_path, 'w') as lock:
+    with _thread_lock, open(_lock_path(), 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

@@ -8,12 +8,13 @@ import hashlib
 import json
 from datetime import datetime
 
-from flask import jsonify, request
+from flask import Blueprint, jsonify, request
 from flask_login import current_user
 
 from . import db
-from .api import api
 from .api.decorators import demo_restrict, json_body, strict_admin_required
+
+group_lore_admin = Blueprint('group_lore_admin', __name__)
 
 MAX_NOTE = 20000
 MAX_TERMS = 2000
@@ -67,20 +68,20 @@ def save_group_lore(note, terms, user_id=None):
     return get_group_lore()
 
 
-def _admin_json():
+def _lore_json():
     lore = get_group_lore()
     row = GroupLore.query.first()
     lore['updated_at'] = row.updated_at.isoformat() if row and row.updated_at else None
     return lore
 
 
-@api.route('/api/admin/group-lore', methods=['GET'])
+@group_lore_admin.route('/api/admin/group-lore', methods=['GET'])
 @strict_admin_required
 def get_group_lore_admin():
-    return jsonify(_admin_json())
+    return jsonify(_lore_json())
 
 
-@api.route('/api/admin/group-lore', methods=['PUT'])
+@group_lore_admin.route('/api/admin/group-lore', methods=['PUT'])
 @strict_admin_required
 @demo_restrict
 @json_body
@@ -99,4 +100,4 @@ def put_group_lore_admin():
     if len(terms) > MAX_TERMS:
         return jsonify(error=f'At most {MAX_TERMS} Lore Terms'), 400
     save_group_lore(note, terms, current_user.id)
-    return jsonify(_admin_json())
+    return jsonify(_lore_json())

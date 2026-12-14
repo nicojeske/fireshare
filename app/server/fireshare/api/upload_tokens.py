@@ -451,7 +451,7 @@ def _prepare_upload(raw_filename, file_size):
     try:
         recorded_at = source_note.parse_recorded_at(request.form.get('recordedAt'))
     except ValueError:
-        return None, Response(status=400, response='recordedAt must be an ISO-8601 timestamp.')
+        return None, Response(status=400, response='recordedAt must be an ISO-8601 timestamp with a UTC offset.')
 
     # Same default as /api/upload and /api/upload/image: a token belongs to a real
     # account with the upload permission, so it files media where that account's

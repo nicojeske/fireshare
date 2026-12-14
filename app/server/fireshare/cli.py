@@ -19,7 +19,7 @@ import re
 from .constants import SUPPORTED_FILE_EXTENSIONS
 from . import discord_notify, enrichment
 from .speakers import cli as speakers_cli
-from .source_note import parse_recorded_at, save_source_note
+from .source_note import parse_note_option, parse_recorded_at, save_source_note
 
 # Helper functions for persistent game suggestions storage
 def _get_suggestions_file():
@@ -657,6 +657,7 @@ def scan_videos(root):
         thumbnail_skip = util.thumbnail_skip_fraction(current_app.config['THUMBNAIL_VIDEO_LOCATION'])
         processed_root = Path(current_app.config['PROCESSED_DIRECTORY'])
         for nv in new_videos:
+            enrichment.create_steps_for_video(nv.video_id)
             video_link_path = video_links / (nv.video_id + nv.extension)
             if not video_link_path.exists():
                 continue
@@ -688,7 +689,6 @@ def scan_videos(root):
                 logger.warning(f"Skipping webhook for {nv.video_id}: poster not ready")
                 continue
             _notify_new_video(nv.video_id, config, domain)
-            enrichment.create_steps_for_video(nv.video_id)
 
         # Discord posts wait for transcoding (flushed in transcode_videos/bulk_import);
         # with no automatic transcoding coming, post them now.
@@ -744,12 +744,14 @@ def scan_videos(root):
 @click.option("--title", help="initial title for the video (defaults to filename stem)", required=False, default=None)
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
-@click.option("--recorded-at", help="ISO time the clip was really recorded (UTC if no offset); overrides the derived date", required=False, default=None)
-@click.option("--source-kind", required=False, default=None)
-@click.option("--source-reason", required=False, default=None)
-@click.option("--source-quote", required=False, default=None)
-def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, recorded_at, source_kind, source_reason, source_quote):
-    recorded_at_override = parse_recorded_at(recorded_at)
+@click.option("--recorded-at", "recorded_at_option", help="ISO time with a UTC offset the clip was really recorded; overrides the derived date", required=False, default=None)
+@click.option("--source-note", "source_note_option", help="Source Note as a JSON object with kind, reason, quote", required=False, default=None)
+def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, recorded_at_option, source_note_option):
+    try:
+        recorded_at_override = parse_recorded_at(recorded_at_option)
+        source_note = parse_note_option(source_note_option)
+    except ValueError as e:
+        raise click.BadParameter(str(e))
     with create_app().app_context():
         paths = current_app.config['PATHS']
         domain = current_app.config['DOMAIN']
@@ -811,7 +813,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, re
                 if recorded_at_override:
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at_override })
                 db.session.commit()
-                save_source_note(video_id, source_kind, source_reason, source_quote)
+                save_source_note(video_id, source_note)
             else:
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
@@ -841,7 +843,8 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, re
                 info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=video_config["private"])
                 db.session.add(info)
                 db.session.commit()
-                save_source_note(video_id, source_kind, source_reason, source_quote)
+                save_source_note(video_id, source_note)
+                enrichment.create_steps_for_video(video_id)
 
                 # Apply pre-upload metadata (tags and game) passed from the upload endpoint
                 if tag_ids:
@@ -911,7 +914,6 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, re
                     poster_ready = poster_path.exists() and poster_path.stat().st_size > 0
                     if poster_ready:
                         _notify_new_video(video_id, config, domain)
-                        enrichment.create_steps_for_video(video_id)
                     elif _has_webhook(config):
                         logger.warning(f"Skipping webhooks for {video_id}: poster not ready")
 
