@@ -13,6 +13,7 @@ import { getServedBy, getUrl, getPublicWatchUrl, copyToClipboard, getVideoSource
 import { loadUiConfig } from '../common/uiConfig'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
+import ClipEnrichment from '../components/enrichment/ClipEnrichment'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -475,6 +476,8 @@ const Watch = ({ authenticated }) => {
               {details.info.description}
             </Typography>
           )}
+
+          {authenticated && <ClipEnrichment videoId={id} />}
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
