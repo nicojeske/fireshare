@@ -13,13 +13,14 @@ def steps_section(video):
 
 
 def transcript_section(video):
-    """The Transcript from the scribe step; every Speaker anonymous (name None) for now."""
+    """The Transcript from the scribe step; each Speaker is confirmed, suggested or anonymous."""
+    from ..speakers.service import speaker_views
     row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='scribe', status=DONE).first()
     out = (row.output or {}) if row else {}
     if 'words' not in out:
         return {}
     return {'language': out.get('language'),
-            'speakers': [{'label': s, 'name': None} for s in out['speakers']],
+            'speakers': speaker_views(video, out['speakers']),
             'turns': out['turns'], 'words': out['words']}
 
 

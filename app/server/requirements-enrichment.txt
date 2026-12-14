@@ -1,0 +1,9 @@
+# Fork-only: local voice embedder for the `embed` step (SpeechBrain ECAPA on CPU).
+# Installed by the Docker images, NOT by setup.py, requirements-dev.txt or CI; the server
+# and the test suite run without these (the model is imported lazily).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+speechbrain>=1.0,<2
+soundfile
+numpy

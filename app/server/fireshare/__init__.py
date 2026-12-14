@@ -497,6 +497,9 @@ def create_app(init_schedule=False):
     from .persons.routes import persons_api as persons_api_blueprint
     app.register_blueprint(persons_api_blueprint)
 
+    from .speakers.routes import speakers_api
+    app.register_blueprint(speakers_api)
+
     from .enrichment.routes import enrichment_admin
     app.register_blueprint(enrichment_admin)
 

@@ -1,0 +1,56 @@
+"""Word-span overlap matching, shared by Scribe re-run carry-over and the seed import.
+
+A span is a (start, end) pair in source seconds. `overlap_fraction(spans, other)` is the
+share of `spans`' total duration that lies inside `other`; `best_match` picks, among
+candidate span sets, the one covering the most of `spans`, if at least `threshold`.
+"""
+
+MATCH_THRESHOLD = 0.5
+
+
+def merge_spans(spans, pad=0.0):
+    """Sorted union of spans (touching or overlapping spans merge), each widened by pad
+    seconds (start clamped at 0)."""
+    out = []
+    for start, end in sorted((max(0.0, s - pad), e + pad) for s, e in spans if e > s):
+        if out and start <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([start, end])
+    return [(s, e) for s, e in out]
+
+
+def _total(merged):
+    return sum(e - s for s, e in merged)
+
+
+def _intersection(a, b):
+    i = j = 0
+    total = 0.0
+    while i < len(a) and j < len(b):
+        lo, hi = max(a[i][0], b[j][0]), min(a[i][1], b[j][1])
+        if hi > lo:
+            total += hi - lo
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return total
+
+
+def overlap_fraction(spans, other):
+    """Fraction (0..1) of the duration of `spans` that is covered by `other`."""
+    a, b = merge_spans(spans), merge_spans(other)
+    total = _total(a)
+    return _intersection(a, b) / total if total else 0.0
+
+
+def best_match(spans, candidates, threshold=MATCH_THRESHOLD):
+    """Key of the candidate ({key: spans}) covering the largest share of `spans`, or None
+    when no candidate reaches `threshold`. Ties go to the first key in sorted order."""
+    best, best_frac = None, 0.0
+    for key in sorted(candidates):
+        frac = overlap_fraction(spans, candidates[key])
+        if frac >= threshold and frac > best_frac:
+            best, best_frac = key, frac
+    return best

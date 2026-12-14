@@ -219,6 +219,7 @@ COPY app/server/ /app/server
 COPY migrations/ /migrations
 COPY --from=client /app/build /app/build
 COPY --from=client /app/package.json /app
+RUN python3.14 -m pip install --no-cache-dir -r /app/server/requirements-enrichment.txt
 RUN python3.14 -m pip install --no-cache-dir --ignore-installed /app/server \
     && apt-get purge -y --auto-remove \
         libssl-dev \

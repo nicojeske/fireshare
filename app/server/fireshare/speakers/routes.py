@@ -1,0 +1,62 @@
+"""Session-authenticated Speaker endpoints (used by the clip page's Speaker control).
+
+GET  /api/clips/<video_id>/speakers            -> {speakers: [view], persons: [{id, name}]}
+PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> view
+A view is {label, name, person_id, status: confirmed|suggested|anonymous, score}.
+PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
+needs edit rights on the Clip (edit_own / edit_any), like the other clip edits.
+"""
+from flask import Blueprint, jsonify, request
+from flask_login import current_user, login_required
+
+from .. import db
+from ..enrichment.models import DONE, EnrichmentStep
+from ..models import Video
+from ..persons import Person
+from . import Speaker
+from .service import embed_done, set_person, speaker_views
+
+speakers_api = Blueprint('speakers_api', __name__, url_prefix='/api/clips')
+
+
+def _labels(video_id):
+    row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe', status=DONE).first()
+    return list((row.output or {}).get('speakers', [])) if row else []
+
+
+def _video(video_id):
+    return Video.query.filter_by(video_id=video_id).first()
+
+
+@speakers_api.route('/<video_id>/speakers', methods=['GET'])
+@login_required
+def list_speakers(video_id):
+    video = _video(video_id)
+    if video is None:
+        return jsonify(error='Clip not found.'), 404
+    persons = sorted(Person.query.all(), key=lambda p: p.name.lower())
+    return jsonify(speakers=speaker_views(video, _labels(video_id)),
+                   persons=[{'id': p.id, 'name': p.name} for p in persons])
+
+
+@speakers_api.route('/<video_id>/speakers/<label>', methods=['PUT'])
+@login_required
+def set_speaker_person(video_id, label):
+    video = _video(video_id)
+    if video is None:
+        return jsonify(error='Clip not found.'), 404
+    if not current_user.can_modify(video, 'edit'):
+        return jsonify(error='You can only edit your own uploads.'), 403
+    row = Speaker.query.filter_by(video_id=video_id, label=label).first() if embed_done(video_id) else None
+    if row is None:
+        return jsonify(error='Speaker not found.'), 404
+    data = request.get_json(silent=True) or {}
+    person_id = data.get('person_id')
+    person = None
+    if person_id is not None:
+        person = db.session.get(Person, person_id) if isinstance(person_id, int) \
+            and not isinstance(person_id, bool) else None
+        if person is None:
+            return jsonify(error='Person not found.'), 404
+    set_person(row, person)
+    return jsonify(speaker_views(video, [label])[0])
