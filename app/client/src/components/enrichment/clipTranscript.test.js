@@ -80,3 +80,15 @@ describe('speakerName', () => {
     expect(speakerName(undefined, 'weird')).toBe('weird')
   })
 })
+
+describe('windowing a long Clip', () => {
+  it('shows only a window of 500 turns at any scroll position', () => {
+    const turns = Array.from({ length: 500 }, (_, i) => ({ words: Array(10).fill({ text: 'w' }), i }))
+    const offsets = buildOffsets(turns.map((t) => estimateHeight(t, 300)))
+    for (const top of [0, offsets[250], offsets[499]]) {
+      const { from, to } = visibleRange(offsets, top, 360, 3)
+      expect(to - from).toBeLessThan(30)
+    }
+    expect(visibleRange(offsets, offsets[250], 360, 3).from).toBeGreaterThan(200)
+  })
+})

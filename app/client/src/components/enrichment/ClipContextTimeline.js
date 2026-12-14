@@ -1,8 +1,7 @@
 import React from 'react'
 import { Box, Tooltip, Typography, useMediaQuery } from '@mui/material'
-import { mmss } from './clipContextFormat'
 import { usePlayheadSource, useClipPlayer } from './clipSeek'
-import { buildTimeline, mergeLanes, nearestItem } from './clipTimeline'
+import { buildTimeline, itemTitle, mergeLanes, nearestItem } from './clipTimeline'
 
 const LANE_LABEL = { ebur128: 'Loudness', scribe: 'Laughter', gemini: 'Gemini cues' }
 const KEY_COLOR = '#FFB300'
@@ -140,7 +139,7 @@ const ClipContextTimeline = ({ ctx, marks = [] }) => {
               range={range}
               color={`${KEY_COLOR}66`}
               outside={!canSeek(keyMoment.start)}
-              title={`Key Moment ${mmss(keyMoment.start)} - ${mmss(keyMoment.end)}`}
+              title={itemTitle('key', keyMoment)}
               onSeek={seek}
               testId="timeline-key-span"
             />
@@ -149,7 +148,7 @@ const ClipContextTimeline = ({ ctx, marks = [] }) => {
               range={range}
               color={KEY_COLOR}
               outside={!canSeek(keyMoment.payoff)}
-              title={`Payoff ${mmss(keyMoment.payoff)}`}
+              title={itemTitle('payoff', keyMoment)}
               onSeek={seek}
               testId="timeline-payoff"
             />
@@ -164,7 +163,7 @@ const ClipContextTimeline = ({ ctx, marks = [] }) => {
                 range={range}
                 color={EVENT_COLOR}
                 outside={e.outside}
-                title={`${mmss(e.t)} ${e.type ? `${e.type}: ` : ''}${e.desc || ''}`}
+                title={itemTitle('event', e)}
                 onSeek={seek}
                 testId="timeline-event"
               />
@@ -181,7 +180,7 @@ const ClipContextTimeline = ({ ctx, marks = [] }) => {
                 range={range}
                 color={CUE_COLOR}
                 outside={c.outside}
-                title={`${mmss(c.t)} ${c.kind}${c.desc ? `: ${c.desc}` : ''}`}
+                title={itemTitle('cue', c)}
                 onSeek={seek}
                 testId="timeline-cue"
               />

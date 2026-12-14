@@ -1,6 +1,15 @@
 import { seekTarget } from './clipSeek'
 import { mmss } from './clipContextFormat'
 
+// Tooltip / detail line of a strip item. `d` is the keyMoment for 'key' and 'payoff', else the
+// visual event ('event') or audio cue ('cue').
+export const itemTitle = (kind, d) => {
+  if (kind === 'key') return `Key Moment ${mmss(d.start)} - ${mmss(d.end)}`
+  if (kind === 'payoff') return `Payoff ${mmss(d.payoff)}`
+  if (kind === 'event') return `${mmss(d.t)} ${d.type ? `${d.type}: ` : ''}${d.desc || ''}`
+  return `${mmss(d.t)} ${d.kind}${d.desc ? `: ${d.desc}` : ''}`
+}
+
 const SOURCE_ORDER = ['ebur128', 'scribe', 'gemini']
 
 // Strip model from a Clip Context: Key Moment span, visual events and one cue lane per source
@@ -51,13 +60,13 @@ export const mergeLanes = ({ keyMoment, events, lanes }) => {
       kind: 'key',
       t: keyMoment.start,
       end: keyMoment.end,
-      title: `Key Moment ${mmss(keyMoment.start)} - ${mmss(keyMoment.end)}`,
+      title: itemTitle('key', keyMoment),
       outside: keyMoment.outside,
     })
-    items.push({ kind: 'payoff', t: keyMoment.payoff, title: `Payoff ${mmss(keyMoment.payoff)}`, outside: keyMoment.payoffOutside })
+    items.push({ kind: 'payoff', t: keyMoment.payoff, title: itemTitle('payoff', keyMoment), outside: keyMoment.payoffOutside })
   }
   for (const e of events) {
-    items.push({ kind: 'event', t: e.t, title: `${mmss(e.t)} ${e.type ? `${e.type}: ` : ''}${e.desc || ''}`, outside: e.outside })
+    items.push({ kind: 'event', t: e.t, title: itemTitle('event', e), outside: e.outside })
   }
   for (const lane of lanes) {
     for (const c of lane.cues) {
@@ -66,7 +75,7 @@ export const mergeLanes = ({ keyMoment, events, lanes }) => {
         source: lane.source,
         t: c.t,
         end: c.end,
-        title: `${mmss(c.t)} ${c.kind}${c.desc ? `: ${c.desc}` : ''}`,
+        title: itemTitle('cue', c),
         outside: c.outside,
       })
     }

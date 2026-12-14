@@ -10,6 +10,14 @@ const clean = () => ({
 const ids = (ctx) => qualityFlags(ctx).map((f) => f.id)
 
 describe('qualityFlags', () => {
+  it('flags known steps that are missing entirely, and uses live speakers for the anonymous flag', () => {
+    const ctx = clean()
+    delete ctx.steps.gemini
+    expect(qualityFlags(ctx).find((f) => f.id === 'steps-not-done').label).toBe('Steps not done: gemini')
+    const anon = [{ label: 's1', status: 'anonymous' }]
+    expect(ids(clean())).not.toContain('anonymous-speakers')
+    expect(qualityFlags(clean(), anon).map((f) => f.id)).toContain('anonymous-speakers')
+  })
   it('returns no flags for a clean Clip', () => {
     expect(qualityFlags(clean())).toEqual([])
   })

@@ -3,13 +3,12 @@ import { Box, Button, Typography } from '@mui/material'
 import SpeakerControl from './SpeakerControl'
 import { useClipPlayer, usePlayheadSource } from './clipSeek'
 import { buildOffsets, currentPosition, estimateHeight, groupTurns, speakerName, visibleRange } from './clipTranscript'
-import { useSpeakerEditing } from './useSpeakerEditing'
 
 const VIEWPORT_PX = 360
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
 const HIGHLIGHT_GRACE_S = 1 // stop highlighting a word this long after it ended (silence)
 
-const Turn = React.memo(function Turn({ index, turn, name, speaker, current, trim, seek, speakerOpen, onToggleSpeaker, control }) {
-  const canSeek = (t) => !trim || (t >= trim.start && (trim.end == null || t <= trim.end))
+const Turn = React.memo(function Turn({ index, turn, name, speaker, current, canSeek, seek, speakerOpen, onToggleSpeaker, control }) {
   return (
     <Box data-index={index} data-testid="transcript-turn" sx={{ pb: 1.25 }}>
       <Typography
@@ -58,10 +57,9 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, tri
 // Transcript tab: turns as paragraphs of word spans, windowed so only turns near the viewport
 // render. The current word is highlighted, clicking a word seeks, and the list follows playback
 // until the user scrolls by hand.
-const ClipContextTranscript = ({ ctx, videoId }) => {
-  const { seek, trim } = useClipPlayer()
+const ClipContextTranscript = ({ ctx, editing }) => {
+  const { seek, canSeek } = useClipPlayer()
   const t = usePlayheadSource()
-  const editing = useSpeakerEditing(videoId, ctx.transcript?.speakers)
   const turns = React.useMemo(() => groupTurns(ctx.transcript), [ctx.transcript])
   const speakerByLabel = React.useMemo(() => new Map(editing.speakers.map((s) => [s.label, s])), [editing.speakers])
 
@@ -130,6 +128,8 @@ const ClipContextTranscript = ({ ctx, videoId }) => {
         data-testid="transcript-scroll"
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onWheel={stopFollowing}
+        tabIndex={0}
+        onKeyDown={(e) => e.target === e.currentTarget && SCROLL_KEYS.has(e.key) && stopFollowing()}
         onTouchMove={stopFollowing}
         onPointerDown={(e) => e.target === e.currentTarget && stopFollowing()}
         sx={{ height: VIEWPORT_PX, overflowY: 'auto', pr: 1 }}
@@ -146,7 +146,7 @@ const ClipContextTranscript = ({ ctx, videoId }) => {
               speaker={s}
               name={speakerName(s, turn.speaker)}
               current={i === curTurn ? curWord : -1}
-              trim={trim}
+              canSeek={canSeek}
               seek={seek}
               speakerOpen={openLabel === turn.speaker}
               onToggleSpeaker={toggleSpeaker}

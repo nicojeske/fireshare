@@ -10,6 +10,7 @@ import ClipContextFlags from './ClipContextFlags'
 import { qualityFlags } from './clipFlags'
 import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
+import { useSpeakerEditing } from './useSpeakerEditing'
 
 // Collapsible Clip Context card below the player. Always starts collapsed; renders nothing
 // when the context cannot be read or the Clip has no Enrichment.
@@ -35,8 +36,15 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   }, [videoId])
 
   if (!hasEnrichment(ctx)) return null
+  return <LoadedCard key={videoId} ctx={ctx} videoId={videoId} playerRef={playerRef} playhead={playhead} trim={trim} open={open} setOpen={setOpen} tab={tab} setTab={setTab} marked={marked} setMarked={setMarked} />
+}
+
+// The card once the context is loaded. Owns the Speaker state shared by Details, Transcript and
+// the anonymous-Speakers flag.
+const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, tab, setTab, marked, setMarked }) => {
+  const editing = useSpeakerEditing(videoId, ctx.transcript?.speakers)
   const status = stepStatus(ctx.steps)
-  const flags = qualityFlags(ctx)
+  const flags = qualityFlags(ctx, editing.speakers)
   const jump = (flag) => {
     setOpen(true)
     setMarked(flag)
@@ -62,25 +70,25 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
       <ClipContextFlags flags={flags} onJump={jump} />
       <Collapse in={open} unmountOnExit>
         <ClipPlayerProvider playerRef={playerRef} playhead={playhead} trim={trim}>
-        <Box sx={{ px: 1.5, pb: 1.5 }}>
-          <ClipContextTimeline ctx={ctx} marks={marked ? [marked] : []} />
-          <Tabs
-            value={tab}
-            onChange={(_, v) => setTab(v)}
-            variant="scrollable"
-            scrollButtons={false}
-            sx={{ minHeight: 36, '& .MuiTab-root': { minHeight: 36, fontSize: 13 } }}
-          >
-            <Tab value="transcript" label="Transcript" />
-            <Tab value="summaries" label="Summaries" />
-            <Tab value="details" label="Details" />
-          </Tabs>
-          <Box sx={{ pt: 1.5 }}>
-            {tab === 'transcript' && <ClipContextTranscript ctx={ctx} videoId={videoId} />}
-            {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
-            {tab === 'details' && <ClipContextDetails ctx={ctx} videoId={videoId} />}
+          <Box sx={{ px: 1.5, pb: 1.5 }}>
+            <ClipContextTimeline ctx={ctx} marks={marked ? [marked] : []} />
+            <Tabs
+              value={tab}
+              onChange={(_, v) => setTab(v)}
+              variant="scrollable"
+              scrollButtons={false}
+              sx={{ minHeight: 36, '& .MuiTab-root': { minHeight: 36, fontSize: 13 } }}
+            >
+              <Tab value="transcript" label="Transcript" />
+              <Tab value="summaries" label="Summaries" />
+              <Tab value="details" label="Details" />
+            </Tabs>
+            <Box sx={{ pt: 1.5 }}>
+              {tab === 'transcript' && <ClipContextTranscript ctx={ctx} editing={editing} />}
+              {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
+              {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} />}
+            </Box>
           </Box>
-        </Box>
         </ClipPlayerProvider>
       </Collapse>
     </Box>

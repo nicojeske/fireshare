@@ -18,12 +18,15 @@ export const stepRows = (steps) => {
   )
 }
 
+// Names of steps not done: failed, in progress, or known but missing entirely.
+export const unfinishedSteps = (steps) => stepRows(steps).filter((r) => r.status !== 'done').map((r) => r.step)
+
 // Header status over all Enrichment steps: {label, color} (MUI chip colours).
 export const stepStatus = (steps) => {
-  const all = Object.entries(steps || {})
-  const failed = all.filter(([, s]) => s.status === 'failed').map(([k]) => k)
+  const rows = stepRows(steps)
+  const failed = rows.filter((r) => r.status === 'failed').map((r) => r.step)
   if (failed.length) return { label: `Failed: ${failed.join(', ')}`, color: 'error' }
-  const open = all.filter(([, s]) => s.status !== 'done')
-  if (open.length) return { label: `In progress: ${open.map(([k]) => k).join(', ')}`, color: 'info' }
-  return { label: `${all.length}/${all.length} steps done`, color: 'success' }
+  const open = unfinishedSteps(steps)
+  if (open.length) return { label: `In progress: ${open.join(', ')}`, color: 'info' }
+  return { label: `${rows.length}/${rows.length} steps done`, color: 'success' }
 }
