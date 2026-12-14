@@ -81,3 +81,11 @@ _Avoid_: Few-shot examples, prompt, Group Lore (that's about the people, not the
 **Caption**:
 Text burned into a highlight compilation for viewers.
 _Avoid_: Subtitle, transcript
+
+**Effect**:
+One light edit on a segment of an Edit Plan, such as a punch-in zoom or a sound stinger: the LLM picks its Effect Recipe and the cue it hangs on, and code sets the time.
+_Avoid_: Filter, transition (a transition joins two segments), FX
+
+**Effect Recipe**:
+The reusable definition of one kind of Effect that the drafting LLM may choose from. A coding agent writes it, and it reaches the LLM only after passing a test render.
+_Avoid_: Preset, template, plugin
