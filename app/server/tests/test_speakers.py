@@ -282,3 +282,40 @@ def test_overlap_matching():
     assert best_match([(0, 4)], {"a": [(3, 6)]}) is None
     assert best_match([(0, 4)], {"a": [(2, 6)]}) == "a"  # exactly 50% counts
     assert best_match([(0, 4)], {"a": [(3, 6)]}, threshold=0.25) == "a"
+
+
+def test_real_embedder_keeps_model_caches_in_the_data_dir(app, monkeypatch):
+    """The image's app user has no writable home: model downloads must land under the data dir."""
+    import types
+    from pathlib import Path
+    from fireshare.enrichment.steps.embed import EcapaEmbedder
+
+    for var in ("HF_HOME", "TORCH_HOME", "XDG_CACHE_HOME"):
+        monkeypatch.setenv(var, "unset-me")  # records the original value so teardown restores it
+        monkeypatch.delenv(var)
+    monkeypatch.setenv("HOME", "/nonexistent-home")
+    loaded = {}
+
+    class EncoderClassifier:
+        @staticmethod
+        def from_hparams(source, savedir, run_opts):
+            loaded.update(savedir=savedir, hf_home=__import__("os").environ.get("HF_HOME"))
+            return object()
+
+    fake_torch = types.ModuleType("torch")
+    fake_torch.set_num_threads = lambda n: None
+    speaker = types.ModuleType("speechbrain.inference.speaker")
+    speaker.EncoderClassifier = EncoderClassifier
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "speechbrain", types.ModuleType("speechbrain"))
+    monkeypatch.setitem(sys.modules, "speechbrain.inference", types.ModuleType("speechbrain.inference"))
+    monkeypatch.setitem(sys.modules, "speechbrain.inference.speaker", speaker)
+
+    with app.app_context():
+        data = Path(app.config["PATHS"]["data"])
+        EcapaEmbedder()._load()
+        env = __import__("os").environ
+        for var in ("HF_HOME", "TORCH_HOME", "XDG_CACHE_HOME"):
+            assert Path(env[var]).is_relative_to(data), var
+    assert loaded["hf_home"] and Path(loaded["hf_home"]).is_relative_to(data)
+    assert Path(loaded["savedir"]).is_relative_to(data)

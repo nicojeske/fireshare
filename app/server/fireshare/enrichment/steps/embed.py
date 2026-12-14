@@ -7,6 +7,7 @@ first use, so the server and the test suite run without them (see
 requirements-enrichment.txt). The step's side effect is the `speaker` rows
 (`speakers.service.replace_speakers`); its stored output is only a small summary.
 """
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -39,6 +40,11 @@ class EcapaEmbedder:
         self._model = None
 
     def _load(self):
+        models = Path(current_app.config['PATHS']['data']) / 'enrichment' / 'models'
+        # The image's app user has no writable home, and Hugging Face/torch cache under ~ by
+        # default: keep every model download in the data dir (an explicit setting still wins).
+        for var, sub in (('HF_HOME', 'huggingface'), ('TORCH_HOME', 'torch'), ('XDG_CACHE_HOME', 'cache')):
+            os.environ.setdefault(var, str(models / sub))
         try:
             import torch
             from speechbrain.inference.speaker import EncoderClassifier
@@ -46,7 +52,7 @@ class EcapaEmbedder:
             raise RuntimeError(
                 f'Voice embedder unavailable ({e}); install requirements-enrichment.txt') from e
         torch.set_num_threads(4)
-        savedir = Path(current_app.config['PATHS']['data']) / 'enrichment' / 'models' / 'spkrec-ecapa'
+        savedir = models / 'spkrec-ecapa'
         self._model = EncoderClassifier.from_hparams(
             source=MODEL_SOURCE, savedir=str(savedir), run_opts={'device': 'cpu'})
 
