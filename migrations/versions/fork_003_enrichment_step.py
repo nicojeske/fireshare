@@ -1,7 +1,7 @@
 """add enrichment_step table
 
 Revision ID: fork_003_enrichment_step
-Revises: fork_002_webhook_pending
+Revises: fork_008_source_note
 Create Date: 2026-12-14 10:00:00.000000
 
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'fork_003_enrichment_step'
-down_revision = 'fork_002_webhook_pending'
+down_revision = 'fork_008_source_note'
 branch_labels = None
 depends_on = None
 

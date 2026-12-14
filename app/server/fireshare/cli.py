@@ -18,6 +18,7 @@ import re
 
 from .constants import SUPPORTED_FILE_EXTENSIONS
 from . import discord_notify, enrichment
+from .source_note import parse_recorded_at, save_source_note
 
 # Helper functions for persistent game suggestions storage
 def _get_suggestions_file():
@@ -739,7 +740,12 @@ def scan_videos(root):
 @click.option("--title", help="initial title for the video (defaults to filename stem)", required=False, default=None)
 @click.option("--uploaded-by", type=int, help="id of the user who uploaded this video", required=False, default=None)
 @click.option("--client-mtime", type=float, help="the file's modified time on the uploader's machine, in seconds since the epoch; the recorded date when the file carries none of its own", required=False, default=None)
-def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
+@click.option("--recorded-at", help="ISO time the clip was really recorded (UTC if no offset); overrides the derived date", required=False, default=None)
+@click.option("--source-kind", required=False, default=None)
+@click.option("--source-reason", required=False, default=None)
+@click.option("--source-quote", required=False, default=None)
+def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, recorded_at, source_kind, source_reason, source_quote):
+    recorded_at_override = parse_recorded_at(recorded_at)
     with create_app().app_context():
         paths = current_app.config['PATHS']
         domain = current_app.config['DOMAIN']
@@ -798,11 +804,14 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                     recorded_at = datetime.fromtimestamp(client_mtime)
                     logger.debug(f"Updating Video {video_id}, recorded_at={recorded_at} from the uploader's file time")
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at })
+                if recorded_at_override:
+                    db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at_override })
                 db.session.commit()
+                save_source_note(video_id, source_kind, source_reason, source_quote)
             else:
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
-                recorded_at = util.extract_date_from_file(video_file, fallback_timestamp=client_mtime)
+                recorded_at = recorded_at_override or util.extract_date_from_file(video_file, fallback_timestamp=client_mtime)
                 # Assign the containing folder the same way scan_videos does, so an
                 # upload sorted into a game folder shows up under that folder right
                 # away instead of waiting for the next full scan.
@@ -828,6 +837,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime):
                 info = VideoInfo(video_id=v.video_id, title=title or Path(v.path).stem, private=video_config["private"])
                 db.session.add(info)
                 db.session.commit()
+                save_source_note(video_id, source_kind, source_reason, source_quote)
 
                 # Apply pre-upload metadata (tags and game) passed from the upload endpoint
                 if tag_ids:
