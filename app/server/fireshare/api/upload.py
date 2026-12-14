@@ -11,6 +11,7 @@ from flask import current_app, jsonify, request, Response
 from flask_login import login_required, current_user
 
 from .. import logger, util
+from .. import source_note as source_note_module
 from ..constants import SUPPORTED_FILE_TYPES
 from ..models import Video
 from .. import permissions as P
@@ -164,7 +165,7 @@ def _run_scan_command(cmd):
 
 
 def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None, uploaded_by=None,
-                       client_mtime=None):
+                       client_mtime=None, recorded_at=None, source_note=None):
     """
     Launch scan-video and publish an initial transcoding-running status when
     auto-transcode is enabled so SSE subscribers can reflect upload-triggered work.
@@ -187,6 +188,7 @@ def _launch_scan_video(save_path, config, tag_ids=None, game_id=None, title=None
         cmd.append(f"--uploaded-by={int(uploaded_by)}")
     if client_mtime is not None:
         cmd.append(f"--client-mtime={float(client_mtime)}")
+    cmd += source_note_module.scan_args(recorded_at, source_note)
     scan_proc = _run_scan_command(cmd)
 
     def reap_and_cleanup():

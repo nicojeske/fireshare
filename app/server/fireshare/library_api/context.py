@@ -8,6 +8,7 @@ Time convention: stored times are naive datetimes and are read as UTC.
 """
 from datetime import timezone
 
+from .. import source_note
 from ..models import VideoGameLink, VideoTagLink
 
 
@@ -57,7 +58,7 @@ SECTIONS = {
     'visual': lambda video: {},
     'audio_cues': lambda video: [],
     'steps': lambda video: {},
-    'hints': lambda video: None,
+    'hints': source_note.hints_section,
 }
 
 

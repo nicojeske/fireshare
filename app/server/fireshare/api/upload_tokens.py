@@ -41,6 +41,7 @@ from flask_login import current_user
 
 from .. import db, logger
 from .. import permissions as P
+from .. import source_note
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
 from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
@@ -445,6 +446,13 @@ def _prepare_upload(raw_filename, file_size):
     if game_err:
         return None, (game_err, 400)
 
+    # SteamReplay's optional extras (see source_note); on a chunked upload this is
+    # the request that completes it.
+    try:
+        recorded_at = source_note.parse_recorded_at(request.form.get('recordedAt'))
+    except ValueError:
+        return None, Response(status=400, response='recordedAt must be an ISO-8601 timestamp.')
+
     # Same default as /api/upload and /api/upload/image: a token belongs to a real
     # account with the upload permission, so it files media where that account's
     # own uploads go, not into the public drop folder.
@@ -474,6 +482,8 @@ def _prepare_upload(raw_filename, file_size):
         'title': title,
         # The chunked route sends this with every part, so the final one has it.
         'client_mtime': parse_client_mtime(request.form.get('lastModified')),
+        'recorded_at': recorded_at,
+        'source_note': {k: request.form.get(k) for k in source_note.FIELDS},
     }, None
 
 
@@ -492,7 +502,8 @@ def _finish_upload(plan, save_path, token_user):
             return duplicate
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
                            plan['title'], uploaded_by=token_user.id,
-                           client_mtime=plan['client_mtime'])
+                           client_mtime=plan['client_mtime'], recorded_at=plan['recorded_at'],
+                           source_note=plan['source_note'])
 
     logger.info(
         f"Token upload: {plan['media_type']} '{os.path.basename(save_path)}' into "
