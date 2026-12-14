@@ -3,6 +3,7 @@ import { Box, Chip, Collapse, IconButton, Tab, Tabs, Typography } from '@mui/mat
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { ClipEnrichmentService } from '../../services'
 import ClipContextSummaries from './ClipContextSummaries'
+import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
 
 const Placeholder = ({ children }) => <Typography sx={{ color: '#FFFFFF80', fontSize: 13 }}>{children}</Typography>
@@ -63,7 +64,7 @@ const ClipContextCard = ({ videoId }) => {
           <Box sx={{ pt: 1.5 }}>
             {tab === 'transcript' && <Placeholder>Transcript coming soon.</Placeholder>}
             {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
-            {tab === 'details' && <Placeholder>Details coming soon.</Placeholder>}
+            {tab === 'details' && <ClipContextDetails ctx={ctx} videoId={videoId} />}
           </Box>
         </Box>
       </Collapse>
