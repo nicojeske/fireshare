@@ -145,3 +145,38 @@ def scribe_client():
     scribe.ADAPTER.client = FakeScribeClient()
     yield scribe.ADAPTER.client
     scribe.ADAPTER.client = original
+
+
+def gemini_reply(payload):
+    """Wrap a dict as an OpenRouter chat-completion reply."""
+    import json
+    return {"choices": [{"message": {"content": json.dumps(payload)}, "finish_reason": "stop"}]}
+
+
+class FakeGeminiClient:
+    """Stands in for OpenRouter/Gemini: records the prompt, returns a scriptable reply."""
+
+    def __init__(self):
+        self.calls = []
+        self.error = None
+        self.reply = gemini_reply({
+            "summary": "Ana wins the round.", "visual_summary": "A car scores.",
+            "visual_events": [{"t": 0.5, "type": "win", "desc": "goal"}],
+            "key_moment": {"setup_start": 0.0, "payoff": 0.5, "reaction_end": 0.9},
+            "hud": "score 1-0", "audio_cues": [{"t": 0.6, "kind": "cheer", "desc": "cheering"}]})
+
+    def complete(self, proxy_path, prompt):
+        self.calls.append({"prompt": prompt, "proxy_exists": Path(proxy_path).exists()})
+        if self.error:
+            raise RuntimeError(self.error)
+        return self.reply
+
+
+@pytest.fixture(autouse=True)
+def gemini_client():
+    """Never call OpenRouter from tests: the gemini adapter gets a fake client."""
+    from fireshare.enrichment.steps import gemini
+    original = gemini.ADAPTER.client
+    gemini.ADAPTER.client = FakeGeminiClient()
+    yield gemini.ADAPTER.client
+    gemini.ADAPTER.client = original

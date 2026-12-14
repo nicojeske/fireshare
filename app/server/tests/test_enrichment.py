@@ -78,7 +78,7 @@ def test_ingest_and_run_gives_steps_and_audio_cues(app, admin_client, upload, ke
     s = c["steps"]["ebur128"]
     assert (s["status"], s["provider"], s["model"], s["prompt_version"]) == ("done", "fake", "fake-1", "7")
     assert s["finished_at"] and s["lore_hash"] is None
-    assert c["audio_cues"] == [{"t": 1.5, "source": "ebur128", "kind": "loudness_jump",
+    assert [x for x in c["audio_cues"] if x["source"] == "ebur128"] == [{"t": 1.5, "source": "ebur128", "kind": "loudness_jump",
                                 "direction": "up", "delta_lu": 12.0}]
     assert "raw-response" not in str(c)
 
