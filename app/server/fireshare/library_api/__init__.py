@@ -14,3 +14,4 @@ from flask import Blueprint
 library_api = Blueprint('library_api', __name__, url_prefix='/api/library')
 
 from . import routes  # noqa: E402,F401
+from . import video_download  # noqa: E402,F401
