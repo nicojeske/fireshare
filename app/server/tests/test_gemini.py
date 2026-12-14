@@ -123,7 +123,7 @@ def test_rerunning_scribe_resets_gemini(app, admin_client, upload, keys, gemini_
     vid = upload("again")
     run(app)
     assert admin_client.post("/api/admin/enrichment/rerun", json={"step": "scribe", "video_ids": [vid]}
-                             ).get_json()["count"] == 2
+                             ).get_json()["count"] == 3  # scribe, embed, gemini
     steps = ctx(admin_client, vid)["steps"]
     assert steps["gemini"]["status"] == "pending"
     run(app)
