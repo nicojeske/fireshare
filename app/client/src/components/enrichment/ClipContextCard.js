@@ -5,6 +5,7 @@ import { ClipEnrichmentService } from '../../services'
 import ClipContextSummaries from './ClipContextSummaries'
 import ClipContextTimeline from './ClipContextTimeline'
 import { ClipPlayerProvider } from './clipSeek'
+import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
 
 const Placeholder = ({ children }) => <Typography sx={{ color: '#FFFFFF80', fontSize: 13 }}>{children}</Typography>
@@ -68,7 +69,7 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
           <Box sx={{ pt: 1.5 }}>
             {tab === 'transcript' && <Placeholder>Transcript coming soon.</Placeholder>}
             {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
-            {tab === 'details' && <Placeholder>Details coming soon.</Placeholder>}
+            {tab === 'details' && <ClipContextDetails ctx={ctx} videoId={videoId} />}
           </Box>
         </Box>
         </ClipPlayerProvider>
