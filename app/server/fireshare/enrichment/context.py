@@ -4,7 +4,8 @@ from .models import DONE, FAILED, EnrichmentStep
 
 def steps_section(video):
     from ..library_api.context import iso  # lazy: library_api.context imports this module
-    return {r.step: {'status': r.status, 'provider': r.provider, 'model': r.model,
+    from .admin import is_stale
+    return {r.step: {'status': r.status, 'stale': is_stale(r), 'provider': r.provider, 'model': r.model,
                      'prompt_version': r.prompt_version, 'lore_hash': r.lore_hash,
                      'finished_at': iso(r.finished_at),
                      'error': r.last_error if r.status == FAILED else None}

@@ -497,6 +497,9 @@ def create_app(init_schedule=False):
     from .persons.routes import persons_api as persons_api_blueprint
     app.register_blueprint(persons_api_blueprint)
 
+    from .enrichment.routes import enrichment_admin
+    app.register_blueprint(enrichment_admin)
+
     # fork-only Enrichment: model registration, status line, worker (scheduler-elected process)
     from . import enrichment
     from .enrichment import models as _enrichment_models  # noqa: F401

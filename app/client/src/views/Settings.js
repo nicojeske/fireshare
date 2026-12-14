@@ -55,6 +55,7 @@ import UserManagement from '../components/settings/UserManagement'
 import PersonSettings from '../components/settings/PersonSettings'
 import ApiTokens from '../components/settings/ApiTokens'
 import GroupLore from '../components/settings/GroupLore'
+import EnrichmentSettings from '../components/settings/EnrichmentSettings'
 import SidebarPagesEditor from '../components/settings/SidebarPagesEditor'
 import RelinkMovedFilesDialog from '../components/settings/RelinkMovedFilesDialog'
 import { resolveSidebarPages, sidebarPagesPatch } from '../common/sidebarPages'
@@ -103,6 +104,7 @@ const TAB_DEFS = [
   { key: 'persons', label: 'Persons', mobileLabel: 'Persons', admin: true },
   { key: 'api-tokens', label: 'API Tokens', mobileLabel: 'API Tokens', admin: true },
   { key: 'lore', label: 'Group Lore', mobileLabel: 'Lore', admin: true },
+  { key: 'enrichment', label: 'Enrichment', mobileLabel: 'Enrichment', admin: true },
   { key: 'security', label: 'Security', mobileLabel: 'Security' },
 ]
 
@@ -1811,6 +1813,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
               {activeTab === 'persons' && <PersonSettings />}
               {activeTab === 'api-tokens' && <ApiTokens />}
               {activeTab === 'lore' && <GroupLore />}
+              {activeTab === 'enrichment' && <EnrichmentSettings />}
 
               {activeTab === 'security' && (
                 <Stack spacing={4} sx={{ pt: 1 }}>
@@ -1835,7 +1838,7 @@ const Settings = ({ isAdmin, currentUser, can = () => false }) => {
             </Box>
 
             {/* Save button pinned to bottom */}
-            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'lore' && activeTab !== 'persons' && activeTab !== 'api-tokens' && (
+            {activeTab !== 'folders' && activeTab !== 'actions' && activeTab !== 'security' && activeTab !== 'users' && activeTab !== 'lore' && activeTab !== 'enrichment' && activeTab !== 'persons' && activeTab !== 'api-tokens' && (
               <Box sx={{ pt: 2, maxWidth: 500, flexShrink: 0 }}>
                 <Divider sx={{ mb: 2 }} />
                 <Tooltip title={demoMode ? 'Settings cannot be changed in demo mode' : ''} placement="top">
