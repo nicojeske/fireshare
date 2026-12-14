@@ -27,8 +27,12 @@ One evening of the group playing together, counted from midday to 6 am the next 
 _Avoid_: Session (Steam's word for a recording), event, batch
 
 **Group Lore**:
-The friend group's running gags, nicknames and who's who, written down by hand so that an LLM can understand in-jokes and names.
+The friend group's running gags, nicknames and who's who, written down by hand so that an LLM can understand in-jokes and names. One note for the whole group, together with its Lore Terms.
 _Avoid_: Context (overloaded), prompt
+
+**Lore Terms**:
+The names and words of Group Lore listed one by one, spelled the way the group spells them, so that speech recognition and written text get them right.
+_Avoid_: Keyterms (the provider's word), vocabulary
 
 ### Clip context
 
