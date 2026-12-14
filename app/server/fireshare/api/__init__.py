@@ -22,3 +22,4 @@ def _filesystem_permission_denied(e):
 
 
 from . import transcoding, scan, misc, admin, video, upload, game, custom_games, tag, image, folder, profile, users, relink, upload_tokens, connect  # noqa: E402,F401
+from .. import group_lore  # noqa: E402,F401  (fork-only: registers /api/admin/group-lore)
