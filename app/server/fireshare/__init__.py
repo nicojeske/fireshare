@@ -490,6 +490,8 @@ def create_app(init_schedule=False):
     # fork-only library read API (Clip Context)
     from .library_api import library_api as library_api_blueprint
     app.register_blueprint(library_api_blueprint)
+    from .library_api.tokens import api_tokens_admin
+    app.register_blueprint(api_tokens_admin)
 
     # fork-only Persons (person tags linked to Users)
     from .persons.routes import persons_api as persons_api_blueprint
