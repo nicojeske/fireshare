@@ -14,6 +14,7 @@ import { loadUiConfig } from '../common/uiConfig'
 import VideoJSPlayer from '../components/player/VideoJSPlayer'
 import UploaderMention from '../components/user/UploaderMention'
 import ClipEnrichment from '../components/enrichment/ClipEnrichment'
+import ContextCardPrototype from '../components/prototype-context/ContextCardPrototype'
 
 const URL = getUrl()
 const PURL = getPublicWatchUrl()
@@ -478,6 +479,7 @@ const Watch = ({ authenticated }) => {
           )}
 
           {authenticated && <ClipEnrichment videoId={id} />}
+          {authenticated && <ContextCardPrototype videoId={id} playerRef={videoPlayerRef} info={details?.info} />}
 
           <Divider sx={{ borderColor: '#FFFFFF14' }} />
 
