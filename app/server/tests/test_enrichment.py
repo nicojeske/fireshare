@@ -133,7 +133,7 @@ def test_running_step_goes_back_to_pending_and_completes(app, admin_client, uplo
 def test_only_one_of_two_concurrent_claims_wins(app, admin_client, upload, keys, fake):
     upload("c")
     with app.app_context():
-        row_id = EnrichmentStep.query.one().id
+        row_id = EnrichmentStep.query.filter_by(step="ebur128").one().id
     wins, barrier = [], threading.Barrier(2)
 
     def attempt():
@@ -162,10 +162,10 @@ def test_prerequisites_gate_claiming_and_pass_outputs(app, admin_client, upload,
         with app.app_context():
             from fireshare import db
             # dep is the only pending row: not claimable while ebur128 is not done
-            EnrichmentStep.query.filter_by(step="ebur128").update({"status": "running"})
+            EnrichmentStep.query.filter(EnrichmentStep.step != "dep").update({"status": "running"})
             db.session.commit()
             assert runner.claim_next() is None
-            EnrichmentStep.query.filter_by(step="ebur128").update({"status": "pending"})
+            EnrichmentStep.query.filter(EnrichmentStep.step != "dep").update({"status": "pending"})
             db.session.commit()
         run(app)
         steps = ctx(admin_client, vid)["steps"]
