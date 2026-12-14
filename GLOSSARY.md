@@ -62,30 +62,8 @@ _Avoid_: Voiceprint, speaker model
 
 ### Compilation
 
+Highlight Compilations (Edit Plan, Review Round, Drafting Rules, Caption, Effect, Effect Recipe) are built by a separate project, fireshare-highlights (`~/projects/fireshare-highlights`), and its `GLOSSARY.md` defines those terms. This glossary covers only what the library and Enrichment need.
+
 **Highlight Compilation**:
-A single video cut together from moments of several clips, such as a recap of one or more gaming nights or a funny-moments reel.
+A single video cut together from moments of several clips, such as a recap of one or more gaming nights or a funny-moments reel. Built outside Fireshare from the library's Clip Context.
 _Avoid_: Montage (a style, not the thing), highlight video, reel
-
-**Edit Plan**:
-The LLM's proposal for a highlight compilation (which clip moments, in what order, with which transitions and captions) that a human reviews before it is rendered.
-_Avoid_: EDL, script, timeline
-
-**Review Round**:
-One pass over an Edit Plan in which a human accepts, revises or vetoes its segments and may leave a note on the whole plan, followed by the LLM's redraft of everything not accepted or hand-edited.
-_Avoid_: Iteration, revision (a Revise is one segment's verdict)
-
-**Drafting Rules**:
-The group's standing rules for how an Edit Plan is drafted (where a segment starts and ends, what to avoid), written down by hand from what Review Rounds taught.
-_Avoid_: Few-shot examples, prompt, Group Lore (that's about the people, not the cutting)
-
-**Caption**:
-Text burned into a highlight compilation for viewers.
-_Avoid_: Subtitle, transcript
-
-**Effect**:
-One light edit on a segment of an Edit Plan, such as a punch-in zoom or a sound stinger: the LLM picks its Effect Recipe and the cue it hangs on, and code sets the time.
-_Avoid_: Filter, transition (a transition joins two segments), FX
-
-**Effect Recipe**:
-The reusable definition of one kind of Effect that the drafting LLM may choose from. A coding agent writes it, and it reaches the LLM only after passing a test render.
-_Avoid_: Preset, template, plugin
