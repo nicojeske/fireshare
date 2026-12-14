@@ -24,6 +24,15 @@ def transcript_section(video):
             'turns': out['turns'], 'words': out['words']}
 
 
+def visual_section(video):
+    """Summary, visual summary, events, HUD and Key Moment from the gemini step."""
+    row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='gemini', status=DONE).first()
+    out = (row.output or {}) if row else {}
+    if 'summary' not in out:
+        return {}
+    return {k: out.get(k) for k in ('summary', 'visual_summary', 'visual_events', 'key_moment', 'hud')}
+
+
 def audio_cues_section(video):
     """Time-coded cues from every done step that yields some, tagged by source."""
     cues = []
@@ -35,4 +44,7 @@ def audio_cues_section(video):
         elif r.step == 'scribe':
             cues += [{'t': e['start'], 'end': e['end'], 'source': 'scribe', 'kind': 'laughter'}
                      for e in (r.output or {}).get('laughter', [])]
+        elif r.step == 'gemini':
+            cues += [{'t': c['t'], 'source': 'gemini', 'kind': c['kind'], 'desc': c.get('desc', '')}
+                     for c in (r.output or {}).get('audio_cues', [])]
     return sorted(cues, key=lambda c: c['t'])

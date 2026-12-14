@@ -6,6 +6,7 @@ import os
 import sys
 
 from . import commands
+from .fetch import cache_prune, fetch
 from .config import ENV_TOKEN, ENV_URL
 from .errors import FireshareLibError
 
@@ -22,6 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--from", dest="from_", required=True)
     s.add_argument("--to", required=True)
     sub.add_parser("lore", help="print Group Lore")
+    s = sub.add_parser("fetch", help="download Clips into the cache; prints path and trim offset")
+    s.add_argument("ids", nargs="+")
+    s.add_argument("--copy", choices=["preview", "source"], default="preview")
+    s = sub.add_parser("cache", help="manage the video cache")
+    s.add_argument("action", choices=["prune"])
     return p
 
 
@@ -37,6 +43,10 @@ def run(args):
         return commands.clips(args.from_, args.to)
     if args.command == "lore":
         return commands.lore()
+    if args.command == "fetch":
+        return fetch(args.ids, copy=args.copy)
+    if args.command == "cache":
+        return cache_prune()
     raise AssertionError(args.command)
 
 
