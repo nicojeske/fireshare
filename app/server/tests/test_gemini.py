@@ -69,6 +69,14 @@ def test_transcript_lines_and_prompt():
     assert "funny_score" not in prompt
 
 
+def test_prompt_asks_for_german_text_but_english_keys_and_types():
+    prompt = gemini.build_prompt("T", "Game", 12, [], {"note": "", "terms": []})
+    assert "Write every text value" in prompt and "in German" in prompt
+    assert "even when the players speak English" in prompt
+    assert '"type": "death|fail|glitch|win|kill|clutch|reaction|other"' in prompt  # enums stay English
+    assert "German is fine" not in prompt
+
+
 # --- through HTTP with a fake client ---------------------------------------
 
 def test_gemini_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys, gemini_client, scribe_client):

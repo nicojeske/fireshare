@@ -28,13 +28,15 @@ EVENT_TYPES = ('death', 'fail', 'glitch', 'win', 'kill', 'clutch', 'reaction', '
 CUE_KINDS = ('laughter', 'scream', 'shout', 'cheer', 'game_sfx_loud')
 
 SCHEMA = """Return only JSON:
-{"summary": "2-3 sentences: what happens and why it is notable (German is fine)",
+{"summary": "2-3 sentences: what happens and why it is notable",
  "visual_summary": "1-2 sentences about what is seen on screen",
  "visual_events": [{"t": seconds, "type": "death|fail|glitch|win|kill|clutch|reaction|other", "desc": "short"}],
  "key_moment": {"setup_start": seconds, "payoff": seconds, "reaction_end": seconds},
  "hud": "what the HUD shows (score, health, timer, names), or 'unreadable'",
  "audio_cues": [{"t": seconds, "kind": "laughter|scream|shout|cheer|game_sfx_loud", "desc": "short"}]}
-Times are seconds from clip start. Only report what you can actually see or hear."""
+Times are seconds from clip start. Only report what you can actually see or hear.
+Write every text value (summary, visual_summary, desc, hud) in German, even when the players speak English.
+Keep the JSON keys and the "type" and "kind" values exactly as listed above (English)."""
 
 
 def _num(v):
@@ -139,7 +141,7 @@ def make_proxy(media_path, out_path):
 class GeminiAdapter(Adapter):
     provider = 'openrouter'
     model = MODEL_ID
-    prompt_version = '1'
+    prompt_version = '2'  # 2: all text values in German
 
     def __init__(self, client=None):
         self.client = client or GeminiClient()
