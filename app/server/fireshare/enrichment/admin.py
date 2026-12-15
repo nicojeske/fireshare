@@ -6,6 +6,7 @@ re-running a step also resets every step that (transitively) lists it as a prere
 import os
 
 from .. import db
+from ..compilation import compilation_ids
 from ..models import Video
 from . import registry, steps  # noqa: F401  (steps registers them)
 from .config import REQUIRED_ENV, enabled
@@ -70,13 +71,16 @@ def _reset(row):
 
 
 def backfill():
-    """Create the missing step rows for every Clip. Returns how many rows were created."""
+    """Create the missing step rows for every Clip except Highlight Compilations. Returns how many rows were created."""
     if not enabled():
         raise EnrichmentError('Enrichment is off: set ' + ', '.join(
             k for k, v in key_status().items() if not v))
     have = {(r.video_id, r.step) for r in db.session.query(EnrichmentStep.video_id, EnrichmentStep.step)}
+    compilations = compilation_ids()
     created = 0
     for (video_id,) in db.session.query(Video.video_id):
+        if video_id in compilations:
+            continue
         for name in registry.step_names():
             if (video_id, name) not in have:
                 db.session.add(EnrichmentStep(video_id=video_id, step=name))
@@ -108,6 +112,9 @@ def rerun(step, video_ids=None):
         unknown = [i for i in ids if i not in known]
         if unknown:
             raise EnrichmentError(f"Unknown clip: {', '.join(unknown)}")
+        compilations = compilation_ids() & known
+        if compilations:
+            raise EnrichmentError(f"Highlight Compilations are not enriched: {', '.join(sorted(compilations))}")
     n = 0
     for name in [step] + dependents_of(step):
         existing = ({r.video_id: r for r in EnrichmentStep.query.filter_by(step=name)

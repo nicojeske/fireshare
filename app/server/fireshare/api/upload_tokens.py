@@ -41,7 +41,7 @@ from flask_login import current_user
 
 from .. import db, logger
 from .. import permissions as P
-from .. import source_note
+from .. import compilation, source_note, util
 from ..constants import SUPPORTED_FILE_TYPES
 from ..ip_whitelist import get_client_ip
 from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
@@ -452,6 +452,13 @@ def _prepare_upload(raw_filename, file_size):
         recorded_at = source_note.parse_recorded_at(request.form.get('recordedAt'))
     except ValueError:
         return None, Response(status=400, response='recordedAt must be an ISO-8601 timestamp with a UTC offset.')
+    note = {k: request.form.get(k) for k in source_note.FIELDS}
+    uses = None  # a list only for a Highlight Compilation
+    if media_type == 'video' and compilation.is_compilation_note(note):
+        try:
+            uses = compilation.parse_uses(request.form.get('uses'))
+        except ValueError as e:
+            return None, Response(status=400, response=str(e))
 
     # Same default as /api/upload and /api/upload/image: a token belongs to a real
     # account with the upload permission, so it files media where that account's
@@ -483,12 +490,14 @@ def _prepare_upload(raw_filename, file_size):
         # The chunked route sends this with every part, so the final one has it.
         'client_mtime': parse_client_mtime(request.form.get('lastModified')),
         'recorded_at': recorded_at,
-        'source_note': {k: request.form.get(k) for k in source_note.FIELDS},
+        'source_note': note,
+        'uses': uses,
     }, None
 
 
 def _finish_upload(plan, save_path, token_user):
     """Hand a fully written upload to the background scan and answer the caller."""
+    video_id = None
     if plan['media_type'] == 'image':
         _launch_scan_image(save_path, plan['config'], game_id=plan['game_id'],
                            tag_ids=plan['tag_ids'], title=plan['title'],
@@ -500,6 +509,9 @@ def _finish_upload(plan, save_path, token_user):
         duplicate = _reject_duplicate(save_path)
         if duplicate:
             return duplicate
+        video_id = util.video_id(Path(save_path))
+        if plan['uses'] is not None:
+            compilation.record(video_id, plan['source_note'], plan['uses'])
         _launch_scan_video(save_path, plan['config'], plan['tag_ids'], plan['game_id'],
                            plan['title'], uploaded_by=token_user.id,
                            client_mtime=plan['client_mtime'], recorded_at=plan['recorded_at'],
@@ -514,6 +526,7 @@ def _finish_upload(plan, save_path, token_user):
         'media_type': plan['media_type'],
         'filename': os.path.basename(save_path),
         'folder': plan['upload_folder'],
+        **({'video_id': video_id} if video_id else {}),
     }), 201
 
 
@@ -531,6 +544,10 @@ def token_upload(token_user):
       tag_ids   optional comma-separated tag ids
       lastModified  optional original modified time, ms since the epoch; the
                     item's date when the file carries none of its own
+      recordedAt    optional ISO-8601 time with a UTC offset; overrides that date
+      kind / reason / quote  optional Source Note
+      uses          optional comma-separated video ids of the clips a Highlight
+                    Compilation uses; only read with kind=highlight_compilation
     """
     if 'file' not in request.files:
         return Response(status=400, response='A "file" part is required.')
@@ -568,7 +585,8 @@ def token_upload_chunked(token_user):
       checkSum     caller-chosen id grouping the chunks, [A-Za-z0-9_-] (required)
       fileName     the finished file's name; its extension picks video or image (required)
       fileSize     the finished file's size in bytes, verified after reassembly (required)
-      title / folder / game_id / game / tag_ids / lastModified as for /api/upload/token
+      title / folder / game_id / game / tag_ids / lastModified / recordedAt /
+      kind / reason / quote / uses as for /api/upload/token
     """
     if 'blob' not in request.files:
         return Response(status=400, response='A "blob" part is required.')

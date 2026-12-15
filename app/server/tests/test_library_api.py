@@ -7,7 +7,7 @@ from fireshare.models import Video
 
 CTX = "/api/library/clips/{}/context"
 RANGE = "/api/library/clips/context"
-KEYS = {"clip", "transcript", "visual", "audio_cues", "steps", "hints"}
+KEYS = {"clip", "transcript", "visual", "audio_cues", "steps", "hints", "used_in"}
 
 
 @pytest.fixture

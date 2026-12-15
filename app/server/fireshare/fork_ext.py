@@ -32,11 +32,12 @@ def register(app, init_schedule=False):
 
 
 def on_clip_deleted(video_id):
-    from . import source_note
+    from . import compilation, source_note
     from .enrichment import cleanup
     try:
         cleanup.delete_for_video(video_id)
         source_note.forget(video_id)
+        compilation.forget(video_id)
     except Exception as e:
         logger.error(f"Could not clear fork data for video {video_id}: {e}")
 

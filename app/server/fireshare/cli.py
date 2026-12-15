@@ -814,6 +814,7 @@ def scan_video(ctx, path, tag_ids, game_id, title, uploaded_by, client_mtime, re
                     db.session.query(Video).filter_by(video_id=existing.video_id).update({ "recorded_at": recorded_at_override })
                 db.session.commit()
                 save_source_note(video_id, source_note)
+                enrichment.drop_steps_for_compilation(video_id)
             else:
                 created_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))
                 updated_at = datetime.fromtimestamp(os.path.getmtime(f"{videos_path}/{path}"))

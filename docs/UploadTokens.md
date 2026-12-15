@@ -73,6 +73,9 @@ extension — `mp4`, `m4v`, `mov`, `webm` for video; `jpg`, `jpeg`, `png`, `webp
 | `game` | no | Game *name*, matched case-insensitively against games already in the library. Ignored when `game_id` is given; a name that matches nothing is a 400. |
 | `tag_ids` | no | Comma-separated tag ids. |
 | `lastModified` | no | The file's original modified time, in milliseconds since the epoch. When the file carries no date in its metadata or its name, the item is dated by this instead of the moment the upload finished. Missing or future values are ignored. |
+| `recordedAt` | no | When the clip was really recorded, as an ISO-8601 time with a UTC offset. Overrides every other date. Videos only. |
+| `kind`, `reason`, `quote` | no | The Source Note: what the uploading tool says about the clip. Videos only. |
+| `uses` | no | Comma-separated video ids of the clips a Highlight Compilation was cut from. Only read with `kind=highlight_compilation`; an unknown id is a 400. |
 
 The token goes in a header, never a query string — a URL ends up in proxy access
 logs and shell history. `X-Fireshare-Token: <token>` works as an alternative to
@@ -94,20 +97,36 @@ A successful upload returns `201` and describes where the file landed:
   "status": "accepted",
   "media_type": "video",
   "filename": "clip.mp4",
-  "folder": "uploads"
+  "folder": "uploads",
+  "video_id": "9f2c..."
 }
 ```
+
+`video_id` is the id the new video will have in the library; an image upload
+doesn't carry it.
 
 `accepted` rather than `complete`: the file is on disk and Fireshare has started
 scanning it in the background, exactly as it does for a browser upload. The item
 appears in the library once that finishes.
+
+### Highlight Compilations
+
+A video uploaded with `kind=highlight_compilation` is a Highlight Compilation: it
+is never enriched and the library client's clip listing (`clips --from --to`)
+leaves it out. Each clip named in `uses` shows it in its Clip Context:
+
+```json
+"used_in": [{ "video_id": "9f2c...", "title": "Friday reel", "uploaded_at": "2026-12-15T20:00:00+00:00" }]
+```
+
+Deleting the compilation removes those entries.
 
 ### Responses
 
 | Status | Meaning |
 | --- | --- |
 | `201` | Stored; scanning has started. |
-| `400` | No file, unsupported extension, or an unknown game name. |
+| `400` | No file, unsupported extension, an unknown game name, or an unknown clip in `uses`. |
 | `401` | Missing, unknown, or revoked token. |
 | `409` | This video is already in the library; the body identifies the existing one. |
 | `413` | The file is over the demo-mode upload limit (demo instances only). |
@@ -152,7 +171,8 @@ parts are written into, so a chunk that names a different folder — or omits it
 and so lands in the default — leaves its part somewhere the completing request
 will not look. The set then never completes and the upload sits at `202` forever.
 
-`title`, `game_id`, `game`, `tag_ids` and `lastModified` are read from whichever request completes
+`title`, `game_id`, `game`, `tag_ids`, `lastModified`, `recordedAt`, `kind`,
+`reason`, `quote` and `uses` are read from whichever request completes
 the set. Since you cannot know in advance which one that is, send them on every
 chunk as well.
 

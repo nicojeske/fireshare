@@ -6,7 +6,7 @@ an entry. Builders must work for a Clip with no Enrichment at all.
 
 Time convention: stored times are naive datetimes and are read as UTC.
 """
-from .. import source_note
+from .. import compilation, source_note
 from ..clock import as_utc, iso
 from ..models import VideoGameLink, VideoTagLink
 from ..enrichment.context import audio_cues_section, steps_section, transcript_section, visual_section
@@ -51,6 +51,7 @@ SECTIONS = {
     'audio_cues': audio_cues_section,
     'steps': steps_section,
     'hints': source_note.hints_section,
+    'used_in': compilation.used_in_section,
 }
 
 

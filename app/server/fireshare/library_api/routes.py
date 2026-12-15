@@ -2,6 +2,7 @@ from datetime import datetime
 
 from flask import jsonify, request
 
+from ..compilation import compilation_ids
 from ..group_lore import get_group_lore
 from ..models import Video
 from . import auth, library_api, versioning
@@ -43,12 +44,16 @@ def _parse_bound(name):
 
 @library_api.route('/clips/context')
 def clips_context():
+    """Clip Contexts for a time range, without Highlight Compilations (they are no drafting material)."""
     try:
         start, end = _parse_bound('from'), _parse_bound('to')
     except ValueError as e:
         return jsonify(error=str(e)), 400
     matched = []
+    compilations = compilation_ids()
     for video in Video.query.all():
+        if video.video_id in compilations:
+            continue
         when, _ = effective_time(video)
         if when is not None and start <= when <= end:
             matched.append((when, video))

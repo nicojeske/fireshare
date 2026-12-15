@@ -27,7 +27,7 @@ def clip(video_id: str, client: Client | None = None) -> dict:
 
 
 def clips(from_, to, client: Client | None = None) -> list:
-    """Clip Contexts for a time range, both ends inclusive.
+    """Clip Contexts for a time range, both ends inclusive. Highlight Compilations are left out.
 
     Bounds are ISO strings or datetimes; without an offset they are Europe/Berlin.
     """
