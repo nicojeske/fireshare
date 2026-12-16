@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scribe A/B</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #111317; --panel: #181b21; --panel2: #1f232b; --line: #2b303a; --text: #e6e8ec;
+    --muted: #8b93a1; --accent: #f2994a; --good: #5cc98a; --bad: #ef6b6b; --warn: #e8c15a;
+    --s0: #7fb2ff; --s1: #f29bd0; --s2: #8fe0c8; --s3: #e8c15a; --s4: #c3a6ff; --s5: #ff9f7a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #111; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .02em; }
+  header .tabs { display: flex; gap: 6px; }
+  header .grow { flex: 1; }
+  header label { color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .layout { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 49px); }
+  nav { border-right: 1px solid var(--line); background: var(--panel); padding: 8px; overflow-y: auto; }
+  nav .clip { padding: 8px 10px; border-radius: 6px; cursor: pointer; display: grid; gap: 2px; }
+  nav .clip:hover { background: var(--panel2); }
+  nav .clip.sel { background: var(--panel2); outline: 1px solid var(--accent); }
+  nav .clip .t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav .clip .m { color: var(--muted); font-size: 12px; display: flex; gap: 8px; }
+  .ok { color: var(--good); } .todo { color: var(--muted); }
+  main { padding: 18px 22px 80px; min-width: 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .top h2 { margin: 0; font-size: 18px; }
+  .muted { color: var(--muted); }
+  .player { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: sticky; top: 49px; background: var(--bg); padding: 8px 0; z-index: 4; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .player audio { flex: 1; min-width: 280px; height: 36px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .chip { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; font-size: 12px; user-select: none; }
+  .chip.on { background: #3a2a1a; border-color: var(--accent); color: var(--accent); }
+  input[type=number] { width: 60px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  .ref { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 18px; }
+  .ref textarea { width: 100%; min-height: 150px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; line-height: 1.6; }
+  .ref .hd { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .ref .hd b { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  .saved { font-size: 12px; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .card .hd { display: flex; align-items: baseline; gap: 10px; }
+  .card .letter { font-size: 20px; font-weight: 700; color: var(--accent); width: 22px; }
+  .card .name { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+  .card .wer { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tx { line-height: 1.75; max-height: 340px; overflow-y: auto; padding-right: 4px; }
+  .turn { margin-bottom: 4px; }
+  .spk { font-size: 11px; font-weight: 700; margin-right: 6px; font-family: ui-monospace, monospace; }
+  .w { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+  .w:hover { background: var(--panel2); }
+  .w.err { background: rgba(239,107,107,.18); color: #ffb3b3; text-decoration: underline wavy rgba(239,107,107,.6); text-underline-offset: 3px; }
+  .w.kt { box-shadow: inset 0 -2px 0 var(--warn); }
+  .w.now { background: var(--accent); color: #111; }
+  .miss { color: var(--muted); text-decoration: line-through; font-size: 12px; margin: 0 2px; }
+  .stars { display: flex; gap: 2px; }
+  .stars button { padding: 0 6px; font-size: 16px; background: none; border: none; color: var(--line); }
+  .stars button.on { color: var(--warn); }
+  .card input.note { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; margin: -4px 0 12px; }
+  .legend span.sw { display: inline-block; width: 22px; height: 12px; vertical-align: middle; margin-right: 4px; border-radius: 3px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  td.best { color: var(--good); font-weight: 700; }
+  .bar { height: 6px; background: var(--accent); border-radius: 3px; }
+  .kbd { font-family: ui-monospace, monospace; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scribe A/B</h1>
+  <div class="tabs">
+    <button id="tab-clips" class="on">Clips</button>
+    <button id="tab-results">Results</button>
+  </div>
+  <span class="muted" id="progress"></span>
+  <span class="grow"></span>
+  <label><input type="checkbox" id="reveal"> Show variant names</label>
+</header>
+<div id="app"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : String(k));
+  return el;
+};
+const api = (method, path, body) => fetch(path, {
+  method, body: typeof body === 'string' ? body : body && JSON.stringify(body),
+}).then(r => r.json());
+
+const TAGS = ['Names wrong', 'Invented words', 'Missed speech', 'Speakers wrong', 'English mangled'];
+const LETTERS = 'ABCDEFGHIJ';
+let S = null, cur = 0, view = 'clips', reveal = false;
+
+// ---- tokens and alignment (same normalisation as scribe_ab.py) ----
+const tokens = t => (t.replace(/^\s*[\w?-]+:\s/gm, ' ').replace(/\bspeaker_\w+:?/g, ' ').toLowerCase().match(/[\p{L}\p{N}_']+/gu) || []);
+function align(ref, hyp) {
+  // Levenshtein with backtrace: per hyp token ok/err, deletions as missing ref tokens before hyp index.
+  const n = ref.length, m = hyp.length, d = Array.from({ length: n + 1 }, (_, i) => {
+    const r = new Uint32Array(m + 1); r[0] = i; return r; });
+  for (let j = 0; j <= m; j++) d[0][j] = j;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (ref[i-1] !== hyp[j-1]));
+  const ok = new Array(m).fill(true), missing = Array.from({ length: m + 1 }, () => []);
+  let i = n, j = m;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && d[i][j] === d[i-1][j-1] + (ref[i-1] !== hyp[j-1])) {
+      if (ref[i-1] !== hyp[j-1]) ok[j-1] = false; i--; j--;
+    } else if (j > 0 && d[i][j] === d[i][j-1] + 1) { ok[j-1] = false; j--; }
+    else { missing[j].unshift(ref[i-1]); i--; }
+  }
+  return { ok, missing, errors: d[n][m], n };
+}
+
+// ---- data ----
+async function load() {
+  S = await api('GET', '/api/state');
+  const i = S.clips.findIndex(c => c.id === location.hash.slice(1));
+  if (i >= 0) cur = i;
+  render();
+}
+const clip = () => S.clips[cur];
+function progress() {
+  const refs = S.clips.filter(c => tokens(c.ref).length).length;
+  const rated = S.clips.reduce((a, c) => a + Object.values(c.ratings).filter(r => r.stars).length, 0);
+  const total = S.clips.reduce((a, c) => a + c.order.length, 0);
+  $('#progress').textContent = `${refs}/${S.clips.length} references · ${rated}/${total} ratings`;
+}
+
+// ---- views ----
+function render() {
+  progress();
+  $('#tab-clips').classList.toggle('on', view === 'clips');
+  $('#tab-results').classList.toggle('on', view === 'results');
+  const app = $('#app'); app.replaceChildren();
+  if (view === 'results') return renderResults(app);
+  app.append(h('div', { class: 'layout' }, renderNav(), renderClip()));
+}
+
+function renderNav() {
+  return h('nav', {}, S.clips.map((c, i) => {
+    const rated = Object.values(c.ratings).filter(r => r.stars).length;
+    return h('div', { class: 'clip' + (i === cur ? ' sel' : ''), onclick: () => { cur = i; location.hash = c.id; render(); } },
+      h('div', { class: 't' }, c.title || c.id.slice(0, 8)),
+      h('div', { class: 'm' },
+        h('span', {}, c.game || 'no game'),
+        h('span', {}, fmtTime(c.duration)),
+        h('span', { class: tokens(c.ref).length ? 'ok' : 'todo' }, tokens(c.ref).length ? '✓ ref' : '○ ref'),
+        h('span', { class: rated === c.order.length && rated ? 'ok' : 'todo' }, `★ ${rated}/${c.order.length}`)));
+  }));
+}
+
+const fmtTime = s => s == null ? '' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const turnsText = v => {
+  const out = []; let last = null;
+  for (const w of v.words) {
+    if (!last || last.speaker !== w.speaker) out.push(last = { speaker: w.speaker, words: [] });
+    last.words.push(w.text.trim());
+  }
+  return out.map(t => `${t.speaker}: ${t.words.join(' ')}`).join('\n') + '\n';
+};
+
+function renderClip() {
+  const c = clip();
+  const audio = h('audio', { id: 'audio', controls: true, preload: 'auto', src: `/audio/${c.id}` });
+  audio.addEventListener('timeupdate', highlightNow);
+  const rates = [0.75, 1, 1.25].map(r => h('button', { class: r === 1 ? 'on' : '', onclick: e => {
+    audio.playbackRate = r; e.target.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.target)); } }, `${r}×`));
+
+  const saved = h('span', { class: 'saved' }, c.ref ? 'saved' : '');
+  const ta = h('textarea', { spellcheck: 'false', placeholder: 'What was actually said. Start from a variant below, then fix it by ear.' });
+  ta.value = c.ref;
+  let timer;
+  ta.addEventListener('input', () => {
+    saved.textContent = 'editing…'; clearTimeout(timer);
+    timer = setTimeout(async () => {
+      await api('PUT', `/api/ref/${c.id}`, ta.value); c.ref = ta.value;
+      saved.textContent = 'saved'; progress(); refreshCards(); refreshNav();
+    }, 600);
+  });
+  const seed = c.order.map((v, i) => h('button', { onclick: () => {
+    if (tokens(ta.value).length && !confirm('Replace the reference text?')) return;
+    ta.value = turnsText(c.variants[v]); ta.dispatchEvent(new Event('input')); ta.focus(); } }, `Start from ${LETTERS[i]}`));
+
+  const people = h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Tagged:'),
+    S.all_people.map(p => h('span', { class: 'chip' + ((c.people || []).includes(p) ? ' on' : ''), onclick: async e => {
+      c.people = (c.people || []).includes(p) ? c.people.filter(x => x !== p) : [...(c.people || []), p];
+      e.target.classList.toggle('on'); await api('PUT', `/api/clip/${c.id}`, { people: c.people }); } }, p)));
+  const spk = h('input', { type: 'number', min: 1, max: 12, value: c.num_speakers ?? '' });
+  spk.addEventListener('change', async () => {
+    c.num_speakers = spk.value ? +spk.value : null;
+    await api('PUT', `/api/clip/${c.id}`, { num_speakers: c.num_speakers }); refreshCards();
+  });
+
+  return h('main', {},
+    h('div', { class: 'top' }, h('h2', {}, c.title || c.id), h('span', { class: 'muted' }, `${c.game || 'no game'} · ${fmtTime(c.duration)} · ${c.id.slice(0, 8)}`)),
+    h('div', { class: 'player' }, audio, h('span', {}, rates),
+      h('span', { class: 'muted' }, h('span', { class: 'kbd' }, 'Ctrl+Space'), ' play/pause · ', h('span', { class: 'kbd' }, 'Alt+←/→'), ' 3s · click a word to jump')),
+    h('div', { class: 'row' }, h('span', { class: 'muted' }, 'People who talk:'), spk, people),
+    h('div', { class: 'ref' },
+      h('div', { class: 'hd' }, h('b', {}, 'Reference'), saved, h('span', { class: 'grow' }), seed),
+      ta,
+      h('div', { class: 'muted', style: 'font-size:12px;margin-top:6px' }, 'Only the words count for the score. Speaker labels, punctuation and line breaks are ignored.')),
+    h('div', { class: 'legend' },
+      h('span', {}, h('span', { class: 'sw', style: 'background:rgba(239,107,107,.3)' }), 'differs from reference'),
+      h('span', {}, h('span', { class: 'miss' }, 'word'), 'in reference, missing here'),
+      h('span', {}, h('span', { class: 'sw', style: 'box-shadow:inset 0 -2px 0 var(--warn)' }), 'a keyterm')),
+    h('div', { class: 'cards', id: 'cards' }, renderCards()));
+}
+
+function renderCards() {
+  const c = clip(), ref = tokens(c.ref);
+  if (!c.order.length) return [h('div', { class: 'empty' }, 'No transcripts yet. Run: python3 scribe_ab.py run …')];
+  const kt = new Set(c.keyterms_all.map(t => t.toLowerCase()));
+  return c.order.map((v, idx) => {
+    const data = c.variants[v];
+    // hyp tokens, remembering which word each came from
+    const hyp = [], owner = [];
+    data.words.forEach((w, wi) => tokens(w.text).forEach(t => { hyp.push(t); owner.push(wi); }));
+    const al = ref.length ? align(ref, hyp) : null;
+    const wordErr = new Array(data.words.length).fill(false), missBefore = Array.from({ length: data.words.length + 1 }, () => []);
+    if (al) {
+      al.ok.forEach((ok, ti) => { if (!ok) wordErr[owner[ti]] = true; });
+      al.missing.forEach((ms, ti) => { if (ms.length) missBefore[ti < owner.length ? owner[ti] : data.words.length].push(...ms); });
+    }
+    const speakers = [...new Set(data.words.map(w => w.speaker))];
+    const turns = []; let last = null;
+    data.words.forEach((w, wi) => {
+      if (!last || last.speaker !== w.speaker) turns.push(last = { speaker: w.speaker, els: [] });
+      if (missBefore[wi].length) last.els.push(h('span', { class: 'miss' }, missBefore[wi].join(' ')), ' ');
+      last.els.push(h('span', { class: 'w' + (wordErr[wi] ? ' err' : '') + (kt.has(w.text.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, '')) ? ' kt' : ''),
+        'data-s': w.start, 'data-e': w.end, onclick: () => seek(w.start) }, w.text.trim()), ' ');
+    });
+    if (last && missBefore[data.words.length].length) last.els.push(h('span', { class: 'miss' }, missBefore[data.words.length].join(' ')));
+    const r = c.ratings[v] || {};
+    const save = patch => { Object.assign(r, patch); c.ratings[v] = r; api('PUT', `/api/rating/${c.id}/${v}`, r); progress(); refreshNav(); };
+    const stars = h('div', { class: 'stars' }, [1, 2, 3, 4, 5].map(n => h('button', { class: (r.stars || 0) >= n ? 'on' : '', title: `${n}/5`,
+      onclick: e => { save({ stars: n }); [...e.target.parentNode.children].forEach((b, k) => b.classList.toggle('on', k < n)); } }, '★')));
+    const tags = h('div', { class: 'row', style: 'margin:0' }, TAGS.map(t => h('span', { class: 'chip' + ((r.tags || []).includes(t) ? ' on' : ''), onclick: e => {
+      const cur = r.tags || []; save({ tags: cur.includes(t) ? cur.filter(x => x !== t) : [...cur, t] }); e.target.classList.toggle('on'); } }, t)));
+    const note = h('input', { class: 'note', placeholder: 'Note', value: r.note || '' });
+    note.addEventListener('change', () => save({ note: note.value }));
+    const spkInfo = c.num_speakers ? `${speakers.length} speakers (real ${c.num_speakers})` : `${speakers.length} speakers`;
+    return h('div', { class: 'card' },
+      h('div', { class: 'hd' }, h('span', { class: 'letter' }, LETTERS[idx]),
+        reveal ? h('span', { class: 'name' }, v, Object.keys(data.extra).length ? ` ${JSON.stringify(data.extra)}` : '', ` · ${data.keyterms.length} keyterms`) : null,
+        h('span', { class: 'muted', style: 'font-size:12px' }, spkInfo),
+        h('span', { class: 'wer', style: `color:${!al ? 'var(--muted)' : al.errors / al.n < .15 ? 'var(--good)' : al.errors / al.n < .35 ? 'var(--warn)' : 'var(--bad)'}` },
+          al ? `WER ${(100 * al.errors / Math.max(al.n, 1)).toFixed(0)}%` : 'no reference')),
+      h('div', { class: 'tx' }, turns.map(t => h('div', { class: 'turn' },
+        h('span', { class: 'spk', style: `color:var(--s${speakers.indexOf(t.speaker) % 6})` }, t.speaker.replace('speaker_', 'S')), t.els))),
+      h('div', { class: 'row', style: 'margin:0' }, stars, h('span', { class: 'muted', style: 'font-size:12px' }, 'overall quality')),
+      tags, note);
+  });
+}
+const refreshCards = () => { const el = $('#cards'); if (el) el.replaceChildren(...renderCards()); };
+const refreshNav = () => { const n = $('nav'); if (n) n.replaceWith(renderNav()); };
+
+function seek(t) { const a = $('#audio'); if (a && t != null) { a.currentTime = t; a.play(); } }
+function highlightNow() {
+  const t = $('#audio').currentTime;
+  document.querySelectorAll('.w.now').forEach(e => e.classList.remove('now'));
+  document.querySelectorAll('.w').forEach(e => { if (+e.dataset.s <= t && t < +e.dataset.e) e.classList.add('now'); });
+}
+
+async function renderResults(app) {
+  const rows = await api('GET', '/api/score');
+  const scored = rows.filter(r => r.clips);
+  const best = k => Math.min(...scored.map(r => r[k]).filter(v => v != null));
+  const bw = best('wer'), bs = best('speaker_error');
+  const br = Math.max(...rows.map(r => r.rating).filter(v => v != null));
+  const pct = v => v == null ? '–' : `${(100 * v).toFixed(1)}%`;
+  const maxW = Math.max(...scored.map(r => r.wer), 0.01);
+  app.append(h('main', { style: 'max-width:1100px' },
+    h('h2', {}, 'Results'),
+    h('p', { class: 'muted' }, scored.length ? `WER over ${scored[0].clips} clip(s) with a reference. Lower is better. Phantom keyterms are names or terms a variant wrote that the reference does not contain.`
+      : 'No references yet: correct at least one clip first.'),
+    h('table', {},
+      h('thead', {}, h('tr', {}, ['Variant', 'WER', '', 'Phantom keyterms', 'Speaker error', 'Rating'].map(t => h('th', {}, t)))),
+      h('tbody', {}, rows.map(r => h('tr', {},
+        h('td', { style: 'font-family:ui-monospace,monospace' }, r.variant),
+        h('td', { class: r.wer === bw ? 'best' : '' }, pct(r.wer)),
+        h('td', { style: 'width:180px' }, r.wer != null ? h('div', { class: 'bar', style: `width:${100 * r.wer / maxW}%` }) : ''),
+        h('td', { title: r.phantoms.join(', ') }, r.phantoms.length),
+        h('td', { class: r.speaker_error === bs ? 'best' : '' }, r.speaker_error == null ? '–' : r.speaker_error.toFixed(1)),
+        h('td', { class: r.rating === br ? 'best' : '' }, r.rating == null ? '–' : `${r.rating.toFixed(1)} ★ (${r.ratings})`))))),
+    scored.length ? h('div', {}, h('h3', { style: 'margin-top:28px' }, 'Per clip'),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Clip'), scored.map(r => h('th', { style: 'font-size:11px' }, r.variant)))),
+        h('tbody', {}, S.clips.filter(c => scored[0].per_clip[c.id] != null).map(c => {
+          const vals = scored.map(r => r.per_clip[c.id]); const m = Math.min(...vals.filter(v => v != null));
+          return h('tr', {}, h('td', {}, c.title || c.id.slice(0, 8)), vals.map(v => h('td', { class: v === m ? 'best' : '' }, pct(v))));
+        })))) : null));
+}
+
+// ---- events ----
+$('#tab-clips').onclick = () => { view = 'clips'; render(); };
+$('#tab-results').onclick = () => { view = 'results'; render(); };
+$('#reveal').onchange = e => { reveal = e.target.checked; refreshCards(); };
+document.addEventListener('keydown', e => {
+  const a = $('#audio'); if (!a) return;
+  const typing = /TEXTAREA|INPUT/.test(document.activeElement.tagName);
+  if ((e.code === 'Space' && (e.ctrlKey || !typing))) { e.preventDefault(); a.paused ? a.play() : a.pause(); }
+  else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); a.currentTime = Math.max(0, a.currentTime - 3); }
+  else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); a.currentTime += 3; }
+});
+load();
+</script>
+</body>
+</html>
