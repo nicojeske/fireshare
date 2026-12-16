@@ -58,11 +58,13 @@ VARIANTS = {
     'flac_audio': ('flac16', 'all', {}),
     'orig_slim_kt': ('orig', 'slim', {}),
     'orig_no_kt': ('orig', 'none', {}),
-    'orig_slim_spk': ('orig', 'slim', {'num_speakers': 'clip'}),
-    # Opt-in (extra cost): ElevenLabs voice isolation on the original audio first.
-    'isolated_slim_spk': ('isolated', 'slim', {'num_speakers': 'clip'}),
+    # Production plus one change each. baseline_rerun repeats production unchanged, so the
+    # gap between it and baseline is the run-to-run noise.
+    'baseline_rerun': ('opus32', 'all', {}),
+    'baseline_spk': ('opus32', 'all', {'num_speakers': 'clip'}),
+    'isolated': ('isolated', 'all', {}),  # ElevenLabs voice isolation first (extra cost)
 }
-DEFAULT_VARIANTS = [v for v in VARIANTS if not v.startswith('isolated')]
+DEFAULT_VARIANTS = [v for v in VARIANTS if v != 'isolated']
 
 
 def keyterms(terms):
@@ -307,7 +309,7 @@ def main():
     s.add_argument('manifest')
     s.add_argument('out')
     s.add_argument('--variants', help=f'comma list; default {",".join(DEFAULT_VARIANTS)}; '
-                                      f'opt-in: isolated_slim_spk')
+                                      f'opt-in: isolated')
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser('refs', help='seed hand-correctable references')
     s.add_argument('out')
