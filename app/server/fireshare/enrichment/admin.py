@@ -129,3 +129,24 @@ def rerun(step, video_ids=None):
                 n += 1
     db.session.commit()
     return n
+
+
+def renormalise_scribe():
+    """Rebuild every done scribe output from its stored raw reply, so old Transcripts gain
+    fields `normalise` learned later (word confidence). No provider call; Speakers keep
+    their labels. Clips without a usable raw reply are left alone. Returns how many changed."""
+    import json
+    from . import storage
+    from .steps.scribe import normalise
+    n = 0
+    for row in EnrichmentStep.query.filter_by(step='scribe', status=DONE):
+        path = storage.raw_path(row.video_id, 'scribe')
+        try:
+            out = normalise(json.loads(path.read_text())['raw'])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if out != row.output:
+            row.output = out
+            n += 1
+    db.session.commit()
+    return n

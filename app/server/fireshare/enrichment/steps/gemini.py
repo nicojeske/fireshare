@@ -20,6 +20,7 @@ from ...util import get_video_duration
 from ..models import EnrichmentStep
 from ..providers import Adapter
 from ..registry import register_step
+from .scribe import group_turns, is_unsure
 
 API_URL = 'https://openrouter.ai/api/v1/chat/completions'
 MODEL_ID = 'google/gemini-3.8-flash'
@@ -94,8 +95,14 @@ def normalise(raw):
 
 
 def transcript_lines(transcript):
-    """Speaker-labelled lines, one per turn: `[12.3s] speaker_0: text`."""
-    return [f"[{t['start']:.1f}s] {t['speaker']}: {t['text']}" for t in (transcript or {}).get('turns', [])]
+    """Speaker-labelled lines, one per turn: `[12.3s] speaker_0: text`. Words Scribe was
+    unsure about carry `(?)`. A Transcript without words falls back to its turns."""
+    transcript = transcript or {}
+    if transcript.get('words'):
+        turns = group_turns(transcript['words'], lambda w: w['text'] + ('(?)' if is_unsure(w) else ''))
+    else:
+        turns = transcript.get('turns', [])
+    return [f"[{t['start']:.1f}s] {t['speaker']}: {t['text']}" for t in turns]
 
 
 def build_prompt(title, game, duration, lines, lore):
@@ -106,7 +113,8 @@ def build_prompt(title, game, duration, lines, lore):
         parts.append(f'Group background (nicknames, running gags):\n{lore["note"]}\n')
     if lore.get('terms'):
         parts.append('Terms and names that may be heard: ' + ', '.join(lore['terms']) + '\n')
-    parts.append('Transcript (speaker labels are anonymous):\n' + ('\n'.join(lines) if lines else '(no speech)') + '\n')
+    parts.append('Transcript (speaker labels are anonymous; a word marked (?) was hard to hear and may be '
+                 'misheard, so do not build on it alone):\n' + ('\n'.join(lines) if lines else '(no speech)') + '\n')
     parts.append(SCHEMA)
     return '\n'.join(parts)
 
@@ -141,7 +149,7 @@ def make_proxy(media_path, out_path):
 class GeminiAdapter(Adapter):
     provider = 'openrouter'
     model = MODEL_ID
-    prompt_version = '2'  # 2: all text values in German
+    prompt_version = '3'  # 2: all text values in German; 3: unsure words marked (?)
 
     def __init__(self, client=None):
         self.client = client or GeminiClient()

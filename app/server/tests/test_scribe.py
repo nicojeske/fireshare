@@ -131,3 +131,55 @@ def test_malformed_reply_fails_step_after_retries(app, admin_client, upload_clip
 
 def test_unenriched_clip_has_empty_transcript(admin_client, upload_clip):
     assert clip_context(admin_client, upload_clip("plain"))["transcript"] == {}
+
+
+# --- word confidence ---------------------------------------------------------
+
+def test_normalise_keeps_word_confidence_and_flags_unsure_words():
+    raw = {"words": [{**_word("sicher", 0, 0.4), "logprob": -0.01},
+                     {**_word("Mongo", 0.5, 0.9), "logprob": -1.23456}, _word("ohne", 1.0, 1.2)]}
+    words = scribe.normalise(raw)["words"]
+    assert [w.get("logprob") for w in words] == [-0.01, -1.235, None]
+    assert [scribe.is_unsure(w) for w in words] == [False, True, False]
+
+
+def test_group_turns_renders_words_and_splits_on_speaker_or_pause():
+    words = [{"text": "a", "start": 0, "end": 1, "speaker": "s0"}, {"text": "b", "start": 1.5, "end": 2, "speaker": "s0"},
+             {"text": "c", "start": 5, "end": 6, "speaker": "s0"}, {"text": "d", "start": 6, "end": 7, "speaker": "s1"}]
+    assert [t["text"] for t in scribe.group_turns(words)] == ["a b", "c", "d"]
+    assert scribe.group_turns(words, lambda w: w["text"].upper())[0]["text"] == "A B"
+
+
+def test_clip_context_marks_unsure_words(app, admin_client, upload_clip, enrichment_keys, scribe_client):
+    scribe_client.reply = {"words": [{**_word("Hallo", 0.1, 0.4), "logprob": -0.1},
+                                     {**_word("Mongo", 0.5, 0.9), "logprob": -2.0}]}
+    vid = upload_clip("unsure")
+    run_enrichment(app)
+    words = clip_context(admin_client, vid)["transcript"]["words"]
+    assert ["unsure" in w for w in words] == [False, True] and words[1]["unsure"] is True
+
+
+def test_renormalise_backfills_confidence_from_stored_raw_reply(app, admin_client, upload_clip, enrichment_keys, scribe_client):
+    from fireshare.enrichment import admin
+    from fireshare.enrichment.models import EnrichmentStep
+    scribe_client.reply = {"words": [{**_word("Hallo", 0.1, 0.4), "logprob": -2.0}]}
+    vid = upload_clip("old")
+    run_enrichment(app)
+    with app.app_context():
+        row = EnrichmentStep.query.filter_by(video_id=vid, step="scribe").one()
+        old = dict(row.output, words=[{k: v for k, v in w.items() if k != "logprob"} for w in row.output["words"]])
+        row.output = old  # as written before normalise kept logprob
+        db.session.commit()
+        assert admin.renormalise_scribe() == 1
+        assert EnrichmentStep.query.filter_by(video_id=vid, step="scribe").one().output["words"][0]["logprob"] == -2.0
+        assert admin.renormalise_scribe() == 0
+    assert clip_context(admin_client, vid)["transcript"]["words"][0]["unsure"] is True
+
+
+def test_renormalise_skips_clips_without_a_raw_reply(app, admin_client, upload_clip, enrichment_keys, scribe_client):
+    from fireshare.enrichment import admin, storage
+    vid = upload_clip("noraw")
+    run_enrichment(app)
+    with app.app_context():
+        storage.delete_raw(vid)
+        assert admin.renormalise_scribe() == 0

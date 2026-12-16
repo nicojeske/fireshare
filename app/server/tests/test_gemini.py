@@ -69,6 +69,15 @@ def test_transcript_lines_and_prompt():
     assert "funny_score" not in prompt
 
 
+def test_transcript_lines_mark_unsure_words_from_the_word_list():
+    words = [{"text": "Du", "start": 1.0, "end": 1.2, "speaker": "speaker_0", "logprob": -0.01},
+             {"text": "Mongo", "start": 1.3, "end": 1.6, "speaker": "speaker_0", "logprob": -1.4},
+             {"text": "Ja", "start": 2.0, "end": 2.2, "speaker": "speaker_1"}]
+    assert gemini.transcript_lines({"turns": [], "words": words}) == [
+        "[1.0s] speaker_0: Du Mongo(?)", "[2.0s] speaker_1: Ja"]
+    assert "marked (?)" in gemini.build_prompt("T", None, 12, [], {"note": "", "terms": []})
+
+
 def test_prompt_asks_for_german_text_but_english_keys_and_types():
     prompt = gemini.build_prompt("T", "Game", 12, [], {"note": "", "terms": []})
     assert "Write every text value" in prompt and "in German" in prompt

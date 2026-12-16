@@ -37,12 +37,15 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, can
               key={i}
               data-testid={i === current ? 'transcript-current-word' : undefined}
               onClick={ok ? () => seek(w.start) : undefined}
+              title={w.unsure ? 'Scribe was unsure about this word' : undefined}
+              data-unsure={w.unsure || undefined}
               style={{
                 cursor: ok ? 'pointer' : 'default',
                 opacity: ok ? 1 : 0.35,
                 borderRadius: 3,
                 padding: '0 1px',
                 background: i === current ? '#3399FF66' : 'transparent',
+                ...(w.unsure && { color: '#FFFFFFA6', textDecoration: 'underline dotted #FFFFFF73', textUnderlineOffset: 3 }),
               }}
             >
               {w.text}{' '}
@@ -61,6 +64,7 @@ const ClipContextTranscript = ({ ctx, editing }) => {
   const { seek, canSeek } = useClipPlayer()
   const t = usePlayheadSource()
   const turns = React.useMemo(() => groupTurns(ctx.transcript), [ctx.transcript])
+  const anyUnsure = React.useMemo(() => turns.some((turn) => turn.words.some((w) => w.unsure)), [turns])
   const speakerByLabel = React.useMemo(() => new Map(editing.speakers.map((s) => [s.label, s])), [editing.speakers])
 
   const boxRef = React.useRef(null)
@@ -156,6 +160,11 @@ const ClipContextTranscript = ({ ctx, editing }) => {
         })}
         <Box style={{ height: offsets[turns.length] - offsets[to] }} />
       </Box>
+      {anyUnsure && (
+        <Typography sx={{ color: '#FFFFFF73', fontSize: 11, mt: 0.5 }} data-testid="transcript-unsure-note">
+          Dotted words: the transcription was unsure and may have misheard them.
+        </Typography>
+      )}
       {editing.error && (
         <Typography variant="caption" color="error">
           {editing.error}

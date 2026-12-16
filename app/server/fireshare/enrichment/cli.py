@@ -40,3 +40,8 @@ def register(cli):
     def enrichment_rerun(step, clips):
         """Re-run a step (and the steps depending on it) for stale or chosen clips."""
         click.echo(f"Reset {run(admin.rerun, step, list(clips) or None)} row(s)")
+
+    @cli.command('enrichment-renormalise-scribe')
+    def enrichment_renormalise_scribe():
+        """Rebuild Transcripts from the stored Scribe replies (no API calls)."""
+        click.echo(f"Updated {run(admin.renormalise_scribe)} Transcript(s)")

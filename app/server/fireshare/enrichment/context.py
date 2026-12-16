@@ -13,15 +13,18 @@ def steps_section(video):
 
 
 def transcript_section(video):
-    """The Transcript from the scribe step; each Speaker is confirmed, suggested or anonymous."""
+    """The Transcript from the scribe step; each Speaker is confirmed, suggested or anonymous.
+    A word Scribe was unsure about carries `unsure: true`."""
     from ..speakers.service import speaker_views
+    from .steps.scribe import is_unsure
     row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='scribe', status=DONE).first()
     out = (row.output or {}) if row else {}
     if 'words' not in out:
         return {}
     return {'language': out.get('language'),
             'speakers': speaker_views(video, out['speakers']),
-            'turns': out['turns'], 'words': out['words']}
+            'turns': out['turns'],
+            'words': [{**w, 'unsure': True} if is_unsure(w) else w for w in out['words']]}
 
 
 def visual_section(video):

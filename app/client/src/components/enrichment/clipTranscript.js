@@ -1,7 +1,8 @@
 // Pure helpers for the Transcript tab: grouping words into turns, locating the current word and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
 
-// Turns with their words. Scribe's flat, time-sorted words are split to turns by time.
+// Turns with their words. Scribe's flat, time-sorted words are split to turns by time;
+// `unsure` marks a word Scribe had low confidence in (the server decides the threshold).
 export const groupTurns = (transcript) => {
   const turns = (transcript && transcript.turns) || []
   const words = (transcript && transcript.words) || []
@@ -9,7 +10,7 @@ export const groupTurns = (transcript) => {
   let i = 0
   for (const w of words) {
     while (i < out.length - 1 && w.start > out[i].end + 1e-6) i++
-    if (out[i]) out[i].words.push({ text: w.text, start: w.start, end: w.end })
+    if (out[i]) out[i].words.push({ text: w.text, start: w.start, end: w.end, unsure: !!w.unsure })
   }
   return out
 }

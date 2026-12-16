@@ -26,6 +26,13 @@ describe('groupTurns', () => {
     expect(t.map((x) => x.words.map((w) => w.text))).toEqual([['a', 'b'], ['c', 'd'], ['e']])
     expect(t[1].speaker).toBe('speaker_1')
   })
+  it('keeps the unsure flag on words', () => {
+    const t = groupTurns({
+      ...transcript,
+      words: transcript.words.map((w, i) => (i === 1 ? { ...w, unsure: true } : w)),
+    })
+    expect(t[0].words.map((w) => w.unsure)).toEqual([false, true])
+  })
   it('is empty without a transcript', () => {
     expect(groupTurns(undefined)).toEqual([])
     expect(groupTurns({})).toEqual([])

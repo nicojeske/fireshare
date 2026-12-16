@@ -37,6 +37,29 @@ _FORBIDDEN = re.compile(r'[<>{}\[\]\\]')
 _LAUGH = ('lach', 'laugh')  # "(lacht)", "(laughter)"
 UNKNOWN_SPEAKER = 'speaker_unknown'
 TURN_GAP_S = 2.0  # a pause this long within one Speaker starts a new turn
+# A word whose logprob is below this is shown as unsure. In the Scribe A/B test (10
+# hand-corrected clips, tools/scribe_ab) it caught 32 of 55 wrong words and flagged
+# 19 of 670 correct ones.
+UNSURE_LOGPROB = -0.5
+
+
+def is_unsure(word):
+    lp = word.get('logprob')
+    return isinstance(lp, (int, float)) and lp < UNSURE_LOGPROB
+
+
+def group_turns(words, word_text=lambda w: w['text']):
+    """Time-sorted words -> turns: a new turn on a Speaker change or a pause over TURN_GAP_S.
+    `word_text` renders each word into the turn's text."""
+    turns = []
+    for w in words:
+        last = turns[-1] if turns else None
+        if last and last['speaker'] == w['speaker'] and w['start'] - last['end'] <= TURN_GAP_S:
+            last['end'] = max(last['end'], w['end'])
+            last['text'] += ' ' + word_text(w)
+        else:
+            turns.append({'speaker': w['speaker'], 'start': w['start'], 'end': w['end'], 'text': word_text(w)})
+    return turns
 
 
 def _keyterm_ok(term):
@@ -58,7 +81,8 @@ def assemble_keyterms(lore_terms, person_names, game_title):
 
 
 def normalise(raw):
-    """Scribe v3 reply -> {language, speakers, turns, words, laughter}. Raises ValueError
+    """Scribe v3 reply -> {language, speakers, turns, words, laughter}; a word keeps Scribe's
+    `logprob` (its confidence) when the reply has one. Raises ValueError
     on a reply that is not a transcription at all. No speech is a valid empty result."""
     if not isinstance(raw, dict) or not isinstance(raw.get('words'), list):
         raise ValueError('Scribe reply has no words list')
@@ -77,16 +101,12 @@ def normalise(raw):
             if any(k in text.lower() for k in _LAUGH):
                 laughter.append({'start': round(start, 3), 'end': round(end, 3), 'speaker': speaker})
         elif kind in (None, 'word'):
-            words.append({'text': text, 'start': round(start, 3), 'end': round(end, 3), 'speaker': speaker})
+            word = {'text': text, 'start': round(start, 3), 'end': round(end, 3), 'speaker': speaker}
+            if isinstance(w.get('logprob'), (int, float)):
+                word['logprob'] = round(w['logprob'], 3)
+            words.append(word)
     words.sort(key=lambda w: w['start'])
-    turns = []
-    for w in words:
-        last = turns[-1] if turns else None
-        if last and last['speaker'] == w['speaker'] and w['start'] - last['end'] <= TURN_GAP_S:
-            last['end'] = max(last['end'], w['end'])
-            last['text'] += ' ' + w['text']
-        else:
-            turns.append({'speaker': w['speaker'], 'start': w['start'], 'end': w['end'], 'text': w['text']})
+    turns = group_turns(words)
     language = raw.get('language_code')
     return {'language': language if isinstance(language, str) else None,
             'speakers': sorted({w['speaker'] for w in words}),
