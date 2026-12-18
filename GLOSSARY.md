@@ -73,7 +73,7 @@ Whether a person has checked a clip's Transcript: awaiting review, reviewed or s
 _Avoid_: Status, approval
 
 **Voice Profile**:
-How a person's voice sounds, learned only from Speakers a human confirmed as that person. It suggests names for new Speakers and never names anyone on its own.
+How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own.
 _Avoid_: Voiceprint, speaker model
 
 ### Compilation
