@@ -114,13 +114,17 @@ def section(video):
 def queue(user):
     """Entries for the review page: Clips awaiting review that `user` may edit, longest
     waiting first. {video_id, title, game, duration, uploader, held_at, saved_by, saved_at}."""
+    from sqlalchemy.orm import joinedload
     from ..corrections.service import Correction
     from ..models import Video, VideoGameLink
     rows = (db.session.query(Review).filter_by(state=AWAITING).order_by(Review.at, Review.video_id).all())
-    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_([r.video_id for r in rows])).all()}
-    corrections = {c.video_id: c for c in Correction.query.filter(Correction.video_id.in_(list(videos))).all()}
+    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_([r.video_id for r in rows]))
+              .options(joinedload(Video.info), joinedload(Video.uploader)).all()}
+    corrections = {c.video_id: c for c in Correction.query.filter(Correction.video_id.in_(list(videos)))
+                   .options(joinedload(Correction.saved_by)).all()}
     games = {}
-    for link in VideoGameLink.query.filter(VideoGameLink.video_id.in_(list(videos))).order_by(VideoGameLink.id):
+    for link in (VideoGameLink.query.filter(VideoGameLink.video_id.in_(list(videos)))
+                 .options(joinedload(VideoGameLink.game)).order_by(VideoGameLink.id)):
         games.setdefault(link.video_id, link.game.name if link.game else None)
     out = []
     for row in rows:

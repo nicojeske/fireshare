@@ -315,3 +315,42 @@ def test_the_gate_setting_is_not_re_read_until_the_file_changes(app, admin_clien
         config.setdefault("enrichment", {})["hold_gemini_until_reviewed"] = False
         path.write_text(__import__("json").dumps(config))  # edited by hand
         assert settings.hold_enabled() is False
+
+
+def test_the_queue_costs_the_same_number_of_queries_however_many_clips_wait(app, enriched, admin_client):
+    from sqlalchemy import event
+    from fireshare import db
+    from fireshare.models import GameMetadata, VideoGameLink
+    with app.app_context():
+        engine = db.engine
+
+    def waiting(title):  # each clip has a game of its own, so nothing is loaded twice
+        vid = enriched(title, TWO, {})
+        with app.app_context():
+            game = GameMetadata(name=f"Game {title}")
+            db.session.add(game)
+            db.session.commit()
+            db.session.add(VideoGameLink(video_id=vid, game_id=game.id))
+            db.session.commit()
+        admin_client.put(f"/api/clips/{vid}/correction", json={
+            "extends": None, "words": [{"text": "hi", "start": 0, "end": 0.2, "speaker": "speaker_0"}],
+            "persons": {}})
+
+    def queries():
+        seen = []
+        def count(conn, cursor, statement, *rest):
+            seen.append(statement)
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            body = admin_client.get(QUEUE).get_json()
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        return len(seen), body
+
+    waiting("one")
+    few, body = queries()
+    assert body[0]["game"] == "Game one" and body[0]["saved_by"]["username"] == "admin"
+    waiting("two")
+    waiting("three")
+    many, body = queries()
+    assert len(body) == 3 and many == few
