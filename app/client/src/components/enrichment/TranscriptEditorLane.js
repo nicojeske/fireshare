@@ -16,10 +16,6 @@ const labelNumber = (l) => {
 }
 export const speakerColour = (label) => COLOURS[Math.max(0, labelNumber(label)) % COLOURS.length]
 
-// Every Speaker label of the doc and the Clip's Speakers, in label order.
-export const laneLabels = (words, speakers) =>
-  [...new Set([...speakers.map((s) => s.label), ...words.map((w) => w.speaker)])].sort((a, b) => labelNumber(a) - labelNumber(b))
-
 const Playhead = ({ playhead, toSource, duration }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))
   return (
@@ -29,10 +25,13 @@ const Playhead = ({ playhead, toSource, duration }) => {
   )
 }
 
-// Speakers lane: a row per Speaker with turn bars over word ticks, unsure words marked,
-// laughter read-only. Clicking a turn selects it and seeks; clicking elsewhere seeks.
-const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSeek, playhead, toSource, duration, laughter }) => {
+// Speakers lane: a row per Speaker (numbered for the 1–9 keys) with turn bars over word ticks,
+// unsure words marked, laughter read-only. Dragging selects a range (onRange({a, b})); clicking a
+// turn selects it and seeks; clicking elsewhere clears the selection and seeks. Dragging the line
+// between two turns of different Speakers calls onBoundary(before, after, at).
+const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, playhead, toSource, duration, laughter }) => {
   const trackRef = React.useRef(null)
+  const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
   const pct = (s) => `${(s / duration) * 100}%`
   const rowOf = (l) => labels.indexOf(l)
   const ticksY = RULER + labels.length * ROW
@@ -40,19 +39,63 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, onSelect
   const step = TICK_STEPS.find((s) => duration / s <= 20) || TICK_STEPS[TICK_STEPS.length - 1]
   const rulerTicks = Array.from({ length: Math.floor(duration / step) + 1 }, (_, k) => k * step)
 
-  const onClick = (e) => {
-    const turn = e.target.closest('[data-turn]')
-    if (turn) return onSelectTurn(turns[Number(turn.dataset.turn)])
+  const timeAt = (x) => {
     const r = trackRef.current.getBoundingClientRect()
-    onSeek(Math.min(duration, Math.max(0, ((e.clientX - r.left) / r.width) * duration)))
+    return Math.min(duration, Math.max(0, ((x - r.left) / r.width) * duration))
+  }
+  const boundaries = turns.slice(0, -1).flatMap((a, i) => {
+    const b = turns[i + 1]
+    return a.speaker !== b.speaker ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
+  })
+
+  const onPointerDown = (e) => {
+    if (e.button !== 0) return
+    const target = e.currentTarget
+    const x0 = e.clientX
+    const t0 = timeAt(x0)
+    const bIdx = e.target.dataset.boundary
+    const turnIdx = e.target.closest('[data-turn]')?.dataset.turn
+    target.setPointerCapture(e.pointerId)
+    let moved = false
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - x0) > 3) moved = true
+      if (!moved) return
+      if (bIdx !== undefined) setDragB({ i: Number(bIdx), t: timeAt(ev.clientX) })
+      else onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) })
+    }
+    const up = (ev) => {
+      target.removeEventListener('pointermove', move)
+      target.removeEventListener('pointerup', up)
+      target.removeEventListener('pointercancel', up)
+      if (bIdx !== undefined) {
+        setDragB(null)
+        const i = Number(bIdx)
+        if (moved && ev.type === 'pointerup') onBoundary(turns[i], turns[i + 1], timeAt(ev.clientX))
+        return
+      }
+      if (moved || ev.type !== 'pointerup') return
+      if (turnIdx !== undefined) onSelectTurn(turns[Number(turnIdx)])
+      else {
+        onRange(null)
+        onSeek(t0)
+      }
+    }
+    target.addEventListener('pointermove', move)
+    target.addEventListener('pointerup', up)
+    target.addEventListener('pointercancel', up)
   }
 
   return (
     <Box sx={{ display: 'flex', userSelect: 'none' }} data-testid="editor-speakers-lane">
       <Box sx={{ width: LABEL_W, flex: 'none', height, fontSize: 12 }}>
         <Box sx={{ height: RULER }} />
-        {labels.map((l) => (
+        {labels.map((l, i) => (
           <Box key={l} sx={{ height: ROW, display: 'flex', alignItems: 'center', gap: 0.75, pr: 1, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+            {i < 9 && (
+              <Box component="kbd" title={`Press ${i + 1} to move the selected words to this Speaker`} sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #FFFFFF33', borderRadius: 0.5, color: '#FFFFFFB3', flex: 'none' }}>
+                {i + 1}
+              </Box>
+            )}
             <Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: speakerColour(l), flex: 'none' }} />
             <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: '#FFFFFFCC', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {nameOf(l)}
@@ -62,7 +105,7 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, onSelect
         <Box sx={{ height: TICKS, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Words</Box>
         <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>Laughter</Box>
       </Box>
-      <Box ref={trackRef} onClick={onClick} sx={{ position: 'relative', flex: 1, height, cursor: 'pointer', bgcolor: '#FFFFFF05', borderRadius: 1 }}>
+      <Box ref={trackRef} onPointerDown={onPointerDown} sx={{ position: 'relative', flex: 1, height, cursor: 'crosshair', bgcolor: '#FFFFFF05', borderRadius: 1, touchAction: 'none' }}>
         {rulerTicks.map((s) => (
           <Box key={s} sx={{ position: 'absolute', left: pct(s), top: 0, height, borderLeft: '1px solid #FFFFFF12', pointerEvents: 'none' }}>
             <Typography sx={{ fontSize: 10, color: '#FFFFFF66', pl: 0.5, lineHeight: `${RULER}px` }}>{`${s}s`}</Typography>
@@ -79,7 +122,7 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, onSelect
                 data-turn={k}
                 sx={{
                   position: 'absolute', left: pct(tu.start), width: pct(w), top: RULER + rowOf(tu.speaker) * ROW + 5, height: ROW - 10,
-                  bgcolor: speakerColour(tu.speaker), opacity: 0.85, borderRadius: '3px', '&:hover': { opacity: 1 },
+                  bgcolor: speakerColour(tu.speaker), opacity: 0.85, borderRadius: '3px', cursor: 'pointer', '&:hover': { opacity: 1 },
                 }}
               >
                 {tu.words.filter((x) => x.unsure).map((x) => (
@@ -103,6 +146,25 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, onSelect
         {laughter.map((l, k) => (
           <Box key={k} title="Laughter (not editable)" sx={{ position: 'absolute', left: pct(l.start), width: `max(2px, ${pct(l.end - l.start)})`, top: ticksY + TICKS + 2, height: LAUGH - 4, bgcolor: '#FFFFFF33', borderRadius: '2px' }} />
         ))}
+        {boundaries.map(({ i, a, b, at }) => {
+          const ra = rowOf(a.speaker)
+          const rb = rowOf(b.speaker)
+          const dragging = dragB && dragB.i === i
+          return (
+            <Box
+              key={`b${i}`}
+              data-boundary={i}
+              title="Drag to move words across this turn boundary"
+              sx={{
+                position: 'absolute', left: pct(dragging ? dragB.t : at), ml: '-3px', width: 6, top: RULER + Math.min(ra, rb) * ROW + 3, height: (Math.abs(ra - rb) + 1) * ROW - 6,
+                cursor: 'ew-resize', zIndex: 2, borderLeft: '2px solid', borderColor: dragging ? '#fff' : '#FFFFFF55', '&:hover': { borderColor: '#fff' },
+              }}
+            />
+          )
+        })}
+        {range && (
+          <Box sx={{ position: 'absolute', left: pct(range.a), width: pct(range.b - range.a), top: RULER, height: height - RULER, bgcolor: '#3399FF33', border: '1px solid #3399FF', pointerEvents: 'none' }} />
+        )}
         <Playhead playhead={playhead} toSource={toSource} duration={duration} />
       </Box>
     </Box>

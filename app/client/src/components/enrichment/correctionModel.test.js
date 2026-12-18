@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTurns, canUndo, currentWordId, editWord, fromTranscript, record, startSession, toSave, undo } from './correctionModel'
+import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, mergeSpeakers, moveBoundary, moveWords, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -115,5 +115,171 @@ describe('currentWordId', () => {
     expect(currentWordId(doc.words, 1.9)).toBe('w1')
     expect(currentWordId(doc.words, 2.1)).toBe(null)
     expect(currentWordId(doc.words, 3.2)).toBe('w2')
+  })
+})
+
+describe('moveWords', () => {
+  it('moves the words to the Speaker and drops their logprob, leaving the others alone', () => {
+    const d = moveWords(doc, ['w1'], 'speaker_1')
+    expect(toSave(d).words).toEqual([
+      { text: 'hello', start: 0, end: 0.5, speaker: 'speaker_0', logprob: -0.1 },
+      { text: 'wrld', start: 0.6, end: 1, speaker: 'speaker_1' },
+      { text: 'hi', start: 3, end: 3.4, speaker: 'speaker_1', logprob: -0.2 },
+    ])
+    expect(buildTurns(d.words).map((t) => t.speaker)).toEqual(['speaker_0', 'speaker_1'])
+  })
+  it('changes nothing when the words already belong to the Speaker', () => {
+    expect(moveWords(doc, ['w0', 'w1'], 'speaker_0')).toBe(doc)
+  })
+})
+
+describe('splitWords', () => {
+  it('moves the words to a new Speaker with the next free label', () => {
+    const d = splitWords(doc, ['w1'])
+    expect(toSave(d).words.map((w) => w.speaker)).toEqual(['speaker_0', 'speaker_2', 'speaker_1'])
+    expect(toSave(d).words[1].logprob).toBeUndefined()
+    expect(speakerLabels(d)).toEqual(['speaker_0', 'speaker_1', 'speaker_2'])
+  })
+  it('never reuses a label the Clip had, even once its words are gone, so a new Speaker gets no old suggestion', () => {
+    const d = splitWords(moveWords(doc, ['w2'], 'speaker_0'), ['w0'])
+    expect(speakerLabels(d)).toEqual(['speaker_0', 'speaker_2'])
+  })
+  it('changes nothing without words', () => {
+    expect(splitWords(doc, [])).toBe(doc)
+  })
+})
+
+describe('moveBoundary', () => {
+  const [a, b] = buildTurns(doc.words)
+  it('moves the words between the boundary and where it was dropped to the other Speaker', () => {
+    expect(toSave(moveBoundary(doc, a, b, 0.55)).words.map((w) => [w.text, w.speaker])).toEqual([
+      ['hello', 'speaker_0'],
+      ['wrld', 'speaker_1'],
+      ['hi', 'speaker_1'],
+    ])
+    expect(toSave(moveBoundary(doc, a, b, 3.5)).words.map((w) => w.speaker)).toEqual(['speaker_0', 'speaker_0', 'speaker_0'])
+  })
+  it('changes nothing when dropped between the same words', () => {
+    expect(moveBoundary(doc, a, b, 2)).toBe(doc)
+  })
+})
+
+describe('setPerson', () => {
+  it('names a Speaker, changes its Person or clears it', () => {
+    expect(toSave(setPerson(doc, 'speaker_1', 4)).persons).toEqual({ speaker_0: 3, speaker_1: 4 })
+    expect(toSave(setPerson(doc, 'speaker_0', 5)).persons).toEqual({ speaker_0: 5 })
+    expect(toSave(setPerson(doc, 'speaker_0', null)).persons).toEqual({})
+  })
+  it('leaves the words alone', () => {
+    expect(setPerson(doc, 'speaker_1', 4).words).toBe(doc.words)
+  })
+  it('changes nothing when the Person is already set', () => {
+    expect(setPerson(doc, 'speaker_0', 3)).toBe(doc)
+    expect(setPerson(doc, 'speaker_1', null)).toBe(doc)
+  })
+})
+
+describe('suggestions', () => {
+  const sugg = suggestionsOf(transcript)
+  const three = fromTranscript({
+    speakers: [...transcript.speakers, { label: 'speaker_2', status: 'suggested', name: 'Cy', person_id: 5, score: 0.6 }],
+    words: [...transcript.words, { text: 'yo', start: 5, end: 5.2, speaker: 'speaker_2' }],
+  })
+  const sugg3 = suggestionsOf({ speakers: [...transcript.speakers, { label: 'speaker_2', status: 'suggested', name: 'Cy', person_id: 5, score: 0.6 }] })
+
+  it("are Fireshare's suggested Persons of unnamed Speakers, apart from the Correction", () => {
+    expect(suggestionFor(doc, sugg, 'speaker_1')).toEqual({ personId: 4, name: 'Ben', score: 0.8 })
+    expect(suggestionFor(doc, sugg, 'speaker_0')).toBe(null)
+    expect(toSave(doc).persons).toEqual({ speaker_0: 3 })
+  })
+  it('Accept names the Speaker as the suggested Person; the suggestion is then gone', () => {
+    const d = setPerson(doc, 'speaker_1', suggestionFor(doc, sugg, 'speaker_1').personId)
+    expect(toSave(d).persons).toEqual({ speaker_0: 3, speaker_1: 4 })
+    expect(suggestionFor(d, sugg, 'speaker_1')).toBe(null)
+  })
+  it('a Speaker named otherwise shows no suggestion', () => {
+    expect(suggestionFor(setPerson(doc, 'speaker_1', 9), sugg, 'speaker_1')).toBe(null)
+  })
+  it('Accept all names every unnamed Speaker that has a suggestion, in one edit', () => {
+    const d = acceptAll(setPerson(three, 'speaker_0', null), sugg3)
+    expect(toSave(d).persons).toEqual({ speaker_1: 4, speaker_2: 5 })
+    expect(acceptAll(d, sugg3)).toBe(d)
+  })
+  it('a split-off or added Speaker has no suggestion', () => {
+    const split = splitWords(doc, ['w2'])
+    expect(suggestionFor(split, sugg, nextLabel(doc))).toBe(null)
+    expect(suggestionFor(addSpeaker(doc), sugg, nextLabel(doc))).toBe(null)
+  })
+})
+
+describe('addSpeaker', () => {
+  it('adds a Speaker with no words, kept in the save by a null Person', () => {
+    const d = addSpeaker(doc)
+    expect(speakerLabels(d)).toEqual(['speaker_0', 'speaker_1', 'speaker_2'])
+    expect(toSave(d)).toEqual({ words: toSave(doc).words, persons: { speaker_0: 3, speaker_2: null } })
+  })
+  it('is still there after a reload, as the server lists it', () => {
+    const reloaded = fromTranscript({ ...transcript, speakers: [...transcript.speakers, { label: 'speaker_2', status: 'anonymous' }] })
+    expect(speakerLabels(reloaded)).toEqual(['speaker_0', 'speaker_1', 'speaker_2'])
+    expect(toSave(reloaded).persons).toEqual({ speaker_0: 3, speaker_2: null })
+  })
+  it('takes words moved to it, and a Person', () => {
+    const d = setPerson(moveWords(addSpeaker(doc), ['w2'], 'speaker_2'), 'speaker_2', 7)
+    expect(toSave(d).words[2].speaker).toBe('speaker_2')
+    expect(toSave(d).persons).toEqual({ speaker_0: 3, speaker_2: 7 })
+  })
+})
+
+describe('mergeSpeakers', () => {
+  const named = setPerson(doc, 'speaker_1', 4)
+  it("moves every word of one Speaker to the other, which keeps the Person picked", () => {
+    const d = mergeSpeakers(named, 'speaker_1', 'speaker_0', 4)
+    expect(toSave(d)).toEqual({
+      words: [
+        { text: 'hello', start: 0, end: 0.5, speaker: 'speaker_0', logprob: -0.1 },
+        { text: 'wrld', start: 0.6, end: 1, speaker: 'speaker_0', logprob: -2 },
+        { text: 'hi', start: 3, end: 3.4, speaker: 'speaker_0' },
+      ],
+      persons: { speaker_0: 4 },
+    })
+    expect(speakerLabels(d)).toEqual(['speaker_0'])
+  })
+  it("keeps the merged-into Speaker's Person when that is the one picked", () => {
+    expect(toSave(mergeSpeakers(named, 'speaker_1', 'speaker_0', 3)).persons).toEqual({ speaker_0: 3 })
+  })
+  it('leaves the merged Speaker anonymous when no Person is picked', () => {
+    expect(toSave(mergeSpeakers(named, 'speaker_0', 'speaker_1', null)).persons).toEqual({})
+  })
+  it('removes a Speaker that has no words', () => {
+    const d = mergeSpeakers(addSpeaker(doc), 'speaker_2', 'speaker_1', null)
+    expect(speakerLabels(d)).toEqual(['speaker_0', 'speaker_1'])
+    expect(toSave(d).persons).toEqual({ speaker_0: 3 })
+  })
+})
+
+describe('saveRoute: names-only vs Correction-starting edits', () => {
+  const sugg = suggestionsOf(transcript)
+  it('sends names-only changes on a Clip with no Correction through the Speaker route', () => {
+    expect(saveRoute(doc, setPerson(doc, 'speaker_1', 4), false)).toEqual({ via: 'speakers', names: { speaker_1: 4 } })
+    expect(saveRoute(doc, setPerson(doc, 'speaker_0', null), false)).toEqual({ via: 'speakers', names: { speaker_0: null } })
+    expect(saveRoute(doc, acceptAll(doc, sugg), false)).toEqual({ via: 'speakers', names: { speaker_1: 4 } })
+  })
+  it('sends the undo of a name the same way', () => {
+    const d = setPerson(doc, 'speaker_1', 4)
+    expect(saveRoute(d, doc, false)).toEqual({ via: 'speakers', names: { speaker_1: null } })
+  })
+  it('starts a Correction on the first word or Speaker-label edit', () => {
+    const edits = [
+      editWord(doc, 'w1', 'world'),
+      moveWords(doc, ['w1'], 'speaker_1'),
+      splitWords(doc, ['w1']),
+      moveBoundary(doc, ...buildTurns(doc.words), 0.55),
+      mergeSpeakers(doc, 'speaker_1', 'speaker_0', 3),
+      addSpeaker(doc),
+    ]
+    for (const next of edits) expect(saveRoute(doc, next, false)).toEqual({ via: 'correction' })
+  })
+  it('saves names into the Correction once the Clip has one', () => {
+    expect(saveRoute(doc, setPerson(doc, 'speaker_1', 4), true)).toEqual({ via: 'correction' })
   })
 })

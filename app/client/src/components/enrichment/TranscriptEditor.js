@@ -9,10 +9,11 @@ import { getVideoSources } from '../../common/utils'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
 import { reviewSummary } from './clipContextFormat'
-import { buildTurns, editWord } from './correctionModel'
+import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWords } from './correctionModel'
 import { useCorrectionEditor } from './useCorrectionEditor'
-import TranscriptEditorLane, { laneLabels } from './TranscriptEditorLane'
+import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
+import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 
 const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
 
@@ -68,8 +69,19 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const words = React.useMemo(() => (ed.doc ? ed.doc.words : []), [ed.doc])
   const turns = React.useMemo(() => buildTurns(words), [words])
   const speakers = React.useMemo(() => (ed.ctx && ed.ctx.transcript && ed.ctx.transcript.speakers) || [], [ed.ctx])
-  const labels = React.useMemo(() => laneLabels(words, speakers), [words, speakers])
-  const nameOf = React.useCallback((l) => speakerName(speakers.find((s) => s.label === l), l), [speakers])
+  const labels = React.useMemo(() => (ed.doc ? speakerLabels(ed.doc) : []), [ed.doc])
+  const docPersons = ed.doc ? ed.doc.persons : null
+  // A named Speaker shows its Person; any other "Speaker n" (suggestions show only in the list).
+  const nameOf = React.useCallback(
+    (l) => {
+      const id = docPersons && docPersons[l]
+      if (id == null) return speakerName(null, l)
+      const p = ed.persons.find((x) => x.id === id) || speakers.find((s) => s.person_id === id && s.name)
+      return (p && p.name) || speakerName(null, l)
+    },
+    [docPersons, ed.persons, speakers],
+  )
+  const isNew = React.useCallback((l) => !speakers.some((s) => s.label === l), [speakers])
   const laughter = React.useMemo(
     () => ((ed.ctx && ed.ctx.audio_cues) || []).filter((c) => c.source === 'scribe' && c.kind === 'laughter').map((c) => ({ start: c.t, end: c.end })),
     [ed.ctx],
@@ -101,6 +113,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const { apply } = ed
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
+  const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at)), [apply])
 
   const close = React.useCallback(() => {
     setClosing(true)
@@ -124,12 +137,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
   // Keys. Captured on window so the page under the editor (its player, its arrow keys) never
   // sees them; a focused text field gets its keys as usual.
   const keys = React.useRef()
-  keys.current = { words, range, ed, close, reviewed }
+  keys.current = { words, range, selected, labels, nameOf, ed, close, reviewed }
   React.useEffect(() => {
     const onKey = (e) => {
       if (isTyping() || e.key === 'Tab') return
       e.stopPropagation()
-      const { words, range, ed, close, reviewed } = keys.current
+      const { words, range, selected, labels, nameOf, ed, close, reviewed } = keys.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
         e.preventDefault()
@@ -141,6 +154,18 @@ const EditorBody = ({ videoId, details, onClose }) => {
         e.preventDefault()
         const v = videoRef.current
         if (v) v.paused ? v.play().catch(() => {}) : v.pause()
+      } else if (/^[1-9]$/.test(e.key)) {
+        const label = labels[Number(e.key) - 1]
+        if (!label) return setFlash(`No Speaker ${e.key}`)
+        if (!selected.size) return setFlash('Select words on the Speakers lane first')
+        const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
+        if (!moving) return setFlash(`Already ${nameOf(label)}`)
+        ed.apply((doc) => moveWords(doc, [...selected], label))
+        setFlash(`${moving} word(s) → ${nameOf(label)}`)
+      } else if (k === 'n') {
+        if (!selected.size) return setFlash('Select words on the Speakers lane first')
+        ed.apply((doc) => splitWords(doc, [...selected]))
+        setFlash(`Split ${selected.size} word(s) into a new Speaker`)
       } else if (k === 'j' || k === 'k') {
         // Step from the selected word, not the playhead: J/K seek to just before the word.
         const now = toSource(playhead.get())
@@ -267,14 +292,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 playhead={playhead}
                 toSource={toSource}
               />
+              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isNew={isNew} nameOf={nameOf} apply={apply} />
             </Box>
           </Box>
           <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
               <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>SPEAKERS LANE</Typography>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Click a turn to select it'}</Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
             </Box>
             <TranscriptEditorLane
               words={words}
@@ -282,8 +308,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
               labels={labels}
               nameOf={nameOf}
               selected={selected}
+              range={range}
+              onRange={setRange}
               onSelectTurn={selectTurn}
               onSeek={seek}
+              onBoundary={onBoundary}
               playhead={playhead}
               toSource={toSource}
               duration={duration}
