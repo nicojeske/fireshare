@@ -241,3 +241,13 @@ export const saveRoute = (prev, next, hasCorrection) => {
   }
   return { via: 'speakers', names }
 }
+
+// Laughter Scribe heard, as lane marks {start, end}, from a Clip Context's audio cues.
+export const laughterOf = (ctx) =>
+  ((ctx && ctx.audio_cues) || []).filter((c) => c.source === 'scribe' && c.kind === 'laughter').map((c) => ({ start: c.t, end: c.end }))
+
+// The Speaker was split off or added in the editor: Fireshare has no voice for it, so "no suggestion"
+// is a fact. `speakers` is the Clip Context's transcript.speakers, whose `has_voice` says a Speaker
+// row with an embedding exists. A Clip with no voice at all (embedding not done) has none to compare.
+export const isAddedInEditor = (speakers, label) =>
+  (speakers || []).some((s) => s.has_voice) && !(speakers || []).some((s) => s.label === label && s.has_voice)

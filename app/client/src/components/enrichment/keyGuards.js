@@ -11,7 +11,8 @@ export const isTyping = (el = document.activeElement) => Boolean(el && (TYPING_T
 // The element is, or sits in, something a key activates (a button, a link, a chip, a picker).
 export const isInteractive = (el) => Boolean(el && (isTyping(el) || (el.closest && el.closest(INTERACTIVE))))
 
-// Another MUI Modal than `ownModal` is open (a dialog, a Select's or Menu's popover), or the
+// Another MUI Modal than `ownModal` is open (a dialog, a Select's or Menu's popover; a closed
+// one kept mounted, like the navigation drawer, does not count), or the
 // element is inside an open listbox/menu: those take the keys.
 export const overlayOpen = (el, ownModal, doc = document) =>
-  Boolean((el && el.closest && el.closest(POPUP)) || [...doc.querySelectorAll('.MuiModal-root')].some((m) => m !== ownModal))
+  Boolean((el && el.closest && el.closest(POPUP)) || [...doc.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].some((m) => m !== ownModal))

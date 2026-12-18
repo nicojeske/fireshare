@@ -8,19 +8,13 @@ import { VideoService } from '../../services'
 import { getVideoSources } from '../../common/utils'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
-import { reviewSummary } from './clipContextFormat'
-import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWords } from './correctionModel'
+import { buildTurns, editWord, moveBoundary, speakerLabels } from './correctionModel'
+import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
+import { useEditorKeys } from './useEditorKeys'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
-
-const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
-
-const isTyping = () => {
-  const el = document.activeElement
-  return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
-}
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
@@ -56,8 +50,9 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const playhead = React.useMemo(() => createPlayhead(), [])
   const trim = React.useMemo(() => trimFromInfo(details.info), [details.info])
   const [range, setRange] = React.useState(null)
-  const [flash, setFlash] = React.useState(null)
   const [closing, setClosing] = React.useState(false)
+  const closingRef = React.useRef(false)
+  const rootRef = React.useRef(null)
   const [confirmRevert, setConfirmRevert] = React.useState(false)
 
   const src = React.useMemo(() => {
@@ -68,7 +63,6 @@ const EditorBody = ({ videoId, details, onClose }) => {
 
   const words = React.useMemo(() => (ed.doc ? ed.doc.words : []), [ed.doc])
   const turns = React.useMemo(() => buildTurns(words), [words])
-  const speakers = React.useMemo(() => (ed.ctx && ed.ctx.transcript && ed.ctx.transcript.speakers) || [], [ed.ctx])
   const labels = React.useMemo(() => (ed.doc ? speakerLabels(ed.doc) : []), [ed.doc])
   const docPersons = ed.doc ? ed.doc.persons : null
   // A named Speaker shows its Person; any other "Speaker n" (suggestions show only in the list).
@@ -76,16 +70,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
     (l) => {
       const id = docPersons && docPersons[l]
       if (id == null) return speakerName(null, l)
-      const p = ed.persons.find((x) => x.id === id) || speakers.find((s) => s.person_id === id && s.name)
+      const p = ed.persons.find((x) => x.id === id) || ed.speakers.find((s) => s.person_id === id && s.name)
       return (p && p.name) || speakerName(null, l)
     },
-    [docPersons, ed.persons, speakers],
+    [docPersons, ed.persons, ed.speakers],
   )
-  const isNew = React.useCallback((l) => !speakers.some((s) => s.label === l), [speakers])
-  const laughter = React.useMemo(
-    () => ((ed.ctx && ed.ctx.audio_cues) || []).filter((c) => c.source === 'scribe' && c.kind === 'laughter').map((c) => ({ start: c.t, end: c.end })),
-    [ed.ctx],
-  )
+  const { laughter } = ed
   const duration = Math.max(1, details.info?.duration || 0, ...words.map((w) => w.end), ...laughter.map((l) => l.end))
   const selected = React.useMemo(() => {
     if (!range) return new Set()
@@ -115,12 +105,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
   const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at)), [apply])
 
+  // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
+    if (closingRef.current) return
+    closingRef.current = true
     setClosing(true)
-    ed.close().finally(onClose)
+    ed.flushAndSettle().finally(onClose)
   }, [ed, onClose])
 
-  const reviewed = Boolean(ed.review && ed.review.state === 'reviewed')
+  const reviewed = Boolean(ed.review && ed.review.state === REVIEW_STATE.REVIEWED)
   const toggleReviewed = React.useCallback(() => ed.setReviewed(!reviewed), [ed, reviewed])
   const doRevert = () => {
     setConfirmRevert(false)
@@ -128,73 +121,14 @@ const EditorBody = ({ videoId, details, onClose }) => {
     ed.revert()
   }
 
-  React.useEffect(() => {
-    if (!flash) return undefined
-    const id = setTimeout(() => setFlash(null), 2200)
-    return () => clearTimeout(id)
-  }, [flash])
-
-  // Keys. Captured on window so the page under the editor (its player, its arrow keys) never
-  // sees them; a focused text field gets its keys as usual.
-  const keys = React.useRef()
-  keys.current = { words, range, selected, labels, nameOf, ed, close, reviewed }
-  React.useEffect(() => {
-    const onKey = (e) => {
-      if (isTyping() || e.key === 'Tab') return
-      e.stopPropagation()
-      const { words, range, selected, labels, nameOf, ed, close, reviewed } = keys.current
-      const k = e.key.toLowerCase()
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
-        e.preventDefault()
-        ed.undo()
-        return
-      }
-      if (e.altKey || e.ctrlKey || e.metaKey) return
-      if (e.code === 'Space') {
-        e.preventDefault()
-        const v = videoRef.current
-        if (v) v.paused ? v.play().catch(() => {}) : v.pause()
-      } else if (/^[1-9]$/.test(e.key)) {
-        const label = labels[Number(e.key) - 1]
-        if (!label) return setFlash(`No Speaker ${e.key}`)
-        if (!selected.size) return setFlash('Select words on the Speakers lane first')
-        const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
-        if (!moving) return setFlash(`Already ${nameOf(label)}`)
-        ed.apply((doc) => moveWords(doc, [...selected], label))
-        setFlash(`${moving} word(s) → ${nameOf(label)}`)
-      } else if (k === 'n') {
-        if (!selected.size) return setFlash('Select words on the Speakers lane first')
-        ed.apply((doc) => splitWords(doc, [...selected]))
-        setFlash(`Split ${selected.size} word(s) into a new Speaker`)
-      } else if (k === 'j' || k === 'k') {
-        // Step from the selected word, not the playhead: J/K seek to just before the word.
-        const now = toSource(playhead.get())
-        const from = range ? (k === 'j' ? Math.max(now, range.a) : Math.min(now, range.a)) : now
-        const list = words.filter((w) => w.unsure)
-        const w = k === 'j' ? list.find((u) => u.start > from + 0.05) : [...list].reverse().find((u) => u.start < from - 0.05)
-        if (!w) return setFlash('No more unsure words that way')
-        seek(Math.max(0, w.start - JUMP_LEAD_S))
-        setRange({ a: w.start, b: w.end })
-      } else if (k === 'r') {
-        e.preventDefault()
-        if (reviewed) setFlash('Already reviewed')
-        else if (!ed.reviewBusy && ed.doc) ed.setReviewed(true)
-      } else if (e.key === 'Escape') {
-        e.preventDefault()
-        if (range) setRange(null)
-        else close()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [playhead, seek, toSource])
+  const { flash } = useEditorKeys(rootRef, { ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef })
 
   const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
-    <Box sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
+    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
@@ -208,13 +142,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
         {ed.doc && (
           <>
-            <Tooltip title="Delete the correction and start over from Scribe's transcript">
-              <span>
-                <Button size="small" color="inherit" startIcon={<RestoreIcon />} disabled={ed.reviewBusy || closing} onClick={() => setConfirmRevert(true)} data-testid="editor-revert">
-                  Revert to Scribe
-                </Button>
-              </span>
-            </Tooltip>
+            {ed.save.correctionId && (
+              <Tooltip title="Delete the correction and start over from Scribe's transcript">
+                <span>
+                  <Button size="small" color="inherit" startIcon={<RestoreIcon />} disabled={ed.reviewBusy || closing} onClick={() => setConfirmRevert(true)} data-testid="editor-revert">
+                    Revert to Scribe
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
             <Tooltip title={reviewed ? 'Reopen this clip for review' : 'Mark reviewed (R)'}>
               <span>
                 <Button
@@ -292,7 +228,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 playhead={playhead}
                 toSource={toSource}
               />
-              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isNew={isNew} nameOf={nameOf} apply={apply} />
+              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} />
             </Box>
           </Box>
           <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
