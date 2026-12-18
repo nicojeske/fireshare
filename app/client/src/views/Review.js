@@ -26,7 +26,7 @@ const Poster = ({ videoId, sx }) => (
 )
 
 // Speakers with Fireshare's suggestions, and the first turns of the Transcript with unsure words dotted.
-const Preview = ({ clip, ctx, error }) => {
+const Preview = ({ ctx, error }) => {
   const transcript = ctx?.transcript
   const speakers = transcript?.speakers || []
   const ex = React.useMemo(() => excerpt(transcript, 4), [transcript])
@@ -234,7 +234,7 @@ const Review = ({ isAdmin, currentUser }) => {
                 </Box>
               </Box>
               <Divider />
-              <Preview clip={sel} ctx={ctx} error={ctxError} />
+              <Preview ctx={ctx} error={ctxError} />
             </Box>
           )}
         </Box>
