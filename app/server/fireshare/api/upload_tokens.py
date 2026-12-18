@@ -47,7 +47,7 @@ from ..ip_whitelist import get_client_ip
 from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
-from .decorators import json_body, require_perm
+from .decorators import editable_clip, json_body, require_perm
 from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
@@ -314,11 +314,9 @@ def accepts_api_token(f):
         g._login_user = user
         video_id = kwargs.get('video_id')
         if video_id is not None:
-            video = Video.query.filter_by(video_id=video_id).first()
-            if video is None:
-                return jsonify(error='Clip not found.'), 404
-            if not user.can_modify(video, 'edit'):
-                return jsonify(error='You can only edit your own uploads.'), 403
+            _, error = editable_clip(video_id)  # as the owner: g._login_user is set
+            if error:
+                return error
         return f(*args, **kwargs)
     decorated.accepts_api_token = True
     return decorated

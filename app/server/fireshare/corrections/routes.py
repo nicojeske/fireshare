@@ -10,13 +10,17 @@ PUT    /api/clips/<video_id>/correction
        -> {id, created_at, saved_by, saved_at}. 400 on a malformed body.
 DELETE /api/clips/<video_id>/correction   Revert to Scribe: deletes the Correction -> 204.
 A save or revert sends a reviewed or skipped Clip back to awaiting review.
-Both need edit rights on the Clip (edit_own / edit_any): 403 otherwise, 404 for an unknown Clip.
+POST   /api/clips/<video_id>/scribe/force-rerun   The forced Scribe re-run -> 200 {count}. Deletes the
+       Clip's Correction, sets awaiting review (gemini held again) and re-runs scribe and its
+       dependents. Session only (a token is 401); 400 for a Highlight Compilation.
+All need edit rights on the Clip (edit_own / edit_any): 403 otherwise, 404 for an unknown Clip.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
+from ..api.decorators import editable_clip
 from ..api.upload_tokens import accepts_api_token
-from ..models import Video
+from ..enrichment import admin
 from . import service
 
 corrections_api = Blueprint('corrections_api', __name__, url_prefix='/api/clips')
@@ -24,21 +28,11 @@ corrections_api = Blueprint('corrections_api', __name__, url_prefix='/api/clips'
 RESET = 'correction_reset'
 
 
-def _editable(video_id):
-    """(video, None) when the current user may edit the Clip, else (None, error response)."""
-    video = Video.query.filter_by(video_id=video_id).first()
-    if video is None:
-        return None, (jsonify(error='Clip not found.'), 404)
-    if not current_user.can_modify(video, 'edit'):
-        return None, (jsonify(error='You can only edit your own uploads.'), 403)
-    return video, None
-
-
 @corrections_api.route('/<video_id>/correction', methods=['PUT'])
 @accepts_api_token
 @login_required
 def save_correction(video_id):
-    video, error = _editable(video_id)
+    video, error = editable_clip(video_id)
     if error:
         return error
     data = request.get_json(silent=True)
@@ -63,8 +57,20 @@ def save_correction(video_id):
 @accepts_api_token
 @login_required
 def revert_correction(video_id):
-    video, error = _editable(video_id)
+    video, error = editable_clip(video_id)
     if error:
         return error
     service.revert(video.video_id, current_user)
     return '', 204
+
+
+@corrections_api.route('/<video_id>/scribe/force-rerun', methods=['POST'])
+@login_required
+def force_rerun_scribe(video_id):
+    video, error = editable_clip(video_id)
+    if error:
+        return error
+    try:
+        return jsonify(count=admin.force_rerun_scribe(video.video_id, current_user))
+    except admin.EnrichmentError as e:
+        return jsonify(error=str(e)), 400

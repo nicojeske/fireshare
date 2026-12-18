@@ -15,9 +15,9 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
+from ..api.decorators import editable_clip, find_clip
 from ..api.upload_tokens import accepts_api_token
 from ..corrections import service as corrections
-from ..models import Video
 from ..persons import Person
 from ..review import service as review
 from . import Speaker
@@ -30,15 +30,11 @@ def _labels(video_id):
     return list((corrections.effective_transcript(video_id) or {}).get('speakers', []))
 
 
-def _video(video_id):
-    return Video.query.filter_by(video_id=video_id).first()
-
-
 @speakers_api.route('/<video_id>/speakers', methods=['GET'])
 @accepts_api_token
 @login_required
 def list_speakers(video_id):
-    video = _video(video_id)
+    video = find_clip(video_id)
     if video is None:
         return jsonify(error='Clip not found.'), 404
     persons = sorted(Person.query.all(), key=lambda p: p.name.lower())
@@ -50,11 +46,9 @@ def list_speakers(video_id):
 @accepts_api_token
 @login_required
 def set_speaker_person(video_id, label):
-    video = _video(video_id)
-    if video is None:
-        return jsonify(error='Clip not found.'), 404
-    if not current_user.can_modify(video, 'edit'):
-        return jsonify(error='You can only edit your own uploads.'), 403
+    video, error = editable_clip(video_id)
+    if error:
+        return error
     data = request.get_json(silent=True) or {}
     person_id = data.get('person_id')
     person = None
