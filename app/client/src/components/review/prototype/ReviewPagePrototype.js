@@ -1,5 +1,6 @@
 // PROTOTYPE (throwaway) for steamreplay issue #86 (parent #72).
-// Three variants of Fireshare's review page on /prototype/review, inside the real app shell, switch with ?variant=A|B|C.
+// Variants of Fireshare's review page on /prototype/review, inside the real app shell, switch with ?variant=A|B|C|D.
+// D is the pick from #86: C's inbox with A's filter chips and B's Started / Not started groups.
 // The page lists the clips the signed-in user may edit that are awaiting review, opens the timeline editor,
 // and gives admins Skip review. Review fields, the editor and Skip review are fakes: see reviewPrototypeData.js.
 import React from 'react'
@@ -17,6 +18,7 @@ const VARIANTS = [
   { key: 'A', label: 'A (Table)', C: TableVariantPrototype },
   { key: 'B', label: 'B (Card lanes)', C: BoardVariantPrototype },
   { key: 'C', label: 'C (Inbox + preview)', C: InboxVariantPrototype },
+  { key: 'D', label: 'D (Combined: C + A filters + B groups)', C: (props) => <InboxVariantPrototype {...props} combined /> },
 ]
 
 const VariantSwitcher = ({ current }) => {
@@ -53,7 +55,7 @@ const VariantSwitcher = ({ current }) => {
       <IconButton size="small" onClick={() => go(-1)} aria-label="Previous variant" sx={{ color: '#fff' }}>
         <ChevronLeftIcon />
       </IconButton>
-      <Typography sx={{ fontSize: 13, fontWeight: 600, color: '#fff', minWidth: 170, textAlign: 'center' }}>{VARIANTS[i].label}</Typography>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, color: '#fff', minWidth: 260, textAlign: 'center' }}>{VARIANTS[i].label}</Typography>
       <IconButton size="small" onClick={() => go(1)} aria-label="Next variant" sx={{ color: '#fff' }}>
         <ChevronRightIcon />
       </IconButton>

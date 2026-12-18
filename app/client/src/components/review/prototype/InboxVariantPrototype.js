@@ -1,13 +1,29 @@
 // PROTOTYPE (throwaway) for steamreplay issue #86, variant C: inbox. Narrow list on the left, preview of the
 // selected clip on the right (Speakers with suggestions, an excerpt with unsure words). J/K move, Enter opens.
+// Variant D (combined) is the same with A's filter chips and B's Started / Not started groups in the list.
 import React from 'react'
-import { Box, Button, Chip, Divider, List, ListItemButton, Typography } from '@mui/material'
+import { Box, Button, Chip, Divider, List, ListItemButton, ListSubheader, Typography } from '@mui/material'
 import EditNoteIcon from '@mui/icons-material/EditNote'
 import FastForwardIcon from '@mui/icons-material/FastForward'
 import { ExcerptLine, fmtLength, isTypingPrototype, relTime, SPEAKER_COLOURS } from './reviewPrototypeData'
 
-const InboxVariantPrototype = ({ clips, isAdmin, onOpen, onSkip }) => {
-  const sorted = React.useMemo(() => [...clips].sort((a, b) => a.heldAt - b.heldAt), [clips])
+const FILTERS = [
+  ['all', 'All I may edit', () => true],
+  ['mine', 'My uploads', (c, me) => c.uploader?.name === me],
+  ['started', 'Started', (c) => !!c.edited],
+]
+
+const InboxVariantPrototype = ({ clips, isAdmin, me, onOpen, onSkip, combined = false }) => {
+  const [filter, setFilter] = React.useState('all')
+  const sorted = React.useMemo(() => {
+    const byWait = [...clips].sort((a, b) => a.heldAt - b.heldAt)
+    if (!combined) return byWait
+    const keep = FILTERS.find(([k]) => k === filter)[2]
+    const shown = byWait.filter((c) => keep(c, me))
+    // Started first, so J/K walks the list in the order it's drawn.
+    return [...shown.filter((c) => c.edited), ...shown.filter((c) => !c.edited)]
+  }, [clips, combined, filter, me])
+  const startedCount = sorted.filter((c) => c.edited).length
   const [selId, setSelId] = React.useState(null)
   const idx = Math.max(0, sorted.findIndex((c) => c.id === selId))
   const sel = sorted[idx]
@@ -32,9 +48,24 @@ const InboxVariantPrototype = ({ clips, isAdmin, onOpen, onSkip }) => {
             Review queue
           </Typography>
           <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{clips.length} awaiting · J / K to move · Enter to open</Typography>
+          {combined && (
+            <Box sx={{ display: 'flex', gap: 0.5, mt: 1, flexWrap: 'wrap' }}>
+              {FILTERS.map(([k, l]) => (
+                <Chip key={k} size="small" label={l} onClick={() => setFilter(k)} color={filter === k ? 'primary' : 'default'} variant={filter === k ? 'filled' : 'outlined'} />
+              ))}
+            </Box>
+          )}
         </Box>
         <List dense sx={{ overflow: 'auto', flex: 1, py: 0 }}>
-          {sorted.map((c) => (
+          {combined && sorted.length === 0 && (
+            <Typography sx={{ fontSize: 13, color: '#FFFFFF80', p: 2 }}>No clips match this filter.</Typography>
+          )}
+          {sorted.map((c, i) => [
+            combined && (i === 0 || i === startedCount) && (
+              <ListSubheader key={`h-${c.id}`} sx={{ bgcolor: '#0A1A33', lineHeight: '32px', fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>
+                {c.edited ? `Started · ${startedCount}` : `Not started · ${sorted.length - startedCount}`}
+              </ListSubheader>
+            ),
             <ListItemButton
               key={c.id}
               selected={c.id === sel?.id}
@@ -53,8 +84,8 @@ const InboxVariantPrototype = ({ clips, isAdmin, onOpen, onSkip }) => {
                 </Typography>
               </Box>
               {c.unsure > 0 && <Typography sx={{ fontSize: 12, color: '#FFB74D', mt: 0.25 }}>{c.unsure}</Typography>}
-            </ListItemButton>
-          ))}
+            </ListItemButton>,
+          ])}
         </List>
       </Box>
 
