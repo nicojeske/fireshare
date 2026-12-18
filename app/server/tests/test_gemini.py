@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from conftest import clip_context, gemini_reply, run_enrichment
+from conftest import clip_context, gemini_reply, mark_reviewed, run_enrichment
 from fireshare.enrichment.steps import gemini
 
 
@@ -101,6 +101,7 @@ def test_gemini_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys
 def test_context_shows_visual_and_gemini_cues(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("visual")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     c = clip_context(admin_client, vid)
     assert c["steps"]["gemini"]["status"] == "done"
     assert c["visual"]["summary"] == "Ana wins the round."
@@ -119,6 +120,7 @@ def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enric
                             ).status_code == 200
     vid = upload_clip("lorey")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     prompt = gemini_client.calls[0]["prompt"]
     assert gemini_client.calls[0]["proxy_exists"]
     assert "Title: lorey" in prompt and "Ana ist der Chaot" in prompt and "Kasten" in prompt
@@ -129,6 +131,7 @@ def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enric
 def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("nolore")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "done" and not step["lore_hash"]
     admin_client.put("/api/admin/group-lore", json={"note": "new", "terms": []})
@@ -138,6 +141,7 @@ def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, 
 def test_rerunning_scribe_resets_gemini(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("again")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     assert admin_client.post("/api/admin/enrichment/rerun", json={"step": "scribe", "video_ids": [vid]}
                              ).get_json()["count"] == 3  # scribe, embed, gemini
     steps = clip_context(admin_client, vid)["steps"]
@@ -150,6 +154,7 @@ def test_bad_reply_fails_the_step_after_retries(app, admin_client, upload_clip, 
     vid = upload_clip("bad")
     gemini_client.reply = {"choices": [{"message": {"content": ""}}]}
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "failed" and "empty" in step["error"]
     assert clip_context(admin_client, vid)["visual"] == {}

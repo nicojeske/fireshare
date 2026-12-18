@@ -1,0 +1,124 @@
+"""Review state and the gemini gate: every new clip waits for a person to review its
+Transcript before gemini runs. Everything goes through HTTP and the runner; only Scribe,
+the embedder and Gemini are faked."""
+from conftest import TWO, run_enrichment
+
+CONTEXT = "/api/clips/{}/context"  # the session read path
+
+
+def context(client, vid):
+    return client.get(CONTEXT.format(vid)).get_json()
+
+
+def review(client, vid):
+    return context(client, vid)["review"]
+
+
+def statuses(client, vid):
+    return {step: s["status"] for step, s in context(client, vid)["steps"].items()}
+
+
+def test_a_new_clip_with_speech_waits_for_review_before_gemini(enriched, admin_client, gemini_client):
+    vid = enriched("a", TWO, {})
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+    assert statuses(admin_client, vid) == {"ebur128": "done", "scribe": "done", "embed": "done",
+                                           "gemini": "pending"}
+    assert gemini_client.calls == []
+
+
+REVIEWED = "/api/clips/{}/reviewed"
+
+
+def test_mark_reviewed_releases_gemini_and_records_who_and_when(app, enriched, admin_client, gemini_client):
+    vid = enriched("a", TWO, {})
+    resp = admin_client.put(REVIEWED.format(vid))
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["state"] == "reviewed" and body["by"]["username"] == "admin"
+    assert body["at"] and body["automatic"] is False
+    assert review(admin_client, vid) == body
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 1
+    assert statuses(admin_client, vid)["gemini"] == "done"
+
+
+def test_unmark_reviewed_sets_awaiting_review_again(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    admin_client.put(REVIEWED.format(vid))
+    resp = admin_client.delete(REVIEWED.format(vid))
+    assert resp.status_code == 200
+    assert resp.get_json()["state"] == "awaiting_review"
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+
+
+def test_an_empty_transcript_is_skipped_automatically_and_gemini_runs(enriched, admin_client, gemini_client):
+    vid = enriched("silent", [], {})
+    r = review(admin_client, vid)
+    assert (r["state"], r["by"], r["automatic"]) == ("skipped", None, True) and r["at"]
+    assert statuses(admin_client, vid)["gemini"] == "done"
+    assert len(gemini_client.calls) == 1
+
+
+def test_a_failed_scribe_gives_no_review_state_until_retried(app, upload_clip, enrichment_keys, scribe_client,
+                                                            admin_client, gemini_client):
+    scribe_client.error = "scribe down"
+    vid = upload_clip("a")
+    run_enrichment(app)
+    assert statuses(admin_client, vid)["scribe"] == "failed"
+    assert review(admin_client, vid)["state"] is None
+
+    scribe_client.error = None
+    scribe_client.reply = {"language_code": "deu", "words": TWO}
+    assert admin_client.post("/api/admin/enrichment/retry-failed", json={"step": "scribe"}).status_code == 200
+    run_enrichment(app)
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+    assert statuses(admin_client, vid)["gemini"] == "pending" and gemini_client.calls == []
+
+
+def test_clips_that_existed_before_the_gate_are_never_held(app, upload_clip, scribe_client, admin_client,
+                                                          gemini_client, monkeypatch):
+    vid = upload_clip("old")  # Enrichment off: the clip came in before any gate
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "y")
+    scribe_client.reply = {"language_code": "deu", "words": TWO}
+    assert admin_client.post("/api/admin/enrichment/backfill").status_code == 200
+    run_enrichment(app)
+    assert statuses(admin_client, vid)["gemini"] == "done"
+    assert review(admin_client, vid)["state"] is None
+
+    assert admin_client.put(REVIEWED.format(vid)).get_json()["state"] == "reviewed"
+    assert review(admin_client, vid)["state"] == "reviewed"
+
+
+def test_the_library_api_serves_the_review_section(enriched, admin_client, client, mint):
+    from conftest import CLIP_CONTEXT_URL, bearer
+    vid = enriched("a", TWO, {})
+    admin_client.put(REVIEWED.format(vid))
+    ctx = client.get(CLIP_CONTEXT_URL.format(vid), headers=bearer(mint()["secret"])).get_json()
+    assert ctx["review"] == review(admin_client, vid)
+    assert ctx["review"]["state"] == "reviewed"
+
+
+CONTRIBUTOR = ("view_private", "upload", "edit_own")
+
+
+def test_mark_and_unmark_need_edit_rights(app, enriched, admin_client, user_client, client, make_clip,
+                                          scribe_client):
+    from test_corrections import editor_client, upload_as
+    others = enriched("others", TWO, {})
+    contributor = editor_client(app, "contributor", CONTRIBUTOR)
+    curator = editor_client(app, "curator", CONTRIBUTOR + ("edit_any",))
+    own = upload_as(app, contributor, make_clip, scribe_client, "own")
+
+    assert client.put(REVIEWED.format(others)).status_code == 401
+    assert client.delete(REVIEWED.format(others)).status_code == 401
+    for refused in (user_client, contributor):  # no edit rights; edit_own on someone else's clip
+        assert refused.put(REVIEWED.format(others)).status_code == 403
+        assert refused.delete(REVIEWED.format(others)).status_code == 403
+    assert review(admin_client, others)["state"] == "awaiting_review"
+
+    for allowed, vid in ((contributor, own), (curator, others), (admin_client, others)):
+        assert allowed.put(REVIEWED.format(vid)).status_code == 200
+        assert allowed.delete(REVIEWED.format(vid)).status_code == 200
+    assert admin_client.put(REVIEWED.format("nosuchclip")).status_code == 404
+    assert admin_client.delete(REVIEWED.format("nosuchclip")).status_code == 404

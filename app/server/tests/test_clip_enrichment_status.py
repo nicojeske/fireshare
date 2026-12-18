@@ -1,7 +1,7 @@
 """Clip page Enrichment status endpoint, through HTTP."""
 from fireshare import db
 from fireshare.enrichment.models import EnrichmentStep
-from conftest import run_enrichment
+from conftest import mark_reviewed, run_enrichment
 
 
 URL = "/api/clips/{}/enrichment"
@@ -26,6 +26,8 @@ def test_in_progress_done_failed(app, admin_client, upload_clip, enrichment_keys
     vid = upload_clip("a")
     assert get(admin_client, vid).get_json()["status"] == "in_progress"
     run_enrichment(app)
+    assert get(admin_client, vid).get_json()["status"] == "in_progress"  # gemini waits for review
+    mark_reviewed(app, admin_client, vid)
     assert get(admin_client, vid).get_json()["status"] == "done"
     scribe_client.error = "boom"
     set_status(app, vid, "pending")

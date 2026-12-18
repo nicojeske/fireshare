@@ -230,6 +230,12 @@ def run_enrichment(app):
         return runner.run_until_idle(ignore_backoff=True)
 
 
+def mark_reviewed(app, client, video_id):
+    """Mark a Clip reviewed (releasing its gemini step) and run what that released."""
+    assert client.put(f"/api/clips/{video_id}/reviewed").status_code == 200
+    run_enrichment(app)
+
+
 def bearer(raw):
     return {"Authorization": f"Bearer {raw}"}
 

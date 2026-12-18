@@ -1,7 +1,7 @@
 """Corrections: saving and reverting a person's edited Transcript, and every reader seeing
 it (Clip Context, the gemini prompt, embed's spans). Everything goes through HTTP and the
 runner; only Scribe, the embedder and Gemini are faked."""
-from conftest import TWO, run_enrichment
+from conftest import TWO, mark_reviewed, run_enrichment
 
 CORRECTION = "/api/clips/{}/correction"
 CONTEXT = "/api/clips/{}/context"  # the session read path
@@ -142,8 +142,10 @@ def rerun(app, admin_client, vid, step):
 
 def test_the_gemini_prompt_reads_the_corrected_words(app, enriched, admin_client, gemini_client):
     vid = enriched("a", TWO, {})
+    mark_reviewed(app, admin_client, vid)
     assert "speaker_1: drei vier" in gemini_client.calls[-1]["prompt"]
-    save(admin_client, vid, FIXED)
+    save(admin_client, vid, FIXED)  # back to awaiting review
+    mark_reviewed(app, admin_client, vid)
     rerun(app, admin_client, vid, "gemini")
     assert "speaker_1: Drei vier" in gemini_client.calls[-1]["prompt"]
 
