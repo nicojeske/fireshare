@@ -1,11 +1,14 @@
 import React from 'react'
-import { Alert, Box, Chip, CircularProgress, Dialog, IconButton, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
+import CheckIcon from '@mui/icons-material/Check'
+import RestoreIcon from '@mui/icons-material/Restore'
 import { VideoService } from '../../services'
 import { getVideoSources } from '../../common/utils'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
+import { reviewSummary } from './clipContextFormat'
 import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWords } from './correctionModel'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import TranscriptEditorLane from './TranscriptEditorLane'
@@ -55,6 +58,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const [range, setRange] = React.useState(null)
   const [flash, setFlash] = React.useState(null)
   const [closing, setClosing] = React.useState(false)
+  const [confirmRevert, setConfirmRevert] = React.useState(false)
 
   const src = React.useMemo(() => {
     const sources = getVideoSources(videoId, details.info, details.extension || '.mp4')
@@ -116,6 +120,14 @@ const EditorBody = ({ videoId, details, onClose }) => {
     ed.close().finally(onClose)
   }, [ed, onClose])
 
+  const reviewed = Boolean(ed.review && ed.review.state === 'reviewed')
+  const toggleReviewed = React.useCallback(() => ed.setReviewed(!reviewed), [ed, reviewed])
+  const doRevert = () => {
+    setConfirmRevert(false)
+    setRange(null)
+    ed.revert()
+  }
+
   React.useEffect(() => {
     if (!flash) return undefined
     const id = setTimeout(() => setFlash(null), 2200)
@@ -125,12 +137,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
   // Keys. Captured on window so the page under the editor (its player, its arrow keys) never
   // sees them; a focused text field gets its keys as usual.
   const keys = React.useRef()
-  keys.current = { words, range, selected, labels, nameOf, ed, close }
+  keys.current = { words, range, selected, labels, nameOf, ed, close, reviewed }
   React.useEffect(() => {
     const onKey = (e) => {
       if (isTyping() || e.key === 'Tab') return
       e.stopPropagation()
-      const { words, range, selected, labels, nameOf, ed, close } = keys.current
+      const { words, range, selected, labels, nameOf, ed, close, reviewed } = keys.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
         e.preventDefault()
@@ -161,6 +173,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
         if (!w) return setFlash('No more unsure words that way')
         seek(Math.max(0, w.start - JUMP_LEAD_S))
         setRange({ a: w.start, b: w.end })
+      } else if (k === 'r') {
+        e.preventDefault()
+        if (reviewed) setFlash('Already reviewed')
+        else if (!ed.reviewBusy && ed.doc) ed.setReviewed(true)
       } else if (e.key === 'Escape') {
         e.preventDefault()
         if (range) setRange(null)
@@ -172,6 +188,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   }, [playhead, seek, toSource])
 
   const title = details.info?.title || 'Clip'
+  const summary = reviewSummary(ed.review)
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
@@ -180,8 +197,39 @@ const EditorBody = ({ videoId, details, onClose }) => {
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
         {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
+        {summary && summary.label && (
+          <Tooltip title={[summary.detail, summary.saved].filter(Boolean).join(' · ')}>
+            <Chip size="small" variant="outlined" color={summary.color} label={summary.label} data-testid="editor-review-state" />
+          </Tooltip>
+        )}
         <Box sx={{ flex: 1 }} />
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
+        {ed.doc && (
+          <>
+            <Tooltip title="Delete the correction and start over from Scribe's transcript">
+              <span>
+                <Button size="small" color="inherit" startIcon={<RestoreIcon />} disabled={ed.reviewBusy || closing} onClick={() => setConfirmRevert(true)} data-testid="editor-revert">
+                  Revert to Scribe
+                </Button>
+              </span>
+            </Tooltip>
+            <Tooltip title={reviewed ? 'Reopen this clip for review' : 'Mark reviewed (R)'}>
+              <span>
+                <Button
+                  size="small"
+                  variant={reviewed ? 'outlined' : 'contained'}
+                  color={reviewed ? 'inherit' : 'success'}
+                  startIcon={<CheckIcon />}
+                  disabled={ed.reviewBusy || closing}
+                  onClick={toggleReviewed}
+                  data-testid="editor-mark-reviewed"
+                >
+                  {reviewed ? 'Unmark reviewed' : 'Mark reviewed'}
+                </Button>
+              </span>
+            </Tooltip>
+          </>
+        )}
         <Tooltip title="Close (Esc)">
           <span>
             <IconButton onClick={close} disabled={closing} aria-label="Close the editor" sx={{ color: '#fff' }}>
@@ -199,6 +247,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
         {ed.save.status === 'error' && (
           <Alert severity="error" data-testid="editor-save-error">
             {ed.save.error}
+          </Alert>
+        )}
+        {ed.reviewError && (
+          <Alert severity="error" data-testid="editor-review-error">
+            {ed.reviewError}
           </Alert>
         )}
         {ed.loadError && <Alert severity="error">{ed.loadError}</Alert>}
@@ -245,7 +298,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
               <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>SPEAKERS LANE</Typography>
               <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · Esc clear / close</Typography>
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
             </Box>
             <TranscriptEditorLane
               words={words}
@@ -266,6 +319,20 @@ const EditorBody = ({ videoId, details, onClose }) => {
           </Box>
         </>
       )}
+      <Dialog open={confirmRevert} onClose={() => setConfirmRevert(false)} data-testid="editor-revert-confirm">
+        <DialogTitle>Revert to Scribe?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            This deletes the correction, including every edit and Speaker assignment in it, and reopens the clip for review. Scribe's transcript is loaded again.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmRevert(false)}>Cancel</Button>
+          <Button color="error" onClick={doRevert} data-testid="editor-revert-confirm-button">
+            Revert
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }

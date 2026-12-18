@@ -8,7 +8,8 @@ PUT confirms, changes (a different person_id) or clears (null) the Speaker's Per
 needs edit rights on the Clip (edit_own / edit_any), like the other clip edits. On a Clip
 with a Correction it writes the Person into the Correction as a save (who and when) and
 leaves the Speaker rows alone; otherwise it sets the Speaker row's Person.
-404 for an unknown Clip, label or Person.
+404 for an unknown Clip, label or Person. Naming sends a reviewed or skipped Clip back to
+awaiting review.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -17,6 +18,7 @@ from .. import db
 from ..corrections import service as corrections
 from ..models import Video
 from ..persons import Person
+from ..review import service as review
 from . import Speaker
 from .service import set_person, speaker_views
 
@@ -66,5 +68,6 @@ def set_speaker_person(video_id, label):
         row = Speaker.query.filter_by(video_id=video_id, label=label).first()
         if row is None:
             return jsonify(error='Speaker not found.'), 404
+        review.edited(video_id, current_user)  # committed by set_person
         set_person(row, person)
     return jsonify(speaker_views(video, [label])[0])

@@ -15,6 +15,7 @@ import requests
 
 from ... import db
 from ...models import VideoGameLink
+from ...review import service as review
 from ...speakers.overlap import speaker_spans
 from ...speakers.service import replace_speakers
 from ...util import has_audio_stream
@@ -160,7 +161,9 @@ class ScribeAdapter(Adapter):
             {'lore_hash': lore_hash or None})
         db.session.commit()
         if has_audio_stream(inp.media_path) is False:
-            return {'skipped': 'no audio stream'}, normalise({'words': []})
+            output = normalise({'words': []})
+            review.scribe_done(inp.video_id, output)
+            return {'skipped': 'no audio stream'}, output
         with tempfile.TemporaryDirectory(prefix='scribe-') as tmp:
             audio = Path(tmp) / f'{inp.video_id}.ogg'
             extract_audio(inp.media_path, audio)
@@ -170,6 +173,7 @@ class ScribeAdapter(Adapter):
         # over a re-run without waiting for `embed` (which only adds the embeddings).
         replace_speakers(inp.video_id, {label: {'spans': [list(s) for s in spans], 'embedding': None}
                                         for label, spans in speaker_spans(output['words']).items()})
+        review.scribe_done(inp.video_id, output)  # committed with the step's result
         return raw, output
 
 

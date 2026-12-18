@@ -9,6 +9,7 @@ PUT    /api/clips/<video_id>/correction
        409 {error, code: 'correction_reset'} and nothing is stored.
        -> {id, created_at, saved_by, saved_at}. 400 on a malformed body.
 DELETE /api/clips/<video_id>/correction   Revert to Scribe: deletes the Correction -> 204.
+A save or revert sends a reviewed or skipped Clip back to awaiting review.
 Both need edit rights on the Clip (edit_own / edit_any): 403 otherwise, 404 for an unknown Clip.
 """
 from flask import Blueprint, jsonify, request
@@ -62,5 +63,5 @@ def revert_correction(video_id):
     video, error = _editable(video_id)
     if error:
         return error
-    service.revert(video.video_id)
+    service.revert(video.video_id, current_user)
     return '', 204

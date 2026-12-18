@@ -9,10 +9,11 @@ class StepSpec:
     name: str
     prerequisites: tuple
     adapter: object
+    waits_for_review: bool = False  # the runner holds it while the Clip awaits review
 
 
-def register_step(name, prerequisites=(), adapter=None):
-    _STEPS[name] = StepSpec(name, tuple(prerequisites), adapter)
+def register_step(name, prerequisites=(), adapter=None, waits_for_review=False):
+    _STEPS[name] = StepSpec(name, tuple(prerequisites), adapter, waits_for_review)
 
 
 def set_adapter(name, adapter):
