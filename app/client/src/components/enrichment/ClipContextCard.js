@@ -1,5 +1,6 @@
 import React from 'react'
-import { Box, Chip, Collapse, IconButton, Tab, Tabs, Typography } from '@mui/material'
+import { Box, Button, Chip, Collapse, IconButton, Tab, Tabs, Typography } from '@mui/material'
+import EditNoteIcon from '@mui/icons-material/EditNote'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { ClipEnrichmentService } from '../../services'
 import ClipContextSummaries from './ClipContextSummaries'
@@ -11,6 +12,7 @@ import { qualityFlags } from './clipFlags'
 import ClipContextDetails from './ClipContextDetails'
 import { hasEnrichment, stepStatus } from './clipContextFormat'
 import { useSpeakerEditing } from './useSpeakerEditing'
+import TranscriptEditor from './TranscriptEditor'
 
 // Collapsible Clip Context card below the player. Always starts collapsed; renders nothing
 // when the context cannot be read or the Clip has no Enrichment.
@@ -20,29 +22,62 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState('transcript')
   const [marked, setMarked] = React.useState(null)
+  const [version, setVersion] = React.useState(0)
 
   React.useEffect(() => {
-    let live = true
     setCtx(null)
     setOpen(false)
     setMarked(null)
     setTab('transcript')
+  }, [videoId])
+
+  React.useEffect(() => {
+    let live = true
     ClipEnrichmentService.context(videoId)
       .then((r) => live && setCtx(r.data))
       .catch(() => live && setCtx(null))
     return () => {
       live = false
     }
-  }, [videoId])
+  }, [videoId, version])
+
+  const reload = React.useCallback(() => setVersion((v) => v + 1), [])
 
   if (!hasEnrichment(ctx)) return null
-  return <LoadedCard key={videoId} ctx={ctx} videoId={videoId} playerRef={playerRef} playhead={playhead} trim={trim} open={open} setOpen={setOpen} tab={tab} setTab={setTab} marked={marked} setMarked={setMarked} />
+  return <LoadedCard key={videoId} ctx={ctx} videoId={videoId} playerRef={playerRef} playhead={playhead} trim={trim} open={open} setOpen={setOpen} tab={tab} setTab={setTab} marked={marked} setMarked={setMarked} reload={reload} />
+}
+
+// What users with edit rights get in place of the read-only Transcript: the way into the editor.
+const EditorEntry = ({ ctx, onOpen }) => {
+  const words = ctx.transcript?.words || []
+  const unsure = words.filter((w) => w.unsure).length
+  const correction = ctx.transcript?.correction
+  return (
+    <Box data-testid="context-transcript-editor-entry" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+      <Button variant="contained" size="small" startIcon={<EditNoteIcon />} onClick={onOpen} data-testid="open-transcript-editor">
+        Open transcript editor
+      </Button>
+      <Typography sx={{ fontSize: 13, color: '#FFFFFFB3' }}>
+        {words.length} words{unsure ? `, ${unsure} unsure` : ''} · {correction ? 'corrected' : "Scribe's transcript"}
+      </Typography>
+    </Box>
+  )
 }
 
 // The card once the context is loaded. Owns the Speaker state shared by Details, Transcript and
 // the anonymous-Speakers flag.
-const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, tab, setTab, marked, setMarked }) => {
+const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, tab, setTab, marked, setMarked, reload }) => {
   const editing = useSpeakerEditing(videoId, ctx.transcript?.speakers)
+  const [editorOpen, setEditorOpen] = React.useState(false)
+  const openEditor = () => {
+    const player = playerRef && playerRef.current
+    if (player && typeof player.pause === 'function') player.pause()
+    setEditorOpen(true)
+  }
+  const closeEditor = () => {
+    setEditorOpen(false)
+    reload()
+  }
   const status = stepStatus(ctx.steps)
   const flags = qualityFlags(ctx, editing.speakers)
   const jump = (flag) => {
@@ -84,13 +119,15 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
               <Tab value="details" label="Details" />
             </Tabs>
             <Box sx={{ pt: 1.5 }}>
-              {tab === 'transcript' && <ClipContextTranscript ctx={ctx} editing={editing} />}
+              {tab === 'transcript' &&
+                (editing.canEdit ? <EditorEntry ctx={ctx} onOpen={openEditor} /> : <ClipContextTranscript ctx={ctx} editing={editing} />)}
               {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
               {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} />}
             </Box>
           </Box>
         </ClipPlayerProvider>
       </Collapse>
+      {editing.canEdit && <TranscriptEditor videoId={videoId} open={editorOpen} onClose={closeEditor} />}
     </Box>
   )
 }

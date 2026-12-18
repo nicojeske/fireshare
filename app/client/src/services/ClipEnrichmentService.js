@@ -18,6 +18,11 @@ const service = {
   setSpeakerPerson(videoId, label, personId) {
     return Api().put(`/api/clips/${videoId}/speakers/${encodeURIComponent(label)}`, { person_id: personId })
   },
+  // Save the whole Correction: body {extends: correctionId | null, words, persons}
+  // -> {id, created_at, saved_by, saved_at}. 409 {code: 'correction_reset'} when `extends` is gone.
+  saveCorrection(videoId, body) {
+    return Api().put(`/api/clips/${videoId}/correction`, body)
+  },
 }
 
 export default service
