@@ -1,0 +1,276 @@
+import React from 'react'
+import { Alert, Box, Chip, CircularProgress, Dialog, IconButton, Tooltip, Typography } from '@mui/material'
+import CloseIcon from '@mui/icons-material/Close'
+import UndoIcon from '@mui/icons-material/Undo'
+import { VideoService } from '../../services'
+import { getVideoSources } from '../../common/utils'
+import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
+import { speakerName } from './clipTranscript'
+import { buildTurns, editWord } from './correctionModel'
+import { useCorrectionEditor } from './useCorrectionEditor'
+import TranscriptEditorLane, { laneLabels } from './TranscriptEditorLane'
+import TranscriptEditorPanel from './TranscriptEditorPanel'
+
+const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
+
+const isTyping = () => {
+  const el = document.activeElement
+  return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
+}
+
+const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
+
+// The Clip's video on the stage: a plain <video> feeding `playhead` with player time.
+const StageVideo = ({ src, videoRef, playhead }) => {
+  React.useEffect(() => {
+    const v = videoRef.current
+    if (!v) return undefined
+    let raf = 0
+    const tick = () => {
+      playhead.set(v.currentTime)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [videoRef, playhead])
+  return (
+    <Box
+      component="video"
+      ref={videoRef}
+      src={src}
+      controls
+      preload="auto"
+      data-testid="editor-video"
+      sx={{ width: '100%', maxHeight: '100%', objectFit: 'contain', bgcolor: '#000', borderRadius: 1, display: 'block' }}
+    />
+  )
+}
+
+const EditorBody = ({ videoId, details, onClose }) => {
+  const ed = useCorrectionEditor(videoId)
+  const videoRef = React.useRef(null)
+  const playhead = React.useMemo(() => createPlayhead(), [])
+  const trim = React.useMemo(() => trimFromInfo(details.info), [details.info])
+  const [range, setRange] = React.useState(null)
+  const [flash, setFlash] = React.useState(null)
+  const [closing, setClosing] = React.useState(false)
+
+  const src = React.useMemo(() => {
+    const sources = getVideoSources(videoId, details.info, details.extension || '.mp4')
+    const s = sources.find((x) => x.selected) || sources[0]
+    return s && s.src
+  }, [videoId, details])
+
+  const words = React.useMemo(() => (ed.doc ? ed.doc.words : []), [ed.doc])
+  const turns = React.useMemo(() => buildTurns(words), [words])
+  const speakers = React.useMemo(() => (ed.ctx && ed.ctx.transcript && ed.ctx.transcript.speakers) || [], [ed.ctx])
+  const labels = React.useMemo(() => laneLabels(words, speakers), [words, speakers])
+  const nameOf = React.useCallback((l) => speakerName(speakers.find((s) => s.label === l), l), [speakers])
+  const laughter = React.useMemo(
+    () => ((ed.ctx && ed.ctx.audio_cues) || []).filter((c) => c.source === 'scribe' && c.kind === 'laughter').map((c) => ({ start: c.t, end: c.end })),
+    [ed.ctx],
+  )
+  const duration = Math.max(1, details.info?.duration || 0, ...words.map((w) => w.end), ...laughter.map((l) => l.end))
+  const selected = React.useMemo(() => {
+    if (!range) return new Set()
+    return new Set(words.filter((w) => (w.start + w.end) / 2 >= range.a && (w.start + w.end) / 2 <= range.b).map((w) => w.id))
+  }, [words, range])
+  const unsure = words.filter((w) => w.unsure).length
+
+  const toSource = React.useCallback((playerTime) => playheadToSource(playerTime, trim), [trim])
+  const seek = React.useCallback(
+    (t) => {
+      const target = seekTarget(t, trim)
+      const v = videoRef.current
+      if (target === null || !v) return
+      v.currentTime = target
+      playhead.set(target)
+    },
+    [trim, playhead],
+  )
+  const selectTurn = React.useCallback(
+    (tu) => {
+      setRange({ a: tu.start, b: tu.end })
+      seek(tu.start)
+    },
+    [seek],
+  )
+  const { apply } = ed
+  const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
+
+  const close = React.useCallback(() => {
+    setClosing(true)
+    ed.close().finally(onClose)
+  }, [ed, onClose])
+
+  React.useEffect(() => {
+    if (!flash) return undefined
+    const id = setTimeout(() => setFlash(null), 2200)
+    return () => clearTimeout(id)
+  }, [flash])
+
+  // Keys. Captured on window so the page under the editor (its player, its arrow keys) never
+  // sees them; a focused text field gets its keys as usual.
+  const keys = React.useRef()
+  keys.current = { words, range, ed, close }
+  React.useEffect(() => {
+    const onKey = (e) => {
+      if (isTyping() || e.key === 'Tab') return
+      e.stopPropagation()
+      const { words, range, ed, close } = keys.current
+      const k = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
+        e.preventDefault()
+        ed.undo()
+        return
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.code === 'Space') {
+        e.preventDefault()
+        const v = videoRef.current
+        if (v) v.paused ? v.play().catch(() => {}) : v.pause()
+      } else if (k === 'j' || k === 'k') {
+        const now = toSource(playhead.get())
+        const list = words.filter((w) => w.unsure)
+        const w = k === 'j' ? list.find((u) => u.start > now + 0.05) : [...list].reverse().find((u) => u.start < now - 0.05)
+        if (!w) return setFlash('No more unsure words that way')
+        seek(Math.max(0, w.start - JUMP_LEAD_S))
+        setRange({ a: w.start, b: w.end })
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        if (range) setRange(null)
+        else close()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [playhead, seek, toSource])
+
+  const title = details.info?.title || 'Clip'
+  const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
+
+  return (
+    <Box sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
+        <Chip size="small" variant="outlined" label={ed.ctx?.transcript?.correction ? 'Corrected' : 'Scribe'} />
+        {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
+        <Box sx={{ flex: 1 }} />
+        {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
+        <Tooltip title="Close (Esc)">
+          <span>
+            <IconButton onClick={close} disabled={closing} aria-label="Close the editor" sx={{ color: '#fff' }}>
+              <CloseIcon />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Box>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {ed.notice && (
+          <Alert severity="warning" onClose={ed.dismissNotice} data-testid="editor-reset-notice">
+            {ed.notice}
+          </Alert>
+        )}
+        {ed.save.status === 'error' && (
+          <Alert severity="error" data-testid="editor-save-error">
+            {ed.save.error}
+          </Alert>
+        )}
+        {ed.loadError && <Alert severity="error">{ed.loadError}</Alert>}
+      </Box>
+      {ed.loadError ? null : !ed.doc ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+          <CircularProgress />
+        </Box>
+      ) : (
+        <>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 480px' }, gap: 1.5, minHeight: 0 }}>
+            <Box sx={{ minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#000', borderRadius: 1 }}>
+              <StageVideo src={src} videoRef={videoRef} playhead={playhead} />
+            </Box>
+            <Box sx={{ minHeight: 0, display: 'flex', flexDirection: 'column', border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1.25, gap: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>Transcript</Typography>
+                <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{unsure ? `${unsure} unsure` : 'no unsure words'}</Typography>
+                <Box sx={{ flex: 1 }} />
+                <Tooltip title="Undo (Ctrl+Z)">
+                  <span>
+                    <IconButton size="small" disabled={!ed.canUndo} onClick={ed.undo} aria-label="Undo" sx={{ color: '#fff' }}>
+                      <UndoIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </Box>
+              <TranscriptEditorPanel
+                words={words}
+                turns={turns}
+                nameOf={nameOf}
+                selected={selected}
+                onSelectTurn={selectTurn}
+                onSeek={seek}
+                onEdit={onEdit}
+                playhead={playhead}
+                toSource={toSource}
+              />
+            </Box>
+          </Box>
+          <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>SPEAKERS LANE</Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Click a turn to select it'}</Typography>
+              <Box sx={{ flex: 1 }} />
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · Esc clear / close</Typography>
+            </Box>
+            <TranscriptEditorLane
+              words={words}
+              turns={turns}
+              labels={labels}
+              nameOf={nameOf}
+              selected={selected}
+              onSelectTurn={selectTurn}
+              onSeek={seek}
+              playhead={playhead}
+              toSource={toSource}
+              duration={duration}
+              laughter={laughter}
+            />
+          </Box>
+        </>
+      )}
+    </Box>
+  )
+}
+
+// Full-screen timeline editor for a Clip's Transcript (variant E). Plays the Clip on its own
+// stage; every edit autosaves as the Clip's Correction. onClose runs once the last edit is stored.
+const TranscriptEditor = ({ videoId, open, onClose }) => {
+  const [details, setDetails] = React.useState(null)
+  const [error, setError] = React.useState(null)
+
+  React.useEffect(() => {
+    if (!open) return undefined
+    let live = true
+    setDetails(null)
+    setError(null)
+    VideoService.getDetails(videoId)
+      .then((r) => live && setDetails(r.data))
+      .catch(() => live && setError('Could not load the Clip.'))
+    return () => {
+      live = false
+    }
+  }, [videoId, open])
+
+  return (
+    <Dialog fullScreen open={open} onClose={onClose} disableEscapeKeyDown PaperProps={{ sx: { bgcolor: '#0A1229', backgroundImage: 'none' } }}>
+      {error && <Alert severity="error" onClose={onClose}>{error}</Alert>}
+      {!error && !details && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+          <CircularProgress />
+        </Box>
+      )}
+      {details && <EditorBody videoId={videoId} details={details} onClose={onClose} />}
+    </Dialog>
+  )
+}
+
+export default TranscriptEditor
