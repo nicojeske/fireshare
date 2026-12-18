@@ -241,12 +241,6 @@ const theme = {
       },
     },
     MuiSelect: {
-      defaultProps: {
-        IconComponent: {
-          type: {},
-          compare: null,
-        },
-      },
       styleOverrides: {
         iconFilled: {
           top: 'calc(50% - .25em)',
