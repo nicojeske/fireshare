@@ -30,10 +30,16 @@ def _set(video_id, state, user=None):
 
 def scribe_done(video_id, output):
     """Stage: scribe finished for a held Clip that has no Review state yet. A Transcript
-    with words awaits review; an empty one is skipped automatically, releasing gemini."""
+    with words awaits review; an empty one is skipped automatically, releasing gemini. A Clip
+    already awaiting review (a forced re-run restarted it) is skipped the same way when the
+    new Transcript is empty: there is nothing to review."""
     row = get(video_id)
-    if row is not None and row.state is None:
+    if row is None:
+        return
+    if row.state is None:
         _set(video_id, AWAITING if output.get('words') else SKIPPED)
+    elif row.state == AWAITING and not output.get('words'):
+        _set(video_id, SKIPPED)
 
 
 def mark_reviewed(video_id, user):

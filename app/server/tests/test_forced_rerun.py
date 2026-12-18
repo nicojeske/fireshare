@@ -107,6 +107,21 @@ def test_a_forced_rerun_deletes_the_correction_and_holds_gemini_like_a_new_clip(
     assert len(gemini_client.calls) == 2
 
 
+def test_a_forced_rerun_with_an_empty_new_transcript_is_skipped_automatically(
+        app, enriched, admin_client, gemini_client, scribe_client):
+    vid, cid = corrected(enriched, admin_client)
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+    scribe_client.reply = {"language_code": "deu", "words": []}
+    assert admin_client.post(FORCE.format(vid)).status_code == 200
+    assert ctx(admin_client, vid)["review"]["state"] == "awaiting_review"
+    run_enrichment(app)
+    c = ctx(admin_client, vid)
+    assert (c["review"]["state"], c["review"]["by"], c["review"]["automatic"]) == ("skipped", None, True)
+    assert c["steps"]["gemini"]["status"] == "done"
+    assert len(gemini_client.calls) == 2  # released like a new clip's empty Transcript
+
+
 def test_a_save_extending_the_forcibly_deleted_correction_is_refused(app, enriched, admin_client):
     vid, cid = corrected(enriched, admin_client)
     admin_client.post(FORCE.format(vid))
