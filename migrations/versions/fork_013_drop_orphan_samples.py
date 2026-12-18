@@ -3,6 +3,8 @@
 Earlier re-runs learned samples that no Speaker row owns any more; they could never be
 unlearned. Seed samples and samples still tied to a Speaker stay.
 
+Irreversible: the rows are deleted, so downgrade is a no-op and does not bring them back.
+
 Revision ID: fork_013_drop_orphan_samples
 Revises: fork_012_gemini_transcript_hash
 """

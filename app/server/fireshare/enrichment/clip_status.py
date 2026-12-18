@@ -6,7 +6,7 @@ failed wins over in_progress; done means every step row is done.
 
 POST /api/clips/<video_id>/scribe/force-rerun -> 200 {count}: the forced Scribe re-run.
 Deletes the Clip's Correction, sets awaiting review (gemini held again) and re-runs scribe
-and its dependents. Needs edit rights on the Clip: 401 anonymous (a library API token is not
+and its dependents. Needs edit rights on the Clip: 401 anonymous (a library token is not
 a session), 403 otherwise, 404 unknown Clip, 400 for a Highlight Compilation.
 """
 from flask import Blueprint, jsonify
