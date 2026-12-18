@@ -20,6 +20,7 @@ import FileManager from './views/FileManager'
 import Profile from './views/Profile'
 import SetupPassword from './views/SetupPassword'
 import Connect from './views/Connect'
+import Review from './views/Review'
 import darkTheme from './common/darkTheme'
 import { getSetting } from './common/utils'
 import { loadUiConfig } from './common/uiConfig'
@@ -96,6 +97,16 @@ export default function App() {
                 <AuthWrapper collapsed={!drawerOpen} redirect={'/login'}>
                   <MainNavbar page="/settings">
                     <Settings />
+                  </MainNavbar>
+                </AuthWrapper>
+              }
+            />
+            <Route
+              path="/review"
+              element={
+                <AuthWrapper collapsed={!drawerOpen} redirect={'/login'}>
+                  <MainNavbar page="/review">
+                    <Review />
                   </MainNavbar>
                 </AuthWrapper>
               }

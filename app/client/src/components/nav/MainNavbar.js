@@ -51,6 +51,7 @@ import ImageUploadCard from '../cards/ImageUploadCard'
 import { RegisterUploadCardContext, RegisterImageUploadCardContext } from '../utils/GlobalDragDropOverlay'
 import Select from 'react-select'
 import PersonIcon from '@mui/icons-material/Person'
+import RateReviewIcon from '@mui/icons-material/RateReview'
 import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
 
@@ -63,7 +64,7 @@ const DEMO_BANNER_HEIGHT = 34
 // bar and the spacer that reserves room for it are both dropped, so the content
 // starts at the very top. On mobile they stay, because the bar carries the
 // drawer toggle that navigation depends on there.
-const PAGES_WITHOUT_TOP_BAR = ['/files', '/settings', '/image', '/profile']
+const PAGES_WITHOUT_TOP_BAR = ['/files', '/settings', '/image', '/profile', '/review']
 
 // Content pages carry the key that Settings → Sidebar orders and hides them by
 // (see common/sidebarPages.js). Entries without a key form the fixed account
@@ -271,7 +272,8 @@ function MainNavbar({
       matchPage: '/profile',
       private: true,
     }
-    return [...allPages.slice(0, insertAt), entry, ...allPages.slice(insertAt)]
+    const review = { title: 'Review', icon: <RateReviewIcon />, href: '/review', private: true, permAny: ['edit_own', 'edit_any'] }
+    return [...allPages.slice(0, insertAt), review, entry, ...allPages.slice(insertAt)]
   }, [currentUser?.username])
 
   const showTopBar = isMobile || !PAGES_WITHOUT_TOP_BAR.includes(page)
@@ -297,6 +299,7 @@ function MainNavbar({
   const allowedPages = orderedPages.filter((p) => {
     if (p.adminOnly && !isAdmin) return false
     if (p.perm && !can(p.perm)) return false
+    if (p.permAny && !p.permAny.some((perm) => can(perm))) return false
     return true
   })
 

@@ -35,6 +35,15 @@ const service = {
   unmarkReviewed(videoId) {
     return Api().delete(`/api/clips/${videoId}/reviewed`)
   },
+  // The review page's list: [{video_id, title, game, duration, uploader, held_at, saved_by, saved_at}]
+  // of the Clips awaiting review that the user may edit, longest waiting first.
+  awaitingReview() {
+    return Api().get('/api/clips/awaiting-review')
+  },
+  // Skip review (admin) -> the review section.
+  skipReview(videoId) {
+    return Api().put(`/api/clips/${videoId}/skipped`)
+  },
   // Revert to Scribe: delete the Correction (204, idempotent). The server also clears the reviewed mark.
   revertCorrection(videoId) {
     return Api().delete(`/api/clips/${videoId}/correction`)
