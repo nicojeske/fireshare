@@ -54,6 +54,7 @@ def test_suggestion_with_score_at_cutoff_and_anonymous_below(enriched, admin_cli
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"], s["speaker_0"]["score"]) == ("suggested", "ana", 0.36)
     assert s["speaker_0"]["person_id"] == ana["id"]
     assert (s["speaker_1"]["status"], s["speaker_1"]["name"], s["speaker_1"]["score"]) == ("anonymous", None, None)
+    assert s["speaker_0"]["has_voice"] and s["speaker_1"]["has_voice"]  # a row with an embedding: a miss, not "new"
 
 
 def test_candidates_are_person_tags_and_recorder_else_everyone_with_a_profile(enriched, admin_client, person):
@@ -91,7 +92,7 @@ def test_confirm_change_clear(enriched, admin_client, person):
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     r = confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert r.get_json() == {"label": "speaker_0", "name": "ana", "person_id": ana["id"],
-                            "status": "confirmed", "score": None}
+                            "status": "confirmed", "score": None, "has_voice": True}
     assert confirm_speaker(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     cleared = confirm_speaker(admin_client, a, "speaker_0", None).get_json()

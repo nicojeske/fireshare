@@ -1,9 +1,12 @@
 import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 import { createAutosaver } from './correctionAutosave'
-import { canUndo, fromTranscript, record, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
+import { REVIEW_STATE } from './clipContextFormat'
+import { canUndo, fromTranscript, isAddedInEditor, laughterOf, record, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
+
+const refusal = (message) => Object.assign(new Error(message), { refusal: message })
 
 export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by a forced re-run). The editor reloaded the current Transcript; your last edit was not saved.'
 
@@ -11,8 +14,14 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 // undo) and stores every edit. On a Clip with no Correction, naming Speakers goes through the
 // Speaker route; the first word or Speaker-label edit starts a Correction, and from then on every
 // edit autosaves as the whole Correction. A reset refusal reloads the Clip and sets `notice`.
+// A load that is answered after a newer one started is dropped.
 // -> {ctx, doc, persons, suggestions, loadError, save: {status, error, correctionId}, notice,
-//     apply(op), undo(), canUndo, close(), review, setReviewed(on), revert()}
+//     dismissNotice(), apply(op), undo(), canUndo,
+//     flushAndSettle(): sends a waiting edit now, resolves once everything is stored (or refused),
+//     speakers (the Clip Context's Speakers), laughter (lane marks), isAddedInEditor(label),
+//     review, reviewBusy, reviewError, setReviewed(on), revert()}
+// Review actions (setReviewed, revert) store edits first and refuse, with `reviewError`, when an
+// edit failed to save or the Correction was reset.
 export const useCorrectionEditor = (videoId) => {
   const [ctx, setCtx] = React.useState(null)
   const [persons, setPersons] = React.useState([])
@@ -27,22 +36,27 @@ export const useCorrectionEditor = (videoId) => {
   const saverRef = React.useRef(null)
   const startedRef = React.useRef(false) // a Correction save was asked for since the last load
   const namesRef = React.useRef({ queue: Promise.resolve(), pending: 0 })
+  const failedNames = React.useRef(new Set()) // Speaker labels whose name could not be stored
+  const loadSeq = React.useRef(0)
   const alive = React.useRef(true)
 
   // The server reopens a reviewed/skipped Clip when an edit or a name is stored.
   const reopen = () =>
-    setReview((r) => (r && (r.state === 'reviewed' || r.state === 'skipped') ? { ...r, state: 'awaiting_review', by: null, automatic: false } : r))
+    setReview((r) => (r && (r.state === REVIEW_STATE.REVIEWED || r.state === REVIEW_STATE.SKIPPED) ? { ...r, state: REVIEW_STATE.AWAITING, by: null, automatic: false } : r))
 
   const load = React.useCallback(() => {
     if (saverRef.current) saverRef.current.dispose()
+    const seq = ++loadSeq.current
+    const current = () => alive.current && seq === loadSeq.current
     ClipEnrichmentService.speakers(videoId)
-      .then((r) => alive.current && setPersons(r.data.persons || []))
+      .then((r) => current() && setPersons(r.data.persons || []))
       .catch(() => {})
     ClipEnrichmentService.context(videoId)
       .then((r) => {
-        if (!alive.current) return
+        if (!current()) return
         const c = r.data
         startedRef.current = false
+        failedNames.current.clear()
         const s = startSession(fromTranscript(c.transcript))
         const correctionId = (c.transcript && c.transcript.correction && c.transcript.correction.id) || null
         sessionRef.current = s
@@ -51,12 +65,12 @@ export const useCorrectionEditor = (videoId) => {
           correctionId,
           delay: AUTOSAVE_MS,
           onChange: (st) => {
-            if (!alive.current) return
+            if (!current()) return
             setSave({ status: st.status, error: st.error, correctionId: st.correctionId })
             if (st.status === 'saved') reopen()
           },
           onReset: () => {
-            if (!alive.current) return
+            if (!current()) return
             setNotice(RESET_NOTICE)
             load()
           },
@@ -66,7 +80,7 @@ export const useCorrectionEditor = (videoId) => {
         setSession(s)
         setSave({ status: 'idle', error: null, correctionId })
       })
-      .catch((err) => alive.current && setLoadError(err.response?.data?.error || 'Could not load the Transcript.'))
+      .catch((err) => current() && setLoadError(err.response?.data?.error || 'Could not load the Transcript.'))
   }, [videoId])
 
   React.useEffect(() => {
@@ -102,12 +116,14 @@ export const useCorrectionEditor = (videoId) => {
         .then(
           () => {
             n.pending -= 1
+            failedNames.current.delete(label)
             if (!alive.current) return
             reopen()
             if (!n.pending) setSave((s) => (s.status === 'error' ? s : { ...s, status: 'saved' }))
           },
           (err) => {
             n.pending -= 1
+            failedNames.current.add(label)
             if (alive.current) setSave((s) => ({ ...s, status: 'error', error: err.response?.data?.error || 'Could not name the Speaker.' }))
           },
         )
@@ -138,7 +154,7 @@ export const useCorrectionEditor = (videoId) => {
   }, [])
 
   // Send a waiting edit now; resolves once it is stored (or refused).
-  const close = React.useCallback(() => {
+  const flushAndSettle = React.useCallback(() => {
     const saver = saverRef.current
     const names = namesRef.current.queue
     if (!saver) return names
@@ -147,23 +163,29 @@ export const useCorrectionEditor = (videoId) => {
   }, [])
 
   const suggestions = React.useMemo(() => suggestionsOf(ctx && ctx.transcript), [ctx])
+  const speakers = React.useMemo(() => (ctx && ctx.transcript && ctx.transcript.speakers) || [], [ctx])
+  const laughter = React.useMemo(() => laughterOf(ctx), [ctx])
+  const addedInEditor = React.useCallback((label) => isAddedInEditor(speakers, label), [speakers])
 
   // Review actions: each resolves the server's new `review` section. Edits are stored first.
   const reviewAction = React.useCallback(
-    async (call) => {
+    async (call, { requireStored = true } = {}) => {
       setReviewBusy(true)
       setReviewError(null)
       try {
         const saver = saverRef.current
         if (saver) {
           saver.flush()
-          await saver.settled()
+          const st = await saver.settled()
+          if (requireStored && st.status === 'error') throw refusal(`Your last edit was not saved (${st.error}). Redo it before changing the Review state.`)
+          if (requireStored && st.status === 'reset') throw refusal('The correction was reset; the editor reloaded the Transcript. Check it before changing the Review state.')
         }
         await namesRef.current.queue
+        if (requireStored && failedNames.current.size) throw refusal('A Speaker name was not saved. Name the Speaker again before changing the Review state.')
         await call()
         return true
       } catch (err) {
-        if (alive.current) setReviewError(err.response?.data?.error || 'The Review state could not be changed.')
+        if (alive.current) setReviewError(err.refusal || err.response?.data?.error || 'The Review state could not be changed.')
         return false
       } finally {
         if (alive.current) setReviewBusy(false)
@@ -182,10 +204,14 @@ export const useCorrectionEditor = (videoId) => {
   // Revert to Scribe: delete the Correction, then reload Scribe's Transcript (and Review state).
   const revert = React.useCallback(
     () =>
-      reviewAction(async () => {
-        await ClipEnrichmentService.revertCorrection(videoId)
-        if (alive.current) load()
-      }),
+      // The Correction is discarded, so an edit that failed to save does not matter.
+      reviewAction(
+        async () => {
+          await ClipEnrichmentService.revertCorrection(videoId)
+          if (alive.current) load()
+        },
+        { requireStored: false },
+      ),
     [reviewAction, videoId, load],
   )
 
@@ -206,6 +232,9 @@ export const useCorrectionEditor = (videoId) => {
     apply,
     undo: undoLast,
     canUndo: Boolean(session && canUndo(session)),
-    close,
+    flushAndSettle,
+    speakers,
+    laughter,
+    isAddedInEditor: addedInEditor,
   }
 }

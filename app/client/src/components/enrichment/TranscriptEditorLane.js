@@ -1,5 +1,6 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
+import { speakerColour } from './speakerStyle'
 
 const RULER = 18
 const ROW = 30
@@ -8,13 +9,6 @@ const LAUGH = 14
 const LABEL_W = 160
 const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 
-// One colour per Speaker label (speaker_0, speaker_1, ...).
-const COLOURS = ['#4FC3F7', '#FFB74D', '#81C784', '#F06292', '#BA68C8', '#FFD54F', '#4DB6AC', '#E57373', '#9575CD']
-const labelNumber = (l) => {
-  const m = /(\d+)$/.exec(l || '')
-  return m ? Number(m[1]) : -1
-}
-export const speakerColour = (label) => COLOURS[Math.max(0, labelNumber(label)) % COLOURS.length]
 
 const Playhead = ({ playhead, toSource, duration }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))

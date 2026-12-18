@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, mergeSpeakers, moveBoundary, moveWords, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
+import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWords, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -281,5 +281,31 @@ describe('saveRoute: names-only vs Correction-starting edits', () => {
   })
   it('saves names into the Correction once the Clip has one', () => {
     expect(saveRoute(doc, setPerson(doc, 'speaker_1', 4), true)).toEqual({ via: 'correction' })
+  })
+})
+
+describe('isAddedInEditor', () => {
+  const sp = (label, has_voice) => ({ label, has_voice })
+  it('is true for a label with no voice on a Clip whose other Speakers have one', () => {
+    const speakers = [sp('speaker_0', true), sp('speaker_1', true), sp('speaker_2', false)]
+    expect(isAddedInEditor(speakers, 'speaker_2')).toBe(true) // listed (the Correction has it) but never embedded
+    expect(isAddedInEditor(speakers, 'speaker_3')).toBe(true) // not listed at all
+    expect(isAddedInEditor(speakers, 'speaker_0')).toBe(false)
+  })
+  it('stays true after a reload: it follows the voice, not the list', () => {
+    expect(isAddedInEditor([sp('speaker_0', true), sp('speaker_2', false)], 'speaker_2')).toBe(true)
+  })
+  it('is false everywhere when the Clip has no voices (embedding not done)', () => {
+    expect(isAddedInEditor([sp('speaker_0', false)], 'speaker_0')).toBe(false)
+    expect(isAddedInEditor([], 'speaker_0')).toBe(false)
+    expect(isAddedInEditor(undefined, 'speaker_0')).toBe(false)
+  })
+})
+
+describe('laughterOf', () => {
+  it('keeps only Scribe laughter, as start/end', () => {
+    const ctx = { audio_cues: [{ t: 1, end: 2, source: 'scribe', kind: 'laughter' }, { t: 3, end: 4, source: 'ebur128', kind: 'laughter' }, { t: 5, end: 6, source: 'scribe', kind: 'music' }] }
+    expect(laughterOf(ctx)).toEqual([{ start: 1, end: 2 }])
+    expect(laughterOf(null)).toEqual([])
   })
 })

@@ -75,7 +75,7 @@ def test_clip_gets_anonymous_transcript_and_scribe_laughter(app, admin_client, u
     vid = upload_clip("t")
     run_enrichment(app)
     c = clip_context(admin_client, vid)
-    anon = {"name": None, "person_id": None, "status": "anonymous", "score": None}
+    anon = {"name": None, "person_id": None, "status": "anonymous", "score": None, "has_voice": True}
     assert c["transcript"]["speakers"] == [{"label": "speaker_0", **anon}, {"label": "speaker_1", **anon}]
     assert [t["text"] for t in c["transcript"]["turns"]] == ["Hallo", "Tach"]
     assert c["transcript"]["words"][0] == {"text": "Hallo", "start": 0.1, "end": 0.4, "speaker": "speaker_0"}

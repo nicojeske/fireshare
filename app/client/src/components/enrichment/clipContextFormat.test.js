@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forceRerunWarning, reviewSummary, stepStatus, unfinishedSteps } from './clipContextFormat'
+import { forceRerunWarning, reviewSummary, stepStatus, unfinishedSteps, personName, REVIEW_STATE, whenText } from './clipContextFormat'
 
 describe('unfinishedSteps / stepStatus', () => {
   it('counts missing known steps as unfinished', () => {
@@ -44,5 +44,27 @@ describe('reviewSummary', () => {
     expect(s.label).toBe('Awaiting review')
     expect(s.detail).toMatch(/^automatically, /)
     expect(s.saved).toBeNull()
+  })
+})
+
+describe('personName', () => {
+  it('prefers display name, then name, then username', () => {
+    expect(personName({ display_name: 'Ann', name: 'a', username: 'ann1' })).toBe('Ann')
+    expect(personName({ username: 'ann1' })).toBe('ann1')
+    expect(personName(null)).toBeNull()
+    expect(personName({})).toBeNull()
+  })
+})
+
+describe('whenText', () => {
+  it('reads a timestamp without Z as UTC, like one with it', () => {
+    expect(whenText('2026-01-02T03:04:05')).toBe(whenText('2026-01-02T03:04:05Z'))
+    expect(whenText(null)).toBeNull()
+  })
+})
+
+describe('REVIEW_STATE', () => {
+  it('matches the server states', () => {
+    expect(Object.values(REVIEW_STATE).sort()).toEqual(['awaiting_review', 'reviewed', 'skipped'])
   })
 })

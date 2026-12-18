@@ -2,22 +2,22 @@ import React from 'react'
 import { Box, Button, IconButton, MenuItem, Select, Tooltip, Typography } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
 import { acceptAll, addSpeaker, mergeSpeakers, setPerson, suggestionFor } from './correctionModel'
-import { speakerColour } from './TranscriptEditorLane'
+import { speakerColour } from './speakerStyle'
 
 const pct = (score) => `${Math.round(score * 100)}%`
 const selectSx = { height: 26, fontSize: 12, '& .MuiSelect-select': { py: 0.25, pl: 1 } }
 
 // "lukas? 79%" with Accept, or why there is none.
-const Suggestion = ({ label, suggestion, isNew, onAccept }) => {
+const Suggestion = ({ label, suggestion, isAddedInEditor, onAccept }) => {
   if (!suggestion)
     return (
       <Typography component="span" sx={{ fontSize: 11, lineHeight: 1.15, color: '#FFFFFF66', fontStyle: 'italic' }} data-testid={`speaker-nosuggestion-${label}`}>
-        {isNew ? 'no suggestion: new Speaker' : 'no suggestion'}
+        {isAddedInEditor ? 'no suggestion: new Speaker' : 'no suggestion'}
       </Typography>
     )
   return (
     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, minWidth: 0 }}>
-      <Tooltip title="Suggested by Fireshare's voice model; not part of the Transcript until accepted">
+      <Tooltip title="Suggested from Voice Profiles; not part of the Transcript until accepted">
         <Typography component="span" sx={{ fontSize: 12, color: '#FFD54F', fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {suggestion.name}? {pct(suggestion.score)}
         </Typography>
@@ -31,7 +31,7 @@ const Suggestion = ({ label, suggestion, isNew, onAccept }) => {
   )
 }
 
-const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, suggestion, isNew, apply }) => {
+const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, suggestion, isAddedInEditor, apply }) => {
   const [into, setInto] = React.useState(null)
   const [keep, setKeep] = React.useState('')
   const count = doc.words.filter((w) => w.speaker === label).length
@@ -56,7 +56,7 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
           {nameOf(label)}
         </Typography>
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>
-          {mine == null && <Suggestion label={label} suggestion={suggestion} isNew={isNew} onAccept={() => apply((d) => setPerson(d, label, suggestion.personId))} />}
+          {mine == null && <Suggestion label={label} suggestion={suggestion} isAddedInEditor={isAddedInEditor} onAccept={() => apply((d) => setPerson(d, label, suggestion.personId))} />}
         </Box>
         <Select
           size="small"
@@ -129,8 +129,8 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
 
 // Compact Speaker list: a Person picker per Speaker, Fireshare's suggestions with Accept and
 // Accept all, Merge… (asks which Person stays) and Add Speaker. Every change goes through
-// apply(op) like any other edit. isNew(label): the Speaker was split off or added in the editor.
-const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isNew, nameOf, apply }) => {
+// apply(op) like any other edit. isAddedInEditor(label): the Speaker was split off or added in the editor (no voice to suggest from).
+const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isAddedInEditor, nameOf, apply }) => {
   const personName = React.useCallback((id) => (persons.find((p) => p.id === id) || {}).name, [persons])
   const pending = labels.filter((l) => suggestionFor(doc, suggestions, l)).length
   return (
@@ -155,7 +155,7 @@ const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isNew, na
           personName={personName}
           nameOf={nameOf}
           suggestion={suggestionFor(doc, suggestions, l)}
-          isNew={isNew(l)}
+          isAddedInEditor={isAddedInEditor(l)}
           apply={apply}
         />
       ))}

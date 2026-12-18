@@ -13,7 +13,7 @@ const waited = (a, b) => (a.held_at || '').localeCompare(b.held_at || '') || a.v
 
 // Queue entries -> {groups: [{key, title, items}], flat}. Started (a Correction was saved) comes
 // first, each group longest waiting first; `flat` is the drawn order, so J/K walks it. Empty groups are dropped.
-export const arrange = (items, filterKey, me) => {
+export const groupQueue = (items, filterKey, me) => {
   const filter = FILTERS.find((f) => f.key === filterKey) || FILTERS[0]
   const shown = items.filter((c) => filter.keep(c, me)).sort(waited)
   const groups = [
@@ -24,7 +24,7 @@ export const arrange = (items, filterKey, me) => {
 }
 
 // The id J (+1) or K (-1) moves the selection to; the first clip when `id` is not in the list.
-export const step = (flat, id, delta) => {
+export const neighbour = (flat, id, delta) => {
   if (!flat.length) return null
   const i = flat.findIndex((c) => c.video_id === id)
   if (i < 0) return flat[0].video_id

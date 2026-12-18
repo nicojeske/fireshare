@@ -7,19 +7,12 @@ import { ClipEnrichmentService } from '../services'
 import { getPosterUrl } from '../common/utils'
 import TranscriptEditor from '../components/enrichment/TranscriptEditor'
 import { speakerName } from '../components/enrichment/clipTranscript'
-import { mmss } from '../components/enrichment/clipContextFormat'
-import { arrange, excerpt, FILTERS, step } from '../components/review/reviewQueue'
+import { mmss, personName, whenText } from '../components/enrichment/clipContextFormat'
+import { isInteractive, isTyping } from '../components/enrichment/keyGuards'
+import { speakerColour } from '../components/enrichment/speakerStyle'
+import { groupQueue, excerpt, FILTERS, neighbour } from '../components/review/reviewQueue'
 
-const SPEAKER_COLOURS = ['#64B5F6', '#81C784', '#FFB74D', '#BA68C8', '#4DD0E1', '#E57373']
 const MUTED = '#FFFFFF80'
-
-const isTyping = () => {
-  const el = document.activeElement
-  return Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable))
-}
-
-const when = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : '')
-const person = (u) => (u && (u.display_name || u.name || u.username)) || null
 
 const Poster = ({ videoId, sx }) => (
   <Box sx={{ borderRadius: 1, bgcolor: '#FFFFFF14', background: `url(${getPosterUrl(videoId)}) center/cover, #FFFFFF14`, ...sx }} />
@@ -30,7 +23,7 @@ const Preview = ({ ctx, error }) => {
   const transcript = ctx?.transcript
   const speakers = transcript?.speakers || []
   const ex = React.useMemo(() => excerpt(transcript, 4), [transcript])
-  const colour = (label) => SPEAKER_COLOURS[Math.max(0, speakers.findIndex((s) => s.label === label)) % SPEAKER_COLOURS.length]
+  const colour = speakerColour
   if (error) return <Alert severity="warning">{error}</Alert>
   if (!ctx) return <CircularProgress size={24} />
   return (
@@ -84,7 +77,8 @@ const Preview = ({ ctx, error }) => {
 
 // Clips the signed-in user may edit that are awaiting review: an inbox on the left, a preview of
 // the selected Clip on the right. J/K move, Enter opens the timeline editor.
-const Review = ({ isAdmin, currentUser }) => {
+const Review = ({ isAdmin, currentUser, can }) => {
+  const allowed = Boolean(can && (can('edit_own') || can('edit_any')))
   const me = currentUser?.username
   const [items, setItems] = React.useState(null)
   const [loadError, setLoadError] = React.useState(null)
@@ -93,6 +87,7 @@ const Review = ({ isAdmin, currentUser }) => {
   const [openId, setOpenId] = React.useState(null)
   const [ctx, setCtx] = React.useState(null)
   const [ctxError, setCtxError] = React.useState(null)
+  const [ctxTick, setCtxTick] = React.useState(0)
   const [toast, setToast] = React.useState(null)
   const [skipping, setSkipping] = React.useState(false)
 
@@ -105,17 +100,20 @@ const Review = ({ isAdmin, currentUser }) => {
     }
   }, [])
   React.useEffect(() => {
-    load()
-  }, [load])
+    if (allowed) load()
+  }, [allowed, load])
 
-  const { groups, flat } = React.useMemo(() => arrange(items || [], filter, me), [items, filter, me])
+  const { groups, flat } = React.useMemo(() => groupQueue(items || [], filter, me), [items, filter, me])
   const sel = flat.find((c) => c.video_id === selId) || flat[0] || null
   const selVideoId = sel?.video_id
 
   React.useEffect(() => {
+    setCtx(null)
+  }, [selVideoId])
+  // Refetched when the editor closes, so the preview shows what was just saved.
+  React.useEffect(() => {
     if (!selVideoId) return undefined
     let live = true
-    setCtx(null)
     setCtxError(null)
     ClipEnrichmentService.context(selVideoId)
       .then((r) => live && setCtx(r.data))
@@ -123,14 +121,14 @@ const Review = ({ isAdmin, currentUser }) => {
     return () => {
       live = false
     }
-  }, [selVideoId])
+  }, [selVideoId, ctxTick])
 
   React.useEffect(() => {
     if (openId) return undefined
     const onKey = (e) => {
       if (isTyping() || e.altKey || e.ctrlKey || e.metaKey) return
-      if (e.key === 'j' || e.key === 'k') setSelId(step(flat, selVideoId, e.key === 'j' ? 1 : -1))
-      else if (e.key === 'Enter' && selVideoId) setOpenId(selVideoId)
+      if (e.key === 'j' || e.key === 'k') setSelId(neighbour(flat, selVideoId, e.key === 'j' ? 1 : -1))
+      else if (e.key === 'Enter' && selVideoId && !isInteractive(e.target)) setOpenId(selVideoId) // a focused button or chip takes its own Enter
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -138,6 +136,7 @@ const Review = ({ isAdmin, currentUser }) => {
 
   const closeEditor = () => {
     setOpenId(null)
+    setCtxTick((t) => t + 1) // the preview of a clip that stays listed
     load() // marked reviewed leaves the list; a saved Correction moves the clip to Started
   }
 
@@ -155,6 +154,7 @@ const Review = ({ isAdmin, currentUser }) => {
     }
   }
 
+  if (!allowed) return <Alert severity="info" data-testid="review-no-access">You do not have access to the review queue. It is for users who may edit clips.</Alert>
   if (loadError && !items) return <Alert severity="error">{loadError}</Alert>
   if (!items) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>
 
@@ -191,13 +191,14 @@ const Review = ({ isAdmin, currentUser }) => {
                     selected={c.video_id === sel?.video_id}
                     onClick={() => setSelId(c.video_id)}
                     onDoubleClick={() => setOpenId(c.video_id)}
+                    onKeyDown={(e) => e.key === 'Enter' && setOpenId(c.video_id)}
                     sx={{ alignItems: 'flex-start', gap: 1.5, py: 1, borderLeft: '3px solid', borderLeftColor: c.saved_at ? '#FFB74D' : 'transparent' }}
                   >
                     <Poster videoId={c.video_id} sx={{ width: 64, height: 36, flexShrink: 0, mt: 0.25 }} />
                     <Box sx={{ minWidth: 0, flex: 1 }}>
                       <Typography sx={{ fontSize: 14, fontWeight: c.saved_at ? 400 : 700 }} noWrap>{c.title}</Typography>
                       <Typography sx={{ fontSize: 12, color: MUTED }} noWrap>
-                        {person(c.uploader) || 'Unknown uploader'} · {when(c.held_at)}
+                        {personName(c.uploader) || 'Unknown uploader'} · {whenText(c.held_at)}
                       </Typography>
                     </Box>
                   </ListItemButton>
@@ -213,12 +214,12 @@ const Review = ({ isAdmin, currentUser }) => {
                 <Box sx={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 1 }}>
                   <Typography variant="h5" fontWeight={700}>{sel.title}</Typography>
                   <Typography sx={{ color: '#FFFFFF99' }}>
-                    {[sel.game, sel.duration != null ? mmss(sel.duration) : null, `uploaded by ${person(sel.uploader) || 'unknown'}`].filter(Boolean).join(' · ')}
+                    {[sel.game, sel.duration != null ? mmss(sel.duration) : null, `uploaded by ${personName(sel.uploader) || 'unknown'}`].filter(Boolean).join(' · ')}
                   </Typography>
                   <Typography sx={{ fontSize: 14, color: '#FFFFFF99' }}>
-                    Awaiting review since {when(sel.held_at)}
+                    Awaiting review since {whenText(sel.held_at)}
                     {sel.saved_at && (
-                      <span style={{ color: '#FFB74D' }}> · last saved{person(sel.saved_by) ? ` by ${person(sel.saved_by)}` : ''} {when(sel.saved_at)}</span>
+                      <span style={{ color: '#FFB74D' }}> · last saved{personName(sel.saved_by) ? ` by ${personName(sel.saved_by)}` : ''} {whenText(sel.saved_at)}</span>
                     )}
                   </Typography>
                   <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>

@@ -10,6 +10,11 @@ export const useSpeakerEditing = (videoId, initial) => {
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
 
+  // A reloaded Clip Context (the editor closed) carries the Speakers as stored now.
+  React.useEffect(() => {
+    setSpeakers(initial || [])
+  }, [initial])
+
   React.useEffect(() => {
     let live = true
     ClipEnrichmentService.status(videoId)
