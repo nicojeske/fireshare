@@ -48,9 +48,12 @@ def suggest(embedding, candidate_ids, profiles):
     return (pid, round(score, 3)) if score >= SUGGEST_CUTOFF else None
 
 
-def _view(label, person=None, status='anonymous', score=None):
+def _view(label, person=None, status='anonymous', score=None, has_voice=False):
+    """`has_voice`: the label has a Speaker row with an embedding, i.e. a suggestion is possible.
+    Without it (a label split off or added in an editor) "no suggestion" is a fact, not a miss."""
     return {'label': label, 'name': person.name if person else None,
-            'person_id': person.id if person else None, 'status': status, 'score': score}
+            'person_id': person.id if person else None, 'status': status, 'score': score,
+            'has_voice': has_voice}
 
 
 def embed_done(video_id):
@@ -74,8 +77,9 @@ def speaker_views(video, labels):
     views = []
     for label in labels:
         row = rows.get(label)
+        voiced = bool(row is not None and row.embedding)
         if confirmed.get(label) in people:
-            views.append(_view(label, people[confirmed[label]], 'confirmed'))
+            views.append(_view(label, people[confirmed[label]], 'confirmed', has_voice=voiced))
         elif row is None:
             views.append(_view(label))
         else:
@@ -83,8 +87,8 @@ def speaker_views(video, labels):
                 profiles = centroids()
                 candidate_ids = [p.id for p in candidate_persons(video)]
             hit = suggest(row.embedding, candidate_ids, profiles)
-            views.append(_view(label, people[hit[0]], 'suggested', hit[1]) if hit and hit[0] in people
-                         else _view(label))
+            views.append(_view(label, people[hit[0]], 'suggested', hit[1], voiced) if hit and hit[0] in people
+                         else _view(label, has_voice=voiced))
     return views
 
 

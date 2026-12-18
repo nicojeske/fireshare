@@ -72,7 +72,7 @@ def test_speaker_put_on_a_corrected_clip_writes_into_the_correction(app, enriche
     r = confirm_speaker(editor, vid, "speaker_2", ana["id"])  # a split-off label has no row
     assert r.status_code == 200
     assert r.get_json() == {"label": "speaker_2", "name": "ana", "person_id": ana["id"],
-                            "status": "confirmed", "score": None}
+                            "status": "confirmed", "score": None, "has_voice": False}
     t = transcript(admin_client, vid)
     assert t["correction"]["id"] == cid and t["correction"]["saved_by"]["username"] == "editor"
     assert [w["text"] for w in t["words"]] == ["eins", "zwei", "drei", "vier"]  # words untouched
