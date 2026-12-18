@@ -52,7 +52,7 @@ class UserService {
     })
   }
 
-  // --- Upload tokens (machine credentials for the authenticated user) ---
+  // --- API tokens (machine credentials for the authenticated user) ---
   listUploadTokens() {
     return Api().get('/api/account/upload-tokens')
   }
@@ -69,7 +69,7 @@ class UserService {
     return Api().delete(`/api/account/upload-tokens/${id}`)
   }
 
-  // --- Connect an app (device-code flow that ends in an upload token) ---
+  // --- Connect an app (device-code flow that ends in an API token) ---
   getConnectRequest(code) {
     return Api().get(`/api/connect/${encodeURIComponent(code)}`)
   }

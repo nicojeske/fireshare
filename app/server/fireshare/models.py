@@ -750,7 +750,7 @@ class UploadToken(db.Model):
 
 
 class ConnectRequest(db.Model):
-    """A pending "connect an app" request: a device-code flow that ends in an upload token.
+    """A pending "connect an app" request: a device-code flow that ends in an API token.
 
     The app starts a request and polls with its device code while the owner approves
     the matching user code in the browser. Only the sha256 of the device code is

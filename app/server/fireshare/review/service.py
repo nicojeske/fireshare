@@ -103,3 +103,33 @@ def section(video):
     out['saved_by'] = correction.saved_by.mention_json() if correction and correction.saved_by else None
     out['saved_at'] = iso(correction.saved_at) if correction else None
     return out
+
+
+def queue(user):
+    """Entries for the review page: Clips awaiting review that `user` may edit, longest
+    waiting first. {video_id, title, game, duration, uploader, held_at, saved_by, saved_at}."""
+    from ..corrections.service import Correction
+    from ..models import Video, VideoGameLink
+    rows = (db.session.query(Review).filter_by(state=AWAITING).order_by(Review.at, Review.video_id).all())
+    videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_([r.video_id for r in rows])).all()}
+    corrections = {c.video_id: c for c in Correction.query.filter(Correction.video_id.in_(list(videos))).all()}
+    games = {}
+    for link in VideoGameLink.query.filter(VideoGameLink.video_id.in_(list(videos))).order_by(VideoGameLink.id):
+        games.setdefault(link.video_id, link.game.name if link.game else None)
+    out = []
+    for row in rows:
+        video = videos.get(row.video_id)
+        if video is None or not user.can_modify(video, 'edit'):
+            continue
+        correction = corrections.get(row.video_id)
+        out.append({
+            'video_id': row.video_id,
+            'title': video.info.title if video.info else None,
+            'game': games.get(row.video_id),
+            'duration': video.info.duration if video.info else None,
+            'uploader': video.uploader.mention_json() if video.uploader else None,
+            'held_at': iso(row.at),
+            'saved_by': correction.saved_by.mention_json() if correction and correction.saved_by else None,
+            'saved_at': iso(correction.saved_at) if correction else None,
+        })
+    return out

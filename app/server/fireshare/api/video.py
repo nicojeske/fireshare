@@ -34,6 +34,7 @@ from .helpers import (
     viewer_sees_private,
 )
 from .decorators import demo_restrict, require_perm
+from .upload_tokens import accepts_api_token
 
 
 def _stream_video_file(video_path):
@@ -270,6 +271,7 @@ def _rebuild_derived_async(video, paths, heights, start_time=None, end_time=None
 
 
 @api.route('/api/clips/<video_id>/context')
+@accepts_api_token
 @login_required
 def get_clip_context(video_id):
     """Member read path: a Clip's Clip Context for any logged-in user (no private/password check)."""

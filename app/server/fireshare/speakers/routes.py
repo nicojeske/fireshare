@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
+from ..api.upload_tokens import accepts_api_token
 from ..corrections import service as corrections
 from ..models import Video
 from ..persons import Person
@@ -34,6 +35,7 @@ def _video(video_id):
 
 
 @speakers_api.route('/<video_id>/speakers', methods=['GET'])
+@accepts_api_token
 @login_required
 def list_speakers(video_id):
     video = _video(video_id)
@@ -45,6 +47,7 @@ def list_speakers(video_id):
 
 
 @speakers_api.route('/<video_id>/speakers/<label>', methods=['PUT'])
+@accepts_api_token
 @login_required
 def set_speaker_person(video_id, label):
     video = _video(video_id)

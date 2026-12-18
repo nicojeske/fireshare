@@ -1,17 +1,21 @@
 import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 import { createAutosaver } from './correctionAutosave'
-import { canUndo, fromTranscript, record, startSession, toSave, undo } from './correctionModel'
+import { canUndo, fromTranscript, record, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
 
 export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by a forced re-run). The editor reloaded the current Transcript; your last edit was not saved.'
 
-// Editor state for one Clip: loads its Clip Context, keeps the session (doc + undo) and
-// autosaves every edit as a whole Correction. A reset refusal reloads the Clip and sets `notice`.
-// -> {ctx, doc, loadError, save: {status, error, correctionId}, notice, apply(op), undo(), canUndo, close()}
+// Editor state for one Clip: loads its Clip Context and the Persons, keeps the session (doc +
+// undo) and stores every edit. On a Clip with no Correction, naming Speakers goes through the
+// Speaker route; the first word or Speaker-label edit starts a Correction, and from then on every
+// edit autosaves as the whole Correction. A reset refusal reloads the Clip and sets `notice`.
+// -> {ctx, doc, persons, suggestions, loadError, save: {status, error, correctionId}, notice,
+//     apply(op), undo(), canUndo, close(), review, setReviewed(on), revert()}
 export const useCorrectionEditor = (videoId) => {
   const [ctx, setCtx] = React.useState(null)
+  const [persons, setPersons] = React.useState([])
   const [loadError, setLoadError] = React.useState(null)
   const [session, setSession] = React.useState(null)
   const [save, setSave] = React.useState({ status: 'idle', error: null, correctionId: null })
@@ -21,14 +25,24 @@ export const useCorrectionEditor = (videoId) => {
   const [reviewError, setReviewError] = React.useState(null)
   const sessionRef = React.useRef(null)
   const saverRef = React.useRef(null)
+  const startedRef = React.useRef(false) // a Correction save was asked for since the last load
+  const namesRef = React.useRef({ queue: Promise.resolve(), pending: 0 })
   const alive = React.useRef(true)
+
+  // The server reopens a reviewed/skipped Clip when an edit or a name is stored.
+  const reopen = () =>
+    setReview((r) => (r && (r.state === 'reviewed' || r.state === 'skipped') ? { ...r, state: 'awaiting_review', by: null, automatic: false } : r))
 
   const load = React.useCallback(() => {
     if (saverRef.current) saverRef.current.dispose()
+    ClipEnrichmentService.speakers(videoId)
+      .then((r) => alive.current && setPersons(r.data.persons || []))
+      .catch(() => {})
     ClipEnrichmentService.context(videoId)
       .then((r) => {
         if (!alive.current) return
         const c = r.data
+        startedRef.current = false
         const s = startSession(fromTranscript(c.transcript))
         const correctionId = (c.transcript && c.transcript.correction && c.transcript.correction.id) || null
         sessionRef.current = s
@@ -39,8 +53,7 @@ export const useCorrectionEditor = (videoId) => {
           onChange: (st) => {
             if (!alive.current) return
             setSave({ status: st.status, error: st.error, correctionId: st.correctionId })
-            // The server reopens a reviewed/skipped Clip when an edit is stored.
-            if (st.status === 'saved') setReview((r) => (r && (r.state === 'reviewed' || r.state === 'skipped') ? { ...r, state: 'awaiting_review', by: null, automatic: false } : r))
+            if (st.status === 'saved') reopen()
           },
           onReset: () => {
             if (!alive.current) return
@@ -68,8 +81,8 @@ export const useCorrectionEditor = (videoId) => {
   // Leaving the page with an edit not yet stored asks first.
   React.useEffect(() => {
     const onUnload = (e) => {
-      if (saverRef.current && saverRef.current.dirty()) {
-        saverRef.current.flush()
+      if (namesRef.current.pending || (saverRef.current && saverRef.current.dirty())) {
+        if (saverRef.current) saverRef.current.flush()
         e.preventDefault()
         e.returnValue = ''
       }
@@ -78,10 +91,37 @@ export const useCorrectionEditor = (videoId) => {
     return () => window.removeEventListener('beforeunload', onUnload)
   }, [])
 
-  const commit = (next) => {
+  // Names-only edits, one PUT per Speaker, in order.
+  const sendNames = (names) => {
+    const n = namesRef.current
+    for (const [label, personId] of Object.entries(names)) {
+      n.pending += 1
+      setSave((s) => ({ ...s, status: 'saving', error: null }))
+      n.queue = n.queue
+        .then(() => ClipEnrichmentService.setSpeakerPerson(videoId, label, personId))
+        .then(
+          () => {
+            n.pending -= 1
+            if (!alive.current) return
+            reopen()
+            if (!n.pending) setSave((s) => (s.status === 'error' ? s : { ...s, status: 'saved' }))
+          },
+          (err) => {
+            n.pending -= 1
+            if (alive.current) setSave((s) => ({ ...s, status: 'error', error: err.response?.data?.error || 'Could not name the Speaker.' }))
+          },
+        )
+    }
+  }
+
+  const commit = (next, prevDoc) => {
     sessionRef.current = next
     setSession(next)
-    saverRef.current.edit(toSave(next.doc))
+    const saver = saverRef.current
+    const route = saveRoute(prevDoc, next.doc, startedRef.current || Boolean(saver.state().correctionId))
+    if (route.via === 'speakers') return sendNames(route.names)
+    startedRef.current = true
+    saver.edit(toSave(next.doc))
   }
 
   // apply(op): op(doc) -> next doc, run on the latest doc; recorded for undo and autosaved.
@@ -89,21 +129,24 @@ export const useCorrectionEditor = (videoId) => {
     const s = sessionRef.current
     if (!s) return
     const next = record(s, op(s.doc))
-    if (next !== s) commit(next)
+    if (next !== s) commit(next, s.doc)
   }, [])
 
   const undoLast = React.useCallback(() => {
     const s = sessionRef.current
-    if (s && canUndo(s)) commit(undo(s))
+    if (s && canUndo(s)) commit(undo(s), s.doc)
   }, [])
 
   // Send a waiting edit now; resolves once it is stored (or refused).
   const close = React.useCallback(() => {
     const saver = saverRef.current
-    if (!saver) return Promise.resolve()
+    const names = namesRef.current.queue
+    if (!saver) return names
     saver.flush()
-    return saver.settled()
+    return Promise.all([saver.settled(), names])
   }, [])
+
+  const suggestions = React.useMemo(() => suggestionsOf(ctx && ctx.transcript), [ctx])
 
   // Review actions: each resolves the server's new `review` section. Edits are stored first.
   const reviewAction = React.useCallback(
@@ -116,6 +159,7 @@ export const useCorrectionEditor = (videoId) => {
           saver.flush()
           await saver.settled()
         }
+        await namesRef.current.queue
         await call()
         return true
       } catch (err) {
@@ -153,6 +197,8 @@ export const useCorrectionEditor = (videoId) => {
     setReviewed,
     revert,
     doc: session ? session.doc : null,
+    persons,
+    suggestions,
     loadError,
     save,
     notice,

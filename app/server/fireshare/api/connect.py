@@ -1,4 +1,4 @@
-"""Connect an app: a device-code flow that ends in an upload token.
+"""Connect an app: a device-code flow that ends in an API token.
 
 Why this exists: an app such as SteamReplay cannot sign in for a user who logs in
 with Discord, and asking them to create and paste a token is the step people get
@@ -8,9 +8,9 @@ the user is already signed in, and polls until they allow it.
 The shape, and why:
 
 * The app holds a long random device code and the user sees a short user code.
-  Only the sha256 of the device code is stored, like an upload token, so a copy of
+  Only the sha256 of the device code is stored, like an API token, so a copy of
   the database cannot collect anybody's token.
-* Approving records who approved. The upload token is minted when the app collects
+* Approving records who approved. The API token is minted when the app collects
   it, after re-checking the account, so the raw secret is never stored and exists
   in exactly one response.
 * A request lives ten minutes and is collected once. The page names the app and
@@ -184,7 +184,7 @@ def connect_deny(user_code):
 @api.route('/api/connect/token', methods=['POST'])
 @json_body
 def connect_collect():
-    """The app's poll. Mints the upload token on the first poll after approval."""
+    """The app's poll. Mints the API token on the first poll after approval."""
     client_ip = get_client_ip()
     wait = _throttle_retry_after(client_ip)
     if wait:
@@ -196,7 +196,7 @@ def connect_collect():
         return jsonify({'error': 'device_code is required.'}), 400
     req = ConnectRequest.query.filter_by(device_code_hash=_hash(device_code)).first()
     if not req:
-        # Counted like a bad upload token: guessing device codes is guessing tokens.
+        # Counted like a bad API token: guessing device codes is guessing tokens.
         _throttle_record_failure(client_ip)
         return jsonify({'status': 'expired'})
     if req.status == 'claimed' or _expired(req):

@@ -1,4 +1,4 @@
-"""Upload tokens: long-lived credentials that let external tools upload media.
+"""API tokens: long-lived credentials that let external tools upload media.
 
 The shape of the feature, and why:
 
@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response
+from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
 from .. import db, logger
@@ -53,7 +53,7 @@ from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
                      _positive_int, _reject_duplicate, _reject_non_video)
 
-# Identifies a Fireshare upload token on sight, the way `ghp_` does for GitHub.
+# Identifies a Fireshare API token on sight, the way `ghp_` does for GitHub.
 # Secret scanners and log filters can key on it, and a user who pastes the wrong
 # credential into a config file can tell at a glance.
 TOKEN_PREFIX = 'fsk_'
@@ -161,7 +161,7 @@ def _clean_token_name(value):
     return cleaned[:TOKEN_NAME_MAX_LENGTH] or None
 
 
-TOKEN_LIMIT_MESSAGE = (f'You already have {MAX_TOKENS_PER_USER} upload tokens. '
+TOKEN_LIMIT_MESSAGE = (f'You already have {MAX_TOKENS_PER_USER} API tokens. '
                        'Delete one before creating another.')
 
 
@@ -185,7 +185,7 @@ def mint_token(user, name):
     )
     db.session.add(token)
     db.session.commit()
-    logger.info(f"User '{user.username}' created upload token {token.prefix}")
+    logger.info(f"User '{user.username}' created API token {token.prefix}")
     return {**token.json(), 'secret': raw}
 
 
@@ -203,11 +203,12 @@ def _token_from_request():
     return (request.headers.get('X-Fireshare-Token') or '').strip() or None
 
 
-def _resolve_token(raw):
+def _resolve_token(raw, require_upload=True):
     """Return (token, user) for a presented secret, or (None, None).
 
     The lookup is by hash, so nothing here compares secrets byte by byte, and an
-    unknown token costs one indexed read.
+    unknown token costs one indexed read. The upload routes need the owner to hold
+    `upload`; the Transcript and review routes (`accepts_api_token`) do not.
     """
     if not raw or len(raw) > 512:
         return None, None
@@ -215,7 +216,7 @@ def _resolve_token(raw):
     if not token:
         return None, None
     user = db.session.get(User, token.user_id)
-    if not user or user.disabled or not user.can(P.UPLOAD):
+    if not user or user.disabled or (require_upload and not user.can(P.UPLOAD)):
         return None, None
     return token, user
 
@@ -229,11 +230,11 @@ def _note_token_use(token):
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        logger.warning(f"Could not record use of upload token {token.id}: {e}")
+        logger.warning(f"Could not record use of API token {token.id}: {e}")
 
 
 def upload_token_required(f):
-    """Authenticate the caller by upload token, or reject with 401.
+    """Authenticate the caller by API token, or reject with 401.
 
     The decorated view receives `token_user` as a keyword argument. It is the live
     User row, re-read on every request, so the owner's current permissions govern
@@ -246,7 +247,7 @@ def upload_token_required(f):
         if wait:
             return Response(
                 status=429,
-                response='Too many invalid upload tokens. Try again later.',
+                response='Too many invalid API tokens. Try again later.',
                 headers={'Retry-After': str(wait)},
             )
 
@@ -254,7 +255,7 @@ def upload_token_required(f):
         if not raw:
             return Response(
                 status=401,
-                response='An upload token is required. Send it as "Authorization: Bearer <token>".',
+                response='An API token is required. Send it as "Authorization: Bearer <token>".',
                 headers={'WWW-Authenticate': 'Bearer realm="fireshare-upload"'},
             )
 
@@ -264,13 +265,62 @@ def upload_token_required(f):
             # disabled account alike: the difference is not the caller's business
             # and telling them would confirm which tokens exist.
             _throttle_record_failure(client_ip)
-            logger.warning(f"Rejected an upload token presented from {client_ip}")
-            return Response(status=401, response='Invalid upload token.')
+            logger.warning(f"Rejected an API token presented from {client_ip}")
+            return Response(status=401, response='Invalid API token.')
 
         _throttle_clear(client_ip)
         _note_token_use(token)
         kwargs['token_user'] = user
         return f(*args, **kwargs)
+    return decorated
+
+
+def accepts_api_token(f):
+    """Let a session route also answer a caller who presents an API token (`fsk_`).
+
+    Put it directly under `@route` and above `@login_required`. A request carrying a
+    token is judged by the token alone, whatever session it also has: the owner becomes
+    `current_user` for that one request (no session is started), so the view and
+    everything it calls act as the owner. The token does not need the `upload`
+    permission here. On a route with a `video_id` it needs the owner's
+    `can_modify(clip, 'edit')`, re-read on every call, for reads as well as writes.
+    A request without a token falls through to the session check untouched.
+
+    Only routes that carry this decorator accept a token; every other route, forced
+    re-run and Skip review included, authenticates by session and refuses it.
+    """
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        raw = _token_from_request()
+        if raw is None:
+            return f(*args, **kwargs)
+        client_ip = get_client_ip()
+        wait = _throttle_retry_after(client_ip)
+        if wait:
+            response = jsonify(error='Too many invalid API tokens. Try again later.')
+            response.status_code = 429
+            response.headers['Retry-After'] = str(wait)
+            return response
+        token, user = _resolve_token(raw, require_upload=False)
+        if not user:
+            _throttle_record_failure(client_ip)
+            logger.warning(f"Rejected an API token presented from {client_ip}")
+            response = jsonify(error='Invalid API token.')
+            response.status_code = 401
+            response.headers['WWW-Authenticate'] = 'Bearer realm="fireshare"'
+            return response
+        _throttle_clear(client_ip)
+        _note_token_use(token)
+        g._login_user = user
+        video_id = kwargs.get('video_id')
+        if video_id is not None:
+            video = Video.query.filter_by(video_id=video_id).first()
+            if video is None:
+                return jsonify(error='Clip not found.'), 404
+            if not user.can_modify(video, 'edit'):
+                return jsonify(error='You can only edit your own uploads.'), 403
+        return f(*args, **kwargs)
+    decorated.accepts_api_token = True
     return decorated
 
 
@@ -286,7 +336,7 @@ def _owned_token_or_404(token_id):
     """
     token = UploadToken.query.filter_by(id=token_id, user_id=current_user.id).first()
     if not token:
-        return None, (jsonify({'error': 'Upload token not found.'}), 404)
+        return None, (jsonify({'error': 'API token not found.'}), 404)
     return token, None
 
 
@@ -304,7 +354,7 @@ def list_upload_tokens():
 @require_perm(P.UPLOAD)
 @json_body
 def create_upload_token():
-    name = _clean_token_name(request.json_body.get('name')) or 'Upload token'
+    name = _clean_token_name(request.json_body.get('name')) or 'API token'
 
     if token_limit_reached(current_user):
         return jsonify({'error': TOKEN_LIMIT_MESSAGE}), 400
@@ -343,7 +393,7 @@ def regenerate_upload_token(token_id):
     # history. Clearing this keeps "last used" honest about the new one.
     token.last_used_at = None
     db.session.commit()
-    logger.info(f"User '{current_user.username}' regenerated upload token {token.id} as {token.prefix}")
+    logger.info(f"User '{current_user.username}' regenerated API token {token.id} as {token.prefix}")
 
     return jsonify({'token': {**token.json(), 'secret': raw}})
 
@@ -357,7 +407,7 @@ def delete_upload_token(token_id):
     prefix = token.prefix
     db.session.delete(token)
     db.session.commit()
-    logger.info(f"User '{current_user.username}' deleted upload token {prefix}")
+    logger.info(f"User '{current_user.username}' deleted API token {prefix}")
     return jsonify({'deleted': True})
 
 
@@ -727,14 +777,14 @@ def token_self_revoke(token_user):
     token, _ = _resolve_token(_token_from_request())
     db.session.delete(token)
     db.session.commit()
-    logger.info(f"User '{token_user.username}' revoked upload token {token.prefix} from the client")
+    logger.info(f"User '{token_user.username}' revoked API token {token.prefix} from the client")
     return jsonify({'deleted': True})
 
 
 def _offerable_tags(user):
     """The tags an upload from this account may be offered, by name.
 
-    /api/tags cannot serve an upload tool. It does not recognise upload tokens,
+    /api/tags cannot serve an upload tool. It does not recognise API tokens,
     so it answers them as it would an anonymous visitor: only tags already on a
     public video. A tag created a moment ago is on nothing yet, and it is
     exactly the one somebody setting up a folder has come to choose.

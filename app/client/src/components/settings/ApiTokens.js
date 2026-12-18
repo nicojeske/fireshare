@@ -50,7 +50,7 @@ const ApiTokens = () => {
       setTokens(data.tokens || [])
     } catch (err) {
       setTokens([])
-      setAlert({ open: true, type: 'error', message: 'Failed to load API tokens.' })
+      setAlert({ open: true, type: 'error', message: 'Failed to load library tokens.' })
     }
   }, [])
 
@@ -102,7 +102,7 @@ const ApiTokens = () => {
 
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
         <KeyIcon sx={{ color: '#66B2FF' }} />
-        <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Read-only API Tokens</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Library Tokens (read-only)</Typography>
       </Stack>
 
       <Typography sx={{ ...helperTextSx, maxWidth: 560, mb: 2 }}>
@@ -115,7 +115,7 @@ const ApiTokens = () => {
       ) : (
         <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
           {tokens.length === 0 && (
-            <Typography sx={{ ...helperTextSx, fontStyle: 'italic' }}>There are no API tokens yet.</Typography>
+            <Typography sx={{ ...helperTextSx, fontStyle: 'italic' }}>There are no library tokens yet.</Typography>
           )}
 
           {tokens.map((token) => (
@@ -163,7 +163,7 @@ const ApiTokens = () => {
       )}
 
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} PaperProps={{ sx: dialogPaperSx }} maxWidth="xs" fullWidth>
-        <DialogTitle sx={dialogTitleSx}>Create a read-only API token</DialogTitle>
+        <DialogTitle sx={dialogTitleSx}>Create a library token (read-only)</DialogTitle>
         <DialogContent>
           <Typography sx={helperTextSx}>Name it after the machine that will use it, so you know which one to revoke.</Typography>
           <TextField
@@ -195,7 +195,7 @@ const ApiTokens = () => {
       </Dialog>
 
       <Dialog open={Boolean(revealed)} onClose={() => setRevealed(null)} PaperProps={{ sx: dialogPaperSx }} maxWidth="sm" fullWidth>
-        <DialogTitle sx={dialogTitleSx}>Your new API token</DialogTitle>
+        <DialogTitle sx={dialogTitleSx}>Your new library token</DialogTitle>
         <DialogContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
             <Chip label="Shown once" color="warning" size="small" sx={{ fontWeight: 700 }} />
