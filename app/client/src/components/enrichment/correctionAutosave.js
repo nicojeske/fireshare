@@ -17,6 +17,14 @@ export const createAutosaver = ({ send, correctionId = null, delay = 1500, onCha
   let timer = null
   let inFlight = false
   let state = { status: 'idle', error: null, correctionId: id }
+  let waiters = []
+
+  const idle = () => !inFlight && !waiting
+  const notify = () => {
+    if (!idle()) return
+    waiters.forEach((resolve) => resolve(state))
+    waiters = []
+  }
 
   const set = (patch) => {
     state = { ...state, ...patch, correctionId: id }
@@ -24,6 +32,7 @@ export const createAutosaver = ({ send, correctionId = null, delay = 1500, onCha
   }
 
   const fire = () => {
+    if (timer) clearTimeout(timer)
     timer = null
     if (inFlight || !waiting || state.status === 'reset') return
     const body = { extends: id, ...waiting }
@@ -38,6 +47,7 @@ export const createAutosaver = ({ send, correctionId = null, delay = 1500, onCha
           set({ status: 'pending' })
           fire()
         } else set({ status: 'saved' })
+        notify()
       },
       (err) => {
         inFlight = false
@@ -46,6 +56,7 @@ export const createAutosaver = ({ send, correctionId = null, delay = 1500, onCha
           set({ status: 'reset', error: refusalMessage(err) })
           onReset()
         } else set({ status: 'error', error: refusalMessage(err) })
+        notify()
       },
     )
   }
@@ -61,9 +72,10 @@ export const createAutosaver = ({ send, correctionId = null, delay = 1500, onCha
     },
     // Send a waiting edit now (the editor is closing).
     flush() {
-      if (timer) clearTimeout(timer)
       fire()
     },
+    // Resolves with the state once nothing is waiting or in flight (call flush() first).
+    settled: () => (idle() ? Promise.resolve(state) : new Promise((resolve) => waiters.push(resolve))),
     state: () => state,
     // True while an edit is not yet stored.
     dirty: () => Boolean(waiting) || inFlight,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildTurns, canUndo, editWord, fromTranscript, record, startSession, toSave, undo } from './correctionModel'
+import { buildTurns, canUndo, currentWordId, editWord, fromTranscript, record, startSession, toSave, undo } from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -104,5 +104,16 @@ describe('session undo', () => {
     const s = startSession(doc)
     expect(record(s, editWord(s.doc, 'w0', 'hello'))).toBe(s)
     expect(canUndo(s)).toBe(false)
+  })
+})
+
+describe('currentWordId', () => {
+  it('is the last word that has started, until 1 s after it ends', () => {
+    expect(currentWordId(doc.words, -1)).toBe(null)
+    expect(currentWordId(doc.words, 0.55)).toBe('w0')
+    expect(currentWordId(doc.words, 0.6)).toBe('w1')
+    expect(currentWordId(doc.words, 1.9)).toBe('w1')
+    expect(currentWordId(doc.words, 2.1)).toBe(null)
+    expect(currentWordId(doc.words, 3.2)).toBe('w2')
   })
 })

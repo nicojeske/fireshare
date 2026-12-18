@@ -94,3 +94,20 @@ export const canUndo = (session) => session.history.length > 0
 
 export const undo = (session) =>
   canUndo(session) ? { doc: session.history[session.history.length - 1], history: session.history.slice(0, -1) } : session
+
+const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
+
+// Id of the word being spoken at source second t, or null (before the first word, in a pause).
+export const currentWordId = (words, t) => {
+  let lo = 0
+  let hi = words.length - 1
+  let found = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (words[mid].start <= t) {
+      found = mid
+      lo = mid + 1
+    } else hi = mid - 1
+  }
+  return found >= 0 && t <= words[found].end + HIGHLIGHT_GRACE_S ? words[found].id : null
+}
