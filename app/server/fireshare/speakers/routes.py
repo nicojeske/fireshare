@@ -3,14 +3,18 @@
 GET  /api/clips/<video_id>/speakers            -> {speakers: [view], persons: [{id, name}]}
 PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> view
 A view is {label, name, person_id, status: confirmed|suggested|anonymous, score}.
+Labels are those of the effective Transcript (the Correction's, if the Clip has one).
 PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
-needs edit rights on the Clip (edit_own / edit_any), like the other clip edits.
+needs edit rights on the Clip (edit_own / edit_any), like the other clip edits. On a Clip
+with a Correction it writes the Person into the Correction as a save (who and when) and
+leaves the Speaker rows alone; otherwise it sets the Speaker row's Person.
+404 for an unknown Clip, label or Person.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
-from ..enrichment.models import DONE, EnrichmentStep
+from ..corrections import service as corrections
 from ..models import Video
 from ..persons import Person
 from . import Speaker
@@ -20,8 +24,7 @@ speakers_api = Blueprint('speakers_api', __name__, url_prefix='/api/clips')
 
 
 def _labels(video_id):
-    row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe', status=DONE).first()
-    return list((row.output or {}).get('speakers', [])) if row else []
+    return list((corrections.effective_transcript(video_id) or {}).get('speakers', []))
 
 
 def _video(video_id):
@@ -47,9 +50,6 @@ def set_speaker_person(video_id, label):
         return jsonify(error='Clip not found.'), 404
     if not current_user.can_modify(video, 'edit'):
         return jsonify(error='You can only edit your own uploads.'), 403
-    row = Speaker.query.filter_by(video_id=video_id, label=label).first()
-    if row is None:
-        return jsonify(error='Speaker not found.'), 404
     data = request.get_json(silent=True) or {}
     person_id = data.get('person_id')
     person = None
@@ -58,5 +58,13 @@ def set_speaker_person(video_id, label):
             and not isinstance(person_id, bool) else None
         if person is None:
             return jsonify(error='Person not found.'), 404
-    set_person(row, person)
+    correction = corrections.get(video_id)
+    if correction is not None:
+        if not corrections.name_speaker(correction, label, person, current_user):
+            return jsonify(error='Speaker not found.'), 404
+    else:
+        row = Speaker.query.filter_by(video_id=video_id, label=label).first()
+        if row is None:
+            return jsonify(error='Speaker not found.'), 404
+        set_person(row, person)
     return jsonify(speaker_views(video, [label])[0])

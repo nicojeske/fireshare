@@ -5,6 +5,7 @@ All functions need an app context. Suggestions are computed at read time, never 
 import math
 
 from .. import db
+from ..corrections import Correction
 from ..enrichment.models import DONE, EnrichmentStep
 from ..persons import Person, candidate_persons
 from . import CONFIRMED, Speaker, VoiceSample
@@ -57,19 +58,26 @@ def embed_done(video_id):
 
 
 def speaker_views(video, labels):
-    """One view per Scribe label: confirmed Person, suggested Person with score, or
-    anonymous. A confirmation shows as soon as the Speaker exists (Scribe creates it);
-    a suggestion needs the embedding `embed` adds."""
+    """One view per label: confirmed Person, suggested Person with score, or anonymous.
+    On a Clip with a Correction the Persons come from the Correction, never from Speaker
+    rows; otherwise a confirmation shows as soon as the Speaker exists (Scribe creates it).
+    A suggestion needs the embedding `embed` adds to the Speaker row with that label, so a
+    label without a row (split off or added in an editor) never has one."""
     rows = {s.label: s for s in Speaker.query.filter_by(video_id=video.video_id)}
     people = {p.id: p for p in Person.query.all()}
+    correction = Correction.query.filter_by(video_id=video.video_id).first()
+    if correction is not None:
+        confirmed = dict(correction.persons or {})
+    else:
+        confirmed = {label: row.person_id for label, row in rows.items()}
     profiles = candidate_ids = None
     views = []
     for label in labels:
         row = rows.get(label)
-        if row is None:
+        if confirmed.get(label) in people:
+            views.append(_view(label, people[confirmed[label]], 'confirmed'))
+        elif row is None:
             views.append(_view(label))
-        elif row.person_id in people:
-            views.append(_view(label, people[row.person_id], 'confirmed'))
         else:
             if profiles is None:
                 profiles = centroids()
@@ -96,14 +104,16 @@ def replace_speakers(video_id, new):
     A new Speaker inherits the confirmed Person of the old Speaker whose spans cover at
     least 50% of its own (`overlap.best_match`); the old sample moves to it (or, when
     that old Speaker was already claimed, a fresh confirmed sample is taken). Every other
-    old Speaker is deleted; its samples stay with a null source Speaker."""
+    old Speaker is deleted; its samples stay with a null source Speaker. On a Clip with a
+    Correction nothing carries over: its Persons live in the Correction."""
+    corrected = Correction.query.filter_by(video_id=video_id).first() is not None
     old = {s.id: s for s in Speaker.query.filter_by(video_id=video_id)}
     old_spans = {i: [tuple(x) for x in s.spans or []] for i, s in old.items()}
     old_person = {i: s.person_id for i, s in old.items()}
     inherit = {}  # new label -> old speaker id
     for label, data in new.items():
         match = best_match([tuple(x) for x in data['spans']], old_spans, MATCH_THRESHOLD)
-        if match is not None and old_person[match] is not None:
+        if not corrected and match is not None and old_person[match] is not None:
             inherit[label] = match
     samples = {}
     if old:
