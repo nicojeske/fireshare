@@ -1,10 +1,10 @@
-"""Read-only API tokens for the library read API (admin-managed, fork-only).
+"""Read-only library tokens for the library read API (admin-managed, fork-only).
 
-Built like upload tokens (api/upload_tokens.py): sha256 at rest, secret shown once,
+Built like API tokens (api/upload_tokens.py): sha256 at rest, secret shown once,
 per-IP failure throttle. They use their own `fsr_` prefix and their own table, so
-an upload token (`fsk_`) is never found here and a read-only token is never found
+an API token (`fsk_`) is never found here and a read-only token is never found
 by the upload routes. A token is only understood by `library_api.auth`; every other
-route authenticates by session or upload token and so refuses it.
+route authenticates by session or API token and so refuses it.
 """
 import hashlib
 import secrets
@@ -53,7 +53,7 @@ class ApiToken(db.Model):
         }
 
 
-# --- failed-token throttle (own bucket, like upload tokens) -----------------
+# --- failed-token throttle (own bucket, like API tokens) -----------------
 
 _WINDOW_SECONDS = 300
 _MAX_FAILURES = 30
@@ -127,7 +127,7 @@ def _note_use(token):
         db.session.commit()
     except Exception as e:
         db.session.rollback()
-        logger.warning(f'Could not record use of API token {token.id}: {e}')
+        logger.warning(f'Could not record use of library token {token.id}: {e}')
 
 
 def _error(message, status):
@@ -153,7 +153,7 @@ def bearer_authenticator():
         token = ApiToken.query.filter_by(token_hash=_hash(raw)).first()
     if token is None or token.revoked_at is not None:
         _record_failure(ip)
-        return _error('Invalid API token', 401)
+        return _error('Invalid library token', 401)
     _clear(ip)
     _note_use(token)
     return True
@@ -181,7 +181,7 @@ def create_token():
                      created_by=current_user.id, created_at=utcnow())
     db.session.add(token)
     db.session.commit()
-    logger.info(f"User '{current_user.username}' created API token {token.prefix}")
+    logger.info(f"User '{current_user.username}' created library token {token.prefix}")
     return jsonify({'token': {**token.json(), 'secret': raw}}), 201
 
 
@@ -190,9 +190,9 @@ def create_token():
 def revoke_token(token_id):
     token = db.session.get(ApiToken, token_id)
     if token is None:
-        return jsonify(error='API token not found.'), 404
+        return jsonify(error='Library token not found.'), 404
     if token.revoked_at is None:
         token.revoked_at = utcnow()
         db.session.commit()
-        logger.info(f"User '{current_user.username}' revoked API token {token.prefix}")
+        logger.info(f"User '{current_user.username}' revoked library token {token.prefix}")
     return jsonify({'token': token.json()})

@@ -15,6 +15,7 @@ Both need edit rights on the Clip (edit_own / edit_any): 403 otherwise, 404 for 
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
+from ..api.upload_tokens import accepts_api_token
 from ..models import Video
 from . import service
 
@@ -34,6 +35,7 @@ def _editable(video_id):
 
 
 @corrections_api.route('/<video_id>/correction', methods=['PUT'])
+@accepts_api_token
 @login_required
 def save_correction(video_id):
     video, error = _editable(video_id)
@@ -58,6 +60,7 @@ def save_correction(video_id):
 
 
 @corrections_api.route('/<video_id>/correction', methods=['DELETE'])
+@accepts_api_token
 @login_required
 def revert_correction(video_id):
     video, error = _editable(video_id)

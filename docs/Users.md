@@ -230,9 +230,9 @@ ID. The access token is revoked straight after sign-in.
 Membership and the required role are checked at every sign-in. A Discord session
 also expires after 24 hours, which forces a fresh check (one click if they're still
 a member). With **Disable the account when someone leaves** ticked, a failed check
-disables the account. That also stops its upload tokens, and an admin has to
+disables the account. That also stops its API tokens, and an admin has to
 re-enable it. Without it, sign-in is refused but the account stays enabled, so its
-upload tokens keep working until it is disabled by hand.
+API tokens keep working until it is disabled by hand.
 
 ## LDAP has been removed
 

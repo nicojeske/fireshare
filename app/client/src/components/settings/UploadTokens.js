@@ -26,7 +26,7 @@ import SnackbarAlert from '../alert/SnackbarAlert'
 import { dialogPaperSx, dialogTitleSx, inputSx, helperTextSx, rowBoxSx } from '../../common/modalStyles'
 
 const NAME_MAX = 64
-const DOCS_URL = 'https://github.com/fireshare-app/fireshare/blob/main/docs/UploadTokens.md'
+const DOCS_URL = 'https://github.com/nicojeske/fireshare/blob/main/docs/ApiTokens.md'
 const FIRESYNC_URL = 'https://github.com/fireshare-app/firesync/releases'
 
 // Matches the external links in the Settings panes.
@@ -62,7 +62,7 @@ const UploadTokens = () => {
       if (data.max_tokens) setMaxTokens(data.max_tokens)
     } catch (err) {
       setTokens([])
-      setAlert({ open: true, type: 'error', message: 'Failed to load upload tokens.' })
+      setAlert({ open: true, type: 'error', message: 'Failed to load API tokens.' })
     }
   }, [])
 
@@ -82,7 +82,7 @@ const UploadTokens = () => {
   const handleCreate = async () => {
     setBusy(true)
     try {
-      const { data } = await UserService.createUploadToken(name.trim() || 'Upload token')
+      const { data } = await UserService.createUploadToken(name.trim() || 'API token')
       setCreateOpen(false)
       setName('')
       setRevealed({ ...data.token, isNew: true })
@@ -129,11 +129,11 @@ const UploadTokens = () => {
 
       <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
         <TerminalIcon sx={{ color: '#66B2FF' }} />
-        <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Upload Tokens</Typography>
+        <Typography sx={{ fontSize: 15, fontWeight: 700 }}>API Tokens</Typography>
       </Stack>
 
       <Typography sx={{ ...helperTextSx, maxWidth: 560, mb: 2 }}>
-        Let a script or another tool upload videos and images on your behalf, without your password.{' '}
+        Let a script or another tool, such as SteamReplay, upload videos and images and read and correct their transcripts on your behalf, without your password.{' '}
         <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" style={docsLinkStyle}>
           Read the documentation
         </a>
@@ -182,7 +182,7 @@ const UploadTokens = () => {
         <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
           {tokens.length === 0 && (
             <Typography sx={{ ...helperTextSx, fontStyle: 'italic' }}>
-              You have no upload tokens yet.
+              You have no API tokens yet.
             </Typography>
           )}
 
@@ -253,7 +253,7 @@ const UploadTokens = () => {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle sx={dialogTitleSx}>Create an upload token</DialogTitle>
+        <DialogTitle sx={dialogTitleSx}>Create an API token</DialogTitle>
         <DialogContent>
           <Typography sx={helperTextSx}>
             Name it after the tool or machine that will use it, so you know which one to revoke later.
@@ -295,7 +295,7 @@ const UploadTokens = () => {
         fullWidth
       >
         <DialogTitle sx={dialogTitleSx}>
-          {revealed?.isNew ? 'Your new upload token' : 'Your regenerated upload token'}
+          {revealed?.isNew ? 'Your new API token' : 'Your regenerated API token'}
         </DialogTitle>
         <DialogContent>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
@@ -382,7 +382,7 @@ const UploadTokens = () => {
         <DialogContent>
           <Typography sx={helperTextSx}>
             {confirmAction?.type === 'delete'
-              ? `Anything using "${confirmAction?.token?.name}" will stop being able to upload immediately. This cannot be undone.`
+              ? `Anything using "${confirmAction?.token?.name}" will stop working immediately. This cannot be undone.`
               : `"${confirmAction?.token?.name}" gets a new secret and the old one stops working immediately. You will need to update whatever uses it.`}
           </Typography>
         </DialogContent>
