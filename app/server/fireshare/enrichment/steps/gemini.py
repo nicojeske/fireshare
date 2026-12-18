@@ -122,7 +122,6 @@ def rerun_if_transcript_changed(video_id):
     Pending, running and failed steps are left alone: they read the Transcript as it is when
     they run. The caller commits."""
     from ...corrections.service import effective_transcript
-    from ..admin import _reset
     from ..models import DONE
     row = EnrichmentStep.query.filter_by(video_id=video_id, step='gemini', status=DONE).first()
     if row is None:
@@ -132,7 +131,7 @@ def rerun_if_transcript_changed(video_id):
         scribe = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe', status=DONE).first()
         read = transcript_fingerprint(scribe.output if scribe else None)
     if transcript_fingerprint(effective_transcript(video_id)) != read:
-        _reset(row)
+        row.reset()
 
 
 def rerun_if_stale_after_run(video_id):

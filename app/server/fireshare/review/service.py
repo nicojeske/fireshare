@@ -4,7 +4,7 @@ All functions need an app context. Functions that say "stage" leave the commit t
 """
 from .. import db
 from ..clock import iso, utcnow
-from . import AWAITING, REVIEWED, SKIPPED, Review, settings
+from . import AWAITING, HELD, REVIEWED, SKIPPED, Review, settings
 
 
 def get(video_id):
@@ -15,7 +15,7 @@ def hold(video_id):
     """Stage: a new Clip will be held for review once its scribe step is done. No marker
     while the admin setting is off."""
     if settings.hold_enabled() and get(video_id) is None:
-        db.session.add(Review(video_id=video_id, state=None))
+        db.session.add(Review(video_id=video_id, state=HELD))
 
 
 def _set(video_id, state, user=None):
@@ -36,7 +36,7 @@ def scribe_done(video_id, output):
     row = get(video_id)
     if row is None:
         return
-    if row.state is None:
+    if row.held:
         _set(video_id, AWAITING if output.get('words') else SKIPPED)
     elif row.state == AWAITING and not output.get('words'):
         _set(video_id, SKIPPED)
@@ -98,24 +98,22 @@ def delete_for_video(video_id):
 def section(video):
     """Clip Context `review`: {state, by, at, automatic, saved_by, saved_at}; `state` None
     for a Clip with no Review state. saved_by/saved_at are the Correction's last save."""
-    from ..corrections.service import get as get_correction
+    from ..corrections.service import get as get_correction, saved
     row = get(video.video_id)
-    if row is None or row.state is None:
+    if row is None or row.held:  # no Review state
         out = {'state': None, 'by': None, 'at': None, 'automatic': False}
     else:
         out = {'state': row.state, 'by': row.by.mention_json() if row.by else None,
                'at': iso(row.at), 'automatic': row.automatic}
     correction = get_correction(video.video_id)
-    out['saved_by'] = correction.saved_by.mention_json() if correction and correction.saved_by else None
-    out['saved_at'] = iso(correction.saved_at) if correction else None
-    return out
+    return {**out, **saved(correction)}
 
 
 def queue(user):
     """Entries for the review page: Clips awaiting review that `user` may edit, longest
     waiting first. {video_id, title, game, duration, uploader, held_at, saved_by, saved_at}."""
     from sqlalchemy.orm import joinedload
-    from ..corrections.service import Correction
+    from ..corrections.service import Correction, saved
     from ..models import Video, VideoGameLink
     rows = (db.session.query(Review).filter_by(state=AWAITING).order_by(Review.at, Review.video_id).all())
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_([r.video_id for r in rows]))
@@ -139,7 +137,6 @@ def queue(user):
             'duration': video.info.duration if video.info else None,
             'uploader': video.uploader.mention_json() if video.uploader else None,
             'held_at': iso(row.at),
-            'saved_by': correction.saved_by.mention_json() if correction and correction.saved_by else None,
-            'saved_at': iso(correction.saved_at) if correction else None,
+            **saved(correction),
         })
     return out

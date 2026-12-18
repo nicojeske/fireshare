@@ -26,3 +26,9 @@ class EnrichmentStep(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     started_at = db.Column(db.DateTime, nullable=True)
     finished_at = db.Column(db.DateTime, nullable=True)
+
+    def reset(self):
+        """Back to pending for a re-run: attempts, error, backoff and times cleared; the
+        previous output (and provider/model/hash) stay until the new run overwrites them."""
+        self.status, self.attempts, self.last_error = PENDING, 0, None
+        self.not_before = self.started_at = self.finished_at = None

@@ -6,7 +6,7 @@ import math
 
 from .. import db
 from ..corrections import Correction
-from ..enrichment.models import DONE, PENDING, RUNNING, EnrichmentStep
+from ..enrichment.models import DONE, RUNNING, EnrichmentStep
 from ..persons import Person, candidate_persons
 from . import CONFIRMED, SEED, Speaker, VoiceSample
 from .overlap import MATCH_THRESHOLD, best_match
@@ -132,8 +132,7 @@ def learn_at_review(video_id):
     if row is None:
         db.session.add(EnrichmentStep(video_id=video_id, step='embed'))
     elif row.status != RUNNING:
-        row.status, row.attempts, row.last_error = PENDING, 0, None
-        row.not_before = row.started_at = row.finished_at = None
+        row.reset()
 
 
 def learn_after_embed(video_id):

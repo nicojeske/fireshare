@@ -23,13 +23,19 @@ def get(video_id):
     return Correction.query.filter_by(video_id=video_id).first()
 
 
+def saved(correction):
+    """{saved_by, saved_at} of a Correction's last save; both None for none."""
+    if correction is None:
+        return {'saved_by': None, 'saved_at': None}
+    return {'saved_by': correction.saved_by.mention_json() if correction.saved_by else None,
+            'saved_at': iso(correction.saved_at)}
+
+
 def meta(correction):
     """{id, created_at, saved_by, saved_at} of a Correction, None for none."""
     if correction is None:
         return None
-    return {'id': correction.id, 'created_at': iso(correction.created_at),
-            'saved_by': correction.saved_by.mention_json() if correction.saved_by else None,
-            'saved_at': iso(correction.saved_at)}
+    return {'id': correction.id, 'created_at': iso(correction.created_at), **saved(correction)}
 
 
 def _labels(correction):
