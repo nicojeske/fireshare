@@ -61,6 +61,12 @@ def edited(video_id, user):
         _set(video_id, AWAITING, user)
 
 
+def restart(video_id, user):
+    """Stage: a forced Scribe re-run makes the Clip an unreviewed one again: awaiting review,
+    whatever it was (also a Clip with no Review state)."""
+    _set(video_id, AWAITING, user)
+
+
 def skip(video_id, user):
     """Skip review (admin): releases gemini on the Transcript as it is. Commits."""
     row = _set(video_id, SKIPPED, user)

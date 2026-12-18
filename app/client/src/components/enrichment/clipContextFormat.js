@@ -31,6 +31,18 @@ export const stepStatus = (steps) => {
   return { label: `${rows.length}/${rows.length} steps done`, color: 'success' }
 }
 
+// Confirmation shown before a forced Scribe re-run; with a Correction it says the Correction is lost.
+export const forceRerunWarning = (ctx) => {
+  const corrected = Boolean(ctx?.transcript?.correction)
+  return {
+    title: 'Force Scribe re-run?',
+    body: corrected
+      ? 'The Correction on this Clip is deleted for good and Scribe transcribes it again. The new Transcript is unreviewed, and Gemini waits for your review again.'
+      : 'Scribe transcribes this Clip again. The new Transcript is unreviewed, and Gemini waits for your review again.',
+    lost: corrected,
+  }
+}
+
 const REVIEW_LABEL = { awaiting_review: 'Awaiting review', reviewed: 'Reviewed', skipped: 'Review skipped' }
 const REVIEW_COLOR = { awaiting_review: 'warning', reviewed: 'success', skipped: 'default' }
 const personName = (u) => (u && (u.display_name || u.name || u.username)) || null

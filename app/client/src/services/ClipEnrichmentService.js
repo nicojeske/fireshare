@@ -23,6 +23,11 @@ const service = {
   saveCorrection(videoId, body) {
     return Api().put(`/api/clips/${videoId}/correction`, body)
   },
+  // Forced Scribe re-run (edit rights, session only): deletes the Correction, awaits review again,
+  // re-runs scribe and what depends on it -> {count}.
+  forceScribeRerun(videoId) {
+    return Api().post(`/api/clips/${videoId}/scribe/force-rerun`)
+  },
   // Mark the Clip reviewed / reopen it -> the Clip Context `review` section.
   markReviewed(videoId) {
     return Api().put(`/api/clips/${videoId}/reviewed`)
