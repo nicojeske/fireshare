@@ -43,10 +43,17 @@ export const forceRerunWarning = (ctx) => {
   }
 }
 
-const REVIEW_LABEL = { awaiting_review: 'Awaiting review', reviewed: 'Reviewed', skipped: 'Review skipped' }
-const REVIEW_COLOR = { awaiting_review: 'warning', reviewed: 'success', skipped: 'default' }
-const personName = (u) => (u && (u.display_name || u.name || u.username)) || null
-const whenText = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : null)
+// The server's Review states (a Clip Context `review.state`).
+export const REVIEW_STATE = { AWAITING: 'awaiting_review', REVIEWED: 'reviewed', SKIPPED: 'skipped' }
+
+const REVIEW_LABEL = { [REVIEW_STATE.AWAITING]: 'Awaiting review', [REVIEW_STATE.REVIEWED]: 'Reviewed', [REVIEW_STATE.SKIPPED]: 'Review skipped' }
+const REVIEW_COLOR = { [REVIEW_STATE.AWAITING]: 'warning', [REVIEW_STATE.REVIEWED]: 'success', [REVIEW_STATE.SKIPPED]: 'default' }
+
+// Display name of a server user mention ({display_name | name | username}), or null.
+export const personName = (u) => (u && (u.display_name || u.name || u.username)) || null
+
+// A server timestamp (UTC, with or without the Z) in the viewer's locale, or null.
+export const whenText = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : null)
 
 // Review state of a Clip Context `review` section for display:
 // {label, color, detail, saved} -> null when the Clip has no Review state and no saved Correction.

@@ -2,7 +2,7 @@ import React from 'react'
 import { Box, Chip, Typography } from '@mui/material'
 import SpeakerControl from './SpeakerControl'
 import ForceRerunButton from './ForceRerunButton'
-import { stepRows } from './clipContextFormat'
+import { stepRows, whenText } from './clipContextFormat'
 
 const Label = ({ children }) => <Typography sx={{ fontSize: 11, color: '#FFFFFF80', mb: 0.5 }}>{children}</Typography>
 const Section = ({ label, testId, children }) => (
@@ -14,8 +14,6 @@ const Section = ({ label, testId, children }) => (
 const bodyText = { fontSize: 13, color: '#fff' }
 
 const STEP_COLOR = { done: 'success', failed: 'error', missing: 'default' }
-
-const when = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : '')
 
 // Details tab: step status, Source Note, Speakers table and model/language info.
 // Admins (server's can_edit) get the Speaker control per row; members see it read-only.
@@ -36,7 +34,7 @@ const ClipContextDetails = ({ ctx, editing, videoId, onChanged }) => {
           <Box key={s.step} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.25, flexWrap: 'wrap' }}>
             <Typography sx={{ ...bodyText, width: 70 }}>{s.step}</Typography>
             <Chip size="small" variant="outlined" label={s.status} color={STEP_COLOR[s.status] || 'info'} />
-            {s.finished_at && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{when(s.finished_at)}</Typography>}
+            {s.finished_at && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{whenText(s.finished_at)}</Typography>}
             {s.error && <Typography sx={{ fontSize: 12, color: 'error.main' }}>{s.error}</Typography>}
           </Box>
         ))}

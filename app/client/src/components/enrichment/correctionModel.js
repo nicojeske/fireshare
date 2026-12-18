@@ -1,3 +1,5 @@
+import { labelNumber } from './speakerStyle'
+
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
 // {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq}.
 // `known` lists every Speaker label the Clip has had (never shrinks), so a new Speaker gets a
@@ -99,10 +101,6 @@ export const moveBoundary = (doc, before, after, at) => {
   return relabel(doc, changes)
 }
 
-const labelNumber = (l) => {
-  const m = /(\d+)$/.exec(l || '')
-  return m ? Number(m[1]) : -1
-}
 const byLabel = (a, b) => labelNumber(a) - labelNumber(b) || (a < b ? -1 : a > b ? 1 : 0)
 
 // The doc's Speakers, in label order.

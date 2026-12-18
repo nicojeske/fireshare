@@ -2,7 +2,7 @@ import React from 'react'
 import { Box, Button, IconButton, MenuItem, Select, Tooltip, Typography } from '@mui/material'
 import CheckIcon from '@mui/icons-material/Check'
 import { acceptAll, addSpeaker, mergeSpeakers, setPerson, suggestionFor } from './correctionModel'
-import { speakerColour } from './TranscriptEditorLane'
+import { speakerColour } from './speakerStyle'
 
 const pct = (score) => `${Math.round(score * 100)}%`
 const selectSx = { height: 26, fontSize: 12, '& .MuiSelect-select': { py: 0.25, pl: 1 } }

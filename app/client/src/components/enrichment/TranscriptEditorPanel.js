@@ -1,7 +1,7 @@
 import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import { currentWordId } from './correctionModel'
-import { speakerColour } from './TranscriptEditorLane'
+import { speakerColour } from './speakerStyle'
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
