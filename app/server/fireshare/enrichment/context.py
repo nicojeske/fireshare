@@ -7,6 +7,7 @@ def steps_section(video):
     from .admin import is_stale
     return {r.step: {'status': r.status, 'stale': is_stale(r), 'provider': r.provider, 'model': r.model,
                      'prompt_version': r.prompt_version, 'lore_hash': r.lore_hash,
+                     'transcript_hash': r.transcript_hash,
                      'finished_at': iso(r.finished_at),
                      'error': r.last_error if r.status == FAILED else None}
             for r in EnrichmentStep.query.filter_by(video_id=video.video_id)}
@@ -31,9 +32,10 @@ def transcript_section(video):
 
 
 def visual_section(video):
-    """Summary, visual summary, events, HUD and Key Moment from the gemini step."""
-    row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='gemini', status=DONE).first()
-    out = (row.output or {}) if row else {}
+    """Summary, visual summary, events, HUD and Key Moment from the gemini step. Its earlier
+    output is served while a re-run is pending or running."""
+    row = EnrichmentStep.query.filter_by(video_id=video.video_id, step='gemini').first()
+    out = (row.output or {}) if row else {}  # kept while a re-run is pending or running
     if 'summary' not in out:
         return {}
     return {k: out.get(k) for k in ('summary', 'visual_summary', 'visual_events', 'key_moment', 'hud')}
@@ -42,7 +44,9 @@ def visual_section(video):
 def audio_cues_section(video):
     """Time-coded cues from every done step that yields some, tagged by source."""
     cues = []
-    for r in EnrichmentStep.query.filter_by(video_id=video.video_id, status=DONE):
+    for r in EnrichmentStep.query.filter_by(video_id=video.video_id):
+        if r.status != DONE and not (r.step == 'gemini' and r.output):  # gemini keeps serving during a re-run
+            continue
         if r.step == 'ebur128':
             cues += [{'t': j['t'], 'source': 'ebur128', 'kind': 'loudness_jump',
                       'direction': j['direction'], 'delta_lu': j['delta_lu']}

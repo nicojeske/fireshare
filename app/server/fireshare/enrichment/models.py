@@ -20,6 +20,7 @@ class EnrichmentStep(db.Model):
     model = db.Column(db.String(128), nullable=True)
     prompt_version = db.Column(db.String(32), nullable=True)
     lore_hash = db.Column(db.String(64), nullable=True)
+    transcript_hash = db.Column(db.String(64), nullable=True)  # gemini: fingerprint of the Transcript it read
     output = db.Column(db.JSON, nullable=True)
     not_before = db.Column(db.DateTime, nullable=True)  # retry backoff
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)

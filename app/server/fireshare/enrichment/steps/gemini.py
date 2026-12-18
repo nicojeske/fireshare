@@ -6,6 +6,7 @@ Seams: `normalise` (raw OpenRouter reply -> our schema, ValueError when unusable
 fields in a reply are dropped.
 """
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -105,6 +106,35 @@ def transcript_lines(transcript):
     return [f"[{t['start']:.1f}s] {t['speaker']}: {t['text']}" for t in turns]
 
 
+def transcript_fingerprint(transcript):
+    """Fingerprint of what gemini reads of a Transcript (its speaker-labelled lines, so
+    naming Speakers or moving a word by a few milliseconds changes nothing). None when
+    there is no Transcript."""
+    if transcript is None:
+        return None
+    return hashlib.sha256('\n'.join(transcript_lines(transcript)).encode()).hexdigest()
+
+
+def rerun_if_transcript_changed(video_id):
+    """Stage: at Mark reviewed, send a done gemini step back to pending when the effective
+    Transcript differs from the one it last read (its earlier output stays served until the
+    new one lands). A step from before fingerprints existed read Scribe's Transcript.
+    Pending, running and failed steps are left alone: they read the Transcript as it is when
+    they run. The caller commits."""
+    from ...corrections.service import effective_transcript
+    from ..admin import _reset
+    from ..models import DONE
+    row = EnrichmentStep.query.filter_by(video_id=video_id, step='gemini', status=DONE).first()
+    if row is None:
+        return
+    read = row.transcript_hash
+    if read is None:
+        scribe = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe', status=DONE).first()
+        read = transcript_fingerprint(scribe.output if scribe else None)
+    if transcript_fingerprint(effective_transcript(video_id)) != read:
+        _reset(row)
+
+
 def build_prompt(title, game, duration, lines, lore):
     head = ('This is a gameplay clip from a German-speaking friend group (voice chat mixed with game audio).\n'
             f'Title: {title or "unknown"}\nGame: {game or "unknown"}\nDuration: {duration:.0f} s\n')
@@ -165,13 +195,18 @@ class GeminiAdapter(Adapter):
         link = VideoGameLink.query.filter_by(video_id=inp.video_id).first()
         game = link.game.name if link and link.game else None
         duration = get_video_duration(inp.media_path) or 0
-        lines = transcript_lines(effective_transcript(inp.video_id))
+        transcript = effective_transcript(inp.video_id)
+        lines = transcript_lines(transcript)
         prompt = build_prompt(info.title if info else None, game, duration, lines, lore)
         with tempfile.TemporaryDirectory(prefix='gemini-') as tmp:
             proxy = Path(tmp) / f'{inp.video_id}.mp4'
             make_proxy(inp.media_path, proxy)
             raw = self.client.complete(proxy, prompt)
-        return raw, normalise(raw)
+        output = normalise(raw)
+        # staged: committed with the result, dropped if the step fails
+        EnrichmentStep.query.filter_by(video_id=inp.video_id, step='gemini').update(
+            {'transcript_hash': transcript_fingerprint(transcript)})
+        return raw, output
 
 
 ADAPTER = GeminiAdapter()
