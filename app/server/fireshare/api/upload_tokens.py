@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
 
-from flask import current_app, jsonify, request, Response
+from flask import current_app, g, jsonify, request, Response
 from flask_login import current_user
 
 from .. import db, logger
@@ -203,11 +203,12 @@ def _token_from_request():
     return (request.headers.get('X-Fireshare-Token') or '').strip() or None
 
 
-def _resolve_token(raw):
+def _resolve_token(raw, require_upload=True):
     """Return (token, user) for a presented secret, or (None, None).
 
     The lookup is by hash, so nothing here compares secrets byte by byte, and an
-    unknown token costs one indexed read.
+    unknown token costs one indexed read. The upload routes need the owner to hold
+    `upload`; the Transcript and review routes (`accepts_api_token`) do not.
     """
     if not raw or len(raw) > 512:
         return None, None
@@ -215,7 +216,7 @@ def _resolve_token(raw):
     if not token:
         return None, None
     user = db.session.get(User, token.user_id)
-    if not user or user.disabled or not user.can(P.UPLOAD):
+    if not user or user.disabled or (require_upload and not user.can(P.UPLOAD)):
         return None, None
     return token, user
 
@@ -271,6 +272,55 @@ def upload_token_required(f):
         _note_token_use(token)
         kwargs['token_user'] = user
         return f(*args, **kwargs)
+    return decorated
+
+
+def accepts_api_token(f):
+    """Let a session route also answer a caller who presents an API token (`fsk_`).
+
+    Put it directly under `@route` and above `@login_required`. A request carrying a
+    token is judged by the token alone, whatever session it also has: the owner becomes
+    `current_user` for that one request (no session is started), so the view and
+    everything it calls act as the owner. The token does not need the `upload`
+    permission here. On a route with a `video_id` it needs the owner's
+    `can_modify(clip, 'edit')`, re-read on every call, for reads as well as writes.
+    A request without a token falls through to the session check untouched.
+
+    Only routes that carry this decorator accept a token; every other route, forced
+    re-run and Skip review included, authenticates by session and refuses it.
+    """
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        raw = _token_from_request()
+        if raw is None:
+            return f(*args, **kwargs)
+        client_ip = get_client_ip()
+        wait = _throttle_retry_after(client_ip)
+        if wait:
+            response = jsonify(error='Too many invalid API tokens. Try again later.')
+            response.status_code = 429
+            response.headers['Retry-After'] = str(wait)
+            return response
+        token, user = _resolve_token(raw, require_upload=False)
+        if not user:
+            _throttle_record_failure(client_ip)
+            logger.warning(f"Rejected an API token presented from {client_ip}")
+            response = jsonify(error='Invalid API token.')
+            response.status_code = 401
+            response.headers['WWW-Authenticate'] = 'Bearer realm="fireshare"'
+            return response
+        _throttle_clear(client_ip)
+        _note_token_use(token)
+        g._login_user = user
+        video_id = kwargs.get('video_id')
+        if video_id is not None:
+            video = Video.query.filter_by(video_id=video_id).first()
+            if video is None:
+                return jsonify(error='Clip not found.'), 404
+            if not user.can_modify(video, 'edit'):
+                return jsonify(error='You can only edit your own uploads.'), 403
+        return f(*args, **kwargs)
+    decorated.accepts_api_token = True
     return decorated
 
 
