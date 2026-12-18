@@ -4,9 +4,11 @@ from .models import EnrichmentStep
 
 
 def delete_for_video(video_id):
-    """Remove a Clip's step rows and raw-response files (called when a Clip is deleted).
-    Stages the row deletes only; the caller commits."""
+    """Remove a Clip's step rows, Speakers, Correction and raw-response files (called when a
+    Clip is deleted). Stages the row deletes only; the caller commits."""
+    from ..corrections.service import delete_for_video as delete_correction
     from ..speakers.service import delete_for_video as delete_speakers
     delete_speakers(video_id)
+    delete_correction(video_id)
     EnrichmentStep.query.filter_by(video_id=video_id).delete()
     storage.delete_raw(video_id)

@@ -155,6 +155,7 @@ class GeminiAdapter(Adapter):
         self.client = client or GeminiClient()
 
     def run(self, inp):
+        from ...corrections.service import effective_transcript
         from ...group_lore import get_group_lore
         lore = get_group_lore()
         EnrichmentStep.query.filter_by(video_id=inp.video_id, step='gemini').update(
@@ -164,7 +165,7 @@ class GeminiAdapter(Adapter):
         link = VideoGameLink.query.filter_by(video_id=inp.video_id).first()
         game = link.game.name if link and link.game else None
         duration = get_video_duration(inp.media_path) or 0
-        lines = transcript_lines(inp.prerequisites.get('scribe'))
+        lines = transcript_lines(effective_transcript(inp.video_id))
         prompt = build_prompt(info.title if info else None, game, duration, lines, lore)
         with tempfile.TemporaryDirectory(prefix='gemini-') as tmp:
             proxy = Path(tmp) / f'{inp.video_id}.mp4'
