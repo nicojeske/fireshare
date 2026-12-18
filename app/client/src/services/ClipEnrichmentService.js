@@ -18,6 +18,36 @@ const service = {
   setSpeakerPerson(videoId, label, personId) {
     return Api().put(`/api/clips/${videoId}/speakers/${encodeURIComponent(label)}`, { person_id: personId })
   },
+  // Save the whole Correction: body {extends: correctionId | null, words, persons}
+  // -> {id, created_at, saved_by, saved_at}. 409 {code: 'correction_reset'} when `extends` is gone.
+  saveCorrection(videoId, body) {
+    return Api().put(`/api/clips/${videoId}/correction`, body)
+  },
+  // Forced Scribe re-run (edit rights, session only): deletes the Correction, awaits review again,
+  // re-runs scribe and what depends on it -> {count}.
+  forceScribeRerun(videoId) {
+    return Api().post(`/api/clips/${videoId}/scribe/force-rerun`)
+  },
+  // Mark the Clip reviewed / reopen it -> the Clip Context `review` section.
+  markReviewed(videoId) {
+    return Api().put(`/api/clips/${videoId}/reviewed`)
+  },
+  unmarkReviewed(videoId) {
+    return Api().delete(`/api/clips/${videoId}/reviewed`)
+  },
+  // The review page's list: [{video_id, title, game, duration, uploader, held_at, saved_by, saved_at}]
+  // of the Clips awaiting review that the user may edit, longest waiting first.
+  awaitingReview() {
+    return Api().get('/api/clips/awaiting-review')
+  },
+  // Skip review (admin) -> the review section.
+  skipReview(videoId) {
+    return Api().put(`/api/clips/${videoId}/skipped`)
+  },
+  // Revert to Scribe: delete the Correction (204, idempotent). The server also clears the reviewed mark.
+  revertCorrection(videoId) {
+    return Api().delete(`/api/clips/${videoId}/correction`)
+  },
 }
 
 export default service

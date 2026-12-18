@@ -1,7 +1,9 @@
-# Upload Tokens
+# API Tokens
 
-Upload tokens let a script, a capture box, or any other tool push videos and
-images into Fireshare without a password and without a browser session.
+API tokens let a script, a capture box, or any other tool push videos and
+images into Fireshare without a password and without a browser session. They
+also let such a tool, SteamReplay for one, read and correct the transcripts of
+the clips its owner may edit (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
 
 A token belongs to one user and carries nothing of its own: every request re-reads
 that account, so the upload lands with the owner's name on it and obeys whatever
@@ -15,7 +17,7 @@ Tokens never expire. They end when you delete or regenerate them.
 
 Any account with the **Upload** permission (and every administrator) can make one:
 
-**Settings → Security → Upload Tokens → Create token**
+**Settings → Security → API Tokens → Create token**
 
 Name it after the machine or tool that will use it, so you know which one to
 revoke later. The secret is shown **once**, on creation — Fireshare stores only a
@@ -266,7 +268,7 @@ Which tags appear follows the rule the tag listings in the browser use:
 
 The only tags left out are ones that appear solely on private media, which
 `/api/tags` hides from the same accounts. Unused tags are included on purpose.
-`/api/tags` doesn't recognise upload tokens and would leave them out, but a tag
+`/api/tags` doesn't recognise API tokens and would leave them out, but a tag
 created a moment ago is exactly the one somebody setting up an upload has come to
 choose.
 
@@ -363,11 +365,60 @@ curl https://fireshare.example.com/api/upload/token \
 }
 ```
 
+## Reading and correcting transcripts
+
+Besides the upload routes, the token is accepted on this list of routes, and on no
+other. Send it the same way (`Authorization: Bearer fsk_...`).
+
+| Route | Does |
+| --- | --- |
+| `GET /api/clips/<id>/context` | the clip's Clip Context |
+| `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
+| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}` |
+| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "words": [...], "persons": {...}}` |
+| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204) |
+| `PUT /api/clips/<id>/reviewed` | mark reviewed |
+| `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
+| `POST /api/clips/review-states` | review state of many clips, see below |
+
+On these routes the token does not need the `upload` permission. It needs its
+owner's right to edit the clip (`edit_own` for their own uploads, `edit_any` for
+all), checked on every call, reads included. Without it the call is `403`
+`{"error": "You can only edit your own uploads."}`; an unknown clip is `404`
+`{"error": "Clip not found."}`. A missing or wrong token is `401`
+`{"error": "Invalid API token."}`, and too many wrong ones `429` with a
+`Retry-After` header.
+
+A forced re-run and Skip review stay web-only: a token is refused there. The
+read-only library tokens (`fsr_`) gain no write route.
+
+### Review states of many clips
+
+```bash
+curl -X POST https://fireshare.example.com/api/clips/review-states \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"video_ids": ["0a1b2c3d4e5f", "ffffffffffff"]}'
+```
+
+```json
+{"clips": [
+  {"video_id": "0a1b2c3d4e5f", "scribe_status": "done",
+   "review_state": "awaiting_review", "has_correction": false}
+]}
+```
+
+Up to 500 ids (`400` otherwise). Only clips the token's owner may edit come back, in
+request order; unknown ids and clips the owner may not edit are left out.
+`scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
+with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
+or `null` for a clip with no review state yet. A browser session may call it too.
+
 ## How this differs from public uploads
 
 `allow_public_upload` opens `/api/upload/public` to anyone who can reach the
 instance, drops everything into the public upload folder, and attributes nothing.
-Upload tokens are the opposite: the caller is a known account, the upload is
+API tokens are the opposite: the caller is a known account, the upload is
 attributed, folder and metadata are theirs to choose, and access is revoked by
 deleting one token rather than by turning a feature off for everybody.
 

@@ -30,3 +30,47 @@ export const stepStatus = (steps) => {
   if (open.length) return { label: `In progress: ${open.join(', ')}`, color: 'info' }
   return { label: `${rows.length}/${rows.length} steps done`, color: 'success' }
 }
+
+// Confirmation shown before a forced Scribe re-run; with a Correction it says the Correction is lost.
+export const forceRerunWarning = (ctx) => {
+  const corrected = Boolean(ctx?.transcript?.correction)
+  return {
+    title: 'Force Scribe re-run?',
+    body: corrected
+      ? 'The Correction on this Clip is deleted for good and Scribe transcribes it again. The new Transcript is unreviewed, and Gemini waits for your review again.'
+      : 'Scribe transcribes this Clip again. The new Transcript is unreviewed, and Gemini waits for your review again.',
+    lost: corrected,
+  }
+}
+
+// The server's Review states (a Clip Context `review.state`).
+export const REVIEW_STATE = { AWAITING: 'awaiting_review', REVIEWED: 'reviewed', SKIPPED: 'skipped' }
+
+const REVIEW_LABEL = { [REVIEW_STATE.AWAITING]: 'Awaiting review', [REVIEW_STATE.REVIEWED]: 'Reviewed', [REVIEW_STATE.SKIPPED]: 'Review skipped' }
+const REVIEW_COLOR = { [REVIEW_STATE.AWAITING]: 'warning', [REVIEW_STATE.REVIEWED]: 'success', [REVIEW_STATE.SKIPPED]: 'default' }
+
+// Display name of a server user mention ({display_name | name | username}), or null.
+export const personName = (u) => (u && (u.display_name || u.name || u.username)) || null
+
+// A server timestamp (UTC, with or without the Z) in the viewer's locale, or null.
+export const whenText = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : null)
+
+// Review state of a Clip Context `review` section for display:
+// {label, color, detail, saved} -> null when the Clip has no Review state and no saved Correction.
+// detail: "by Ann, <when>" or "automatically, <when>"; saved: "Last saved by Ann, <when>".
+export const reviewSummary = (review) => {
+  if (!review) return null
+  const label = REVIEW_LABEL[review.state] || null
+  const by = personName(review.by)
+  const at = whenText(review.at)
+  let detail = null
+  if (label) {
+    const who = by ? `by ${by}` : review.automatic ? 'automatically' : null
+    detail = [who, at].filter(Boolean).join(', ') || null
+  }
+  const savedBy = personName(review.saved_by)
+  const savedAt = whenText(review.saved_at)
+  const saved = savedAt ? `Last saved ${[savedBy ? `by ${savedBy}` : null, savedAt].filter(Boolean).join(', ')}` : null
+  if (!label && !saved) return null
+  return { label, color: REVIEW_COLOR[review.state] || 'default', detail, saved }
+}

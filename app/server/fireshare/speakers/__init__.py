@@ -3,9 +3,13 @@
 `speaker`: one row per Clip and Scribe label, never shared across Clips; holds the
 embedding (written by the `embed` step), the word spans it was computed from (used to
 carry a confirmation over a Scribe re-run) and the confirmed Person (nullable).
-`voice_sample`: one embedding for a Person, taken from a Speaker (null once that Speaker
-is gone) or seeded. A Person's Voice Profile is the centroid of their samples, computed
-on the fly (see `service`). SQLite FKs are not enforced here, so the ORM relationships
+`voice_sample`: one embedding for a Person. A `confirmed` sample is taken from a Speaker
+at Mark reviewed (`service.learn`) and is deleted whenever that Clip's Speakers are rebuilt,
+reverted or re-reviewed (replaced); a `seed` sample is hand-labelled (`seed.py` ties it to
+the Speaker it was matched on, `source_speaker_id`) and survives all of that: when its
+Speaker is rebuilt away it keeps the Person and loses the source. Only deleting the Clip
+removes a Clip's seed samples. A Person's Voice Profile is the centroid of their
+samples, computed on the fly (see `service`). SQLite FKs are not enforced here, so the ORM relationships
 (and `service.delete_for_video`) do the cascading.
 """
 from datetime import datetime

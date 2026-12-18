@@ -9,7 +9,7 @@ import { AuthService, UserService } from '../services'
 import { DisableDragDrop } from '../components/utils/GlobalDragDropOverlay'
 
 // An app such as SteamReplay opens this page with the code it shows the user.
-// Allowing gives that app an upload token of this account; it collects the token
+// Allowing gives that app an API token of this account; it collects the token
 // itself, so nothing has to be copied.
 const Connect = () => {
   const [params] = useSearchParams()
@@ -139,7 +139,7 @@ const Connect = () => {
               </Box>
               <Typography sx={{ fontSize: 13, color: 'rgba(255,255,255,0.55)', textAlign: 'center' }}>
                 Only allow this if you just clicked Connect in the app and it shows the same code. The app gets
-                an upload token, which you can delete any time under Settings → Security → Upload tokens.
+                an API token, which you can delete any time under Settings → Security → API tokens.
               </Typography>
 
               {message && <Typography sx={{ fontSize: 13, color: '#FF6B6B' }}>{message}</Typography>}

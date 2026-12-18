@@ -1,5 +1,5 @@
 """Member read path: any logged-in member can fetch a Clip Context at /api/clips/<id>/context."""
-KEYS = {"clip", "transcript", "visual", "audio_cues", "steps", "hints", "used_in"}
+KEYS = {"clip", "transcript", "visual", "audio_cues", "steps", "hints", "used_in", "review"}
 URL = "/api/clips/{}/context"
 
 

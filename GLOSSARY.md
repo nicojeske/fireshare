@@ -18,6 +18,10 @@ _Avoid_: Owner, author
 A secret that lets a tool such as SteamReplay act as one account: upload clips, and read and correct their Clip Context, within that account's rights.
 _Avoid_: Upload token
 
+**Library token**:
+A read-only secret (`fsr_`) that lets a tool read the library API (Clip Context, video downloads). It acts as no account and cannot write; an API token is the one that can.
+_Avoid_: API token (that is the account-bound `fsk_` one), read token
+
 **Person**:
 A member of the friend group, known in the library by their person tag. A person can be a Recorder, a named Speaker, and the owner of a Fireshare account.
 _Avoid_: User (an account, not a human), player, member

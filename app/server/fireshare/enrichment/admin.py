@@ -6,8 +6,11 @@ re-running a step also resets every step that (transitively) lists it as a prere
 import os
 
 from .. import db
+from ..review import settings as review_settings
 from ..compilation import compilation_ids
+from ..corrections import Correction
 from ..models import Video
+from ..review import service as review
 from . import registry, steps  # noqa: F401  (steps registers them)
 from .config import REQUIRED_ENV, enabled
 from .models import DONE, FAILED, PENDING, RUNNING, EnrichmentStep
@@ -42,6 +45,7 @@ def status():
             c['stale'] += 1
     missing = [k for k, v in keys.items() if not v]
     return {'enabled': enabled(), 'keys': keys,
+            'hold_gemini_until_reviewed': review_settings.hold_enabled(),
             'reason': f"{', '.join(missing)} not set" if missing else None,
             'steps': [{'step': n, 'prerequisites': list(registry.get(n).prerequisites), **counts[n]}
                       for n in registry.step_names()]}
@@ -65,23 +69,27 @@ def dependents_of(step):
     return [n for n in registry.step_names() if n in found and n != step]
 
 
-def _reset(row):
-    row.status, row.attempts, row.last_error = PENDING, 0, None
-    row.not_before = row.started_at = row.finished_at = None
+def _corrected_ids():
+    """Ids of the Clips that have a Correction: normal scribe runs leave them alone."""
+    return {v for (v,) in db.session.query(Correction.video_id)}
 
 
 def backfill():
-    """Create the missing step rows for every Clip except Highlight Compilations. Returns how many rows were created."""
+    """Create the missing step rows for every Clip except Highlight Compilations (a corrected
+    Clip gets no new scribe row). Returns how many rows were created."""
     if not enabled():
         raise EnrichmentError('Enrichment is off: set ' + ', '.join(
             k for k, v in key_status().items() if not v))
     have = {(r.video_id, r.step) for r in db.session.query(EnrichmentStep.video_id, EnrichmentStep.step)}
     compilations = compilation_ids()
+    corrected = _corrected_ids()
     created = 0
     for (video_id,) in db.session.query(Video.video_id):
         if video_id in compilations:
             continue
         for name in registry.step_names():
+            if name == 'scribe' and video_id in corrected:
+                continue
             if (video_id, name) not in have:
                 db.session.add(EnrichmentStep(video_id=video_id, step=name))
                 created += 1
@@ -93,16 +101,20 @@ def retry_failed(step):
     """Reset the failed rows of one step. Returns how many."""
     _check_step(step)
     rows = EnrichmentStep.query.filter_by(step=step, status=FAILED).all()
+    if step == 'scribe':
+        corrected = _corrected_ids()
+        rows = [r for r in rows if r.video_id not in corrected]
     for r in rows:
-        _reset(r)
+        r.reset()
     db.session.commit()
     return len(rows)
 
 
-def rerun(step, video_ids=None):
+def rerun(step, video_ids=None, force=False):
     """Reset `step` plus its dependents. video_ids None = every Clip where `step` is stale,
     else exactly those Clips. Running rows are left alone. Previous output stays until the
-    new one overwrites it. Returns how many rows were reset."""
+    new one overwrites it. Clips with a Correction are skipped for scribe unless `force`
+    (only `force_rerun_scribe` passes it). Returns how many rows were reset."""
     _check_step(step)
     if video_ids is None:
         ids = [r.video_id for r in EnrichmentStep.query.filter_by(step=step, status=DONE) if is_stale(r)]
@@ -115,6 +127,9 @@ def rerun(step, video_ids=None):
         compilations = compilation_ids() & known
         if compilations:
             raise EnrichmentError(f"Highlight Compilations are not enriched: {', '.join(sorted(compilations))}")
+    if step == 'scribe' and not force:
+        corrected = _corrected_ids()
+        ids = [i for i in ids if i not in corrected]
     n = 0
     for name in [step] + dependents_of(step):
         existing = ({r.video_id: r for r in EnrichmentStep.query.filter_by(step=name)
@@ -125,16 +140,33 @@ def rerun(step, video_ids=None):
                 db.session.add(EnrichmentStep(video_id=vid, step=name))
                 n += 1
             elif row.status != RUNNING:
-                _reset(row)
+                row.reset()
                 n += 1
     db.session.commit()
     return n
 
 
+def force_rerun_scribe(video_id, user):
+    """The forced re-run for one Clip: deletes its Correction and voice samples, sends it
+    back to awaiting review (gemini is held again, as for a new Clip), resets scribe with
+    its dependents and commits. The new output is an unreviewed Transcript. Raises EnrichmentError for an
+    unknown Clip or a Highlight Compilation."""
+    from ..corrections.service import delete_for_video as delete_correction
+    from ..speakers.service import delete_samples_for_video
+    if db.session.query(Video.video_id).filter_by(video_id=video_id).first() is None:
+        raise EnrichmentError(f'Unknown clip: {video_id}')
+    if video_id in compilation_ids():
+        raise EnrichmentError(f'Highlight Compilations are not enriched: {video_id}')
+    delete_correction(video_id)
+    delete_samples_for_video(video_id)
+    review.restart(video_id, user)
+    return rerun('scribe', [video_id], force=True)
+
+
 def renormalise_scribe():
     """Rebuild every done scribe output from its stored raw reply, so old Transcripts gain
     fields `normalise` learned later (word confidence). No provider call; Speakers keep
-    their labels. Clips without a usable raw reply are left alone. Returns how many changed."""
+    their labels, and a Correction is never touched (only Scribe's original is rewritten). Clips without a usable raw reply are left alone. Returns how many changed."""
     import json
     from . import storage
     from .steps.scribe import normalise

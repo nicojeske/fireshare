@@ -256,7 +256,7 @@ keeps its setting. When public uploads are on, the admin warnings show it. Turn 
 off with **Allow Public Upload** in Settings.
 
 To let a group of people upload, use [Sign in with Discord](./Users.md#sign-in-with-discord),
-user accounts, or [upload tokens](./UploadTokens.md) instead.
+user accounts, or [API tokens](./ApiTokens.md) instead.
 
 Every video upload is checked with `ffprobe`. Files without a real video stream
 (text files, audio, audio with cover art) are deleted and rejected with HTTP 415.

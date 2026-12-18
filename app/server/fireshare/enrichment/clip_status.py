@@ -3,6 +3,8 @@
 GET /api/clips/<video_id>/enrichment -> {status, can_edit}
 status: not_enriched (no step rows) | in_progress | done | failed.
 failed wins over in_progress; done means every step row is done.
+
+The forced Scribe re-run lives with the other Clip write routes (`corrections/routes.py`).
 """
 from flask import Blueprint, jsonify
 from flask_login import current_user, login_required

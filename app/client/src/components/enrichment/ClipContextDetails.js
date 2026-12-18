@@ -1,7 +1,8 @@
 import React from 'react'
 import { Box, Chip, Typography } from '@mui/material'
 import SpeakerControl from './SpeakerControl'
-import { stepRows } from './clipContextFormat'
+import ForceRerunButton from './ForceRerunButton'
+import { stepRows, whenText } from './clipContextFormat'
 
 const Label = ({ children }) => <Typography sx={{ fontSize: 11, color: '#FFFFFF80', mb: 0.5 }}>{children}</Typography>
 const Section = ({ label, testId, children }) => (
@@ -14,12 +15,10 @@ const bodyText = { fontSize: 13, color: '#fff' }
 
 const STEP_COLOR = { done: 'success', failed: 'error', missing: 'default' }
 
-const when = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : '')
-
 // Details tab: step status, Source Note, Speakers table and model/language info.
-// Admins (server's can_edit) get the Speaker control per row; members see it read-only.
-const ClipContextDetails = ({ ctx, editing }) => {
-  const { speakers, persons, canEdit, busy, error, onSet } = editing
+// Speakers are read-only here: users with edit rights name them in the transcript editor.
+const ClipContextDetails = ({ ctx, editing, videoId, onChanged }) => {
+  const { speakers, canEdit } = editing
 
   const steps = stepRows(ctx.steps)
   const note = ctx.hints
@@ -35,10 +34,15 @@ const ClipContextDetails = ({ ctx, editing }) => {
           <Box key={s.step} sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.25, flexWrap: 'wrap' }}>
             <Typography sx={{ ...bodyText, width: 70 }}>{s.step}</Typography>
             <Chip size="small" variant="outlined" label={s.status} color={STEP_COLOR[s.status] || 'info'} />
-            {s.finished_at && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{when(s.finished_at)}</Typography>}
+            {s.finished_at && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{whenText(s.finished_at)}</Typography>}
             {s.error && <Typography sx={{ fontSize: 12, color: 'error.main' }}>{s.error}</Typography>}
           </Box>
         ))}
+        {canEdit && videoId && (
+          <Box sx={{ mt: 1 }}>
+            <ForceRerunButton ctx={ctx} videoId={videoId} onDone={onChanged} />
+          </Box>
+        )}
       </Section>
 
       {noteRows.length > 0 && (
@@ -62,7 +66,7 @@ const ClipContextDetails = ({ ctx, editing }) => {
                     {s.label}
                   </Box>
                   <Box component="td" sx={{ py: 0.5, pr: 2 }}>
-                    <SpeakerControl speaker={s} persons={persons} canEdit={canEdit} busy={busy} onSet={onSet} />
+                    <SpeakerControl speaker={s} />
                   </Box>
                   <Box component="td" sx={{ ...bodyText, color: '#FFFFFF80', py: 0.5, whiteSpace: 'nowrap' }}>
                     {s.score != null ? `Voice Profile ${Math.round(s.score * 100)}%` : ''}
@@ -71,11 +75,6 @@ const ClipContextDetails = ({ ctx, editing }) => {
               ))}
             </Box>
           </Box>
-          {error && (
-            <Typography variant="caption" color="error">
-              {error}
-            </Typography>
-          )}
         </Section>
       )}
 

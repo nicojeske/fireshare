@@ -1,6 +1,7 @@
 """embed: one voice embedding per Speaker, computed locally (SpeechBrain ECAPA, CPU).
 
-Needs `scribe` done. Embeddings never leave the server. The provider interface is
+Needs `scribe` done; reads the effective Transcript (a Correction's words when there is
+one). Embeddings never leave the server. The provider interface is
 `embedder.embed(wav_path, spans_by_label) -> {label: [floats]}`; tests swap
 `ADAPTER.embedder`. The real model (`EcapaEmbedder`) imports SpeechBrain/torch lazily on
 first use, so the server and the test suite run without them (see
@@ -15,7 +16,7 @@ from pathlib import Path
 from flask import current_app
 
 from ...speakers.overlap import merge_spans, speaker_spans
-from ...speakers.service import replace_speakers
+from ...speakers.service import learn_after_embed, replace_speakers
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -86,7 +87,8 @@ class EmbedAdapter(Adapter):
         self.embedder = embedder or EcapaEmbedder()
 
     def run(self, inp):
-        spans = speaker_spans(inp.prerequisites['scribe'].get('words', []))
+        from ...corrections.service import effective_transcript
+        spans = speaker_spans((effective_transcript(inp.video_id) or {}).get('words', []))
         vectors = {}
         if spans:
             with tempfile.TemporaryDirectory(prefix='embed-') as tmp:
@@ -96,6 +98,7 @@ class EmbedAdapter(Adapter):
         replace_speakers(inp.video_id, {
             label: {'spans': [list(s) for s in sp], 'embedding': vectors.get(label)}
             for label, sp in spans.items()})
+        learn_after_embed(inp.video_id)  # committed with the step's result
         summary = {'speakers': {label: {'embedded': label in vectors, 'dim': len(vectors.get(label) or [])}
                                 for label in spans}}
         return summary, summary

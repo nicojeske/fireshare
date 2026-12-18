@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from fireshare.speakers.overlap import best_match, overlap_fraction
-from conftest import TWO, clip_context, confirm_speaker, run_enrichment, speakers_of
+from conftest import TWO, clip_context, confirm_speaker, run_enrichment, speakers_of, teach
 
 
 PERSONS = "/api/admin/persons"
@@ -48,19 +48,20 @@ def test_embed_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys,
 def test_suggestion_with_score_at_cutoff_and_anonymous_below(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert confirm_speaker(admin_client, a, "speaker_0", ana["id"]).status_code == 200
+    teach(admin_client, a, "speaker_0", ana["id"])
     b = enriched("b", TWO, {"speaker_0": unit(0.36), "speaker_1": unit(0.34)})
     s = speakers_of(admin_client, b)
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"], s["speaker_0"]["score"]) == ("suggested", "ana", 0.36)
     assert s["speaker_0"]["person_id"] == ana["id"]
     assert (s["speaker_1"]["status"], s["speaker_1"]["name"], s["speaker_1"]["score"]) == ("anonymous", None, None)
+    assert s["speaker_0"]["has_voice"] and s["speaker_1"]["has_voice"]  # a row with an embedding: a miss, not "new"
 
 
 def test_candidates_are_person_tags_and_recorder_else_everyone_with_a_profile(enriched, admin_client, person):
     ana, ben = person("ana"), person("ben")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
     confirm_speaker(admin_client, a, "speaker_0", ana["id"])
-    confirm_speaker(admin_client, a, "speaker_1", ben["id"])
+    teach(admin_client, a, "speaker_1", ben["id"])
 
     # no person tag, no Recorder: all Persons with a profile compete, the best wins
     c = enriched("c", TWO, {"speaker_0": [0.9, 0.1, 0, 0], "speaker_1": [0.1, 0.9, 0, 0]})
@@ -75,14 +76,14 @@ def test_candidates_are_person_tags_and_recorder_else_everyone_with_a_profile(en
     assert s["speaker_1"]["name"] == "ben"
 
 
-def test_confirming_on_one_clip_changes_suggestions_on_another_without_rerun(enriched, admin_client, person):
+def test_reviewing_one_clip_changes_suggestions_on_another_without_rerun(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
     assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
-    confirm_speaker(admin_client, a, "speaker_0", None)  # clearing takes the sample away again
+    teach(admin_client, a, "speaker_0", None)  # cleared and reviewed again: the sample is gone
     assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
 
 
@@ -91,7 +92,7 @@ def test_confirm_change_clear(enriched, admin_client, person):
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     r = confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert r.get_json() == {"label": "speaker_0", "name": "ana", "person_id": ana["id"],
-                            "status": "confirmed", "score": None}
+                            "status": "confirmed", "score": None, "has_voice": True}
     assert confirm_speaker(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     cleared = confirm_speaker(admin_client, a, "speaker_0", None).get_json()
@@ -172,7 +173,7 @@ def test_scribe_rerun_carries_confirmation_over_at_50_percent_overlap(
     ana, ben = person("ana"), person("ben")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
     confirm_speaker(admin_client, a, "speaker_0", ana["id"])
-    confirm_speaker(admin_client, a, "speaker_1", ben["id"])
+    teach(admin_client, a, "speaker_1", ben["id"])
     # labels swap: new speaker_0 is old speaker_1's speech (100%); new speaker_1 has 1 of
     # 5 seconds inside old speaker_0 (20%) -> confirmation dropped
     new = [w("x", 2.0, 3.0, "speaker_0"), w("y", 3.0, 4.0, "speaker_0"),
@@ -182,10 +183,12 @@ def test_scribe_rerun_carries_confirmation_over_at_50_percent_overlap(
     s = speakers_of(admin_client, a)
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"]) == ("confirmed", "ben")
     assert s["speaker_1"]["status"] == "anonymous"
-    # the voice samples survive: another clip still gets suggestions from both profiles
+    # the clip is reviewed, so the rebuilt Speakers teach again: ana's sample went with the old
+    # Speaker (her confirmation was not carried over), ben's is re-learned from the new speaker_0
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
     s = speakers_of(admin_client, b)
-    assert (s["speaker_0"]["name"], s["speaker_1"]["name"]) == ("ana", "ben")
+    assert (s["speaker_0"]["status"], s["speaker_1"]["status"]) == ("anonymous", "suggested")
+    assert s["speaker_1"]["name"] == "ben"
 
 
 def test_confirmed_name_survives_a_scribe_rerun_before_embed_has_run(
@@ -216,22 +219,26 @@ def test_rerun_exactly_50_percent_inherits_just_below_does_not(app, enriched, ad
     assert speakers_of(admin_client, a)["speaker_0"]["status"] != "confirmed"
 
 
-def test_clearing_after_carry_over_removes_the_sample(app, enriched, admin_client, person, scribe_client):
+def test_a_carried_over_person_teaches_again_only_at_the_next_review(app, enriched, admin_client, person,
+                                                                     scribe_client):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     _rerun(app, admin_client, a, TWO, scribe_client)
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
-    confirm_speaker(admin_client, a, "speaker_0", None)
+    assert admin_client.put(f"/api/clips/{a}/reviewed").status_code == 200
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
+    assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
+    teach(admin_client, a, "speaker_0", None)
+    c = enriched("c", TWO, {"speaker_0": [1, 0, 0, 0]})
+    assert speakers_of(admin_client, c)["speaker_0"]["status"] == "anonymous"
 
 
 def test_deleting_a_clip_removes_its_speakers_and_voice_samples(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
     assert admin_client.delete(f"/api/video/delete/{a}").status_code == 200
     assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"
@@ -242,7 +249,7 @@ def test_admin_database_reset_clears_enrichment_speakers_samples_and_raw_files(
         app, enriched, admin_client, person, tmp_path):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     assert (tmp_path / "data" / "enrichment" / a).exists()
     resp = admin_client.post("/api/admin/reset-database", json={"options": {"videos": True}})
     assert resp.status_code == 200
@@ -257,7 +264,7 @@ def test_admin_database_reset_clears_enrichment_speakers_samples_and_raw_files(
 def test_deleting_a_person_takes_their_samples_and_confirmations(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     assert admin_client.delete(f"{PERSONS}/{ana['tag']}").status_code == 204
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "anonymous"
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0]})

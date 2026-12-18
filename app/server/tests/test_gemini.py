@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from conftest import clip_context, gemini_reply, run_enrichment
+from conftest import clip_context, gemini_reply, mark_reviewed, run_enrichment
 from fireshare.enrichment.steps import gemini
 
 
@@ -101,6 +101,7 @@ def test_gemini_waits_for_scribe(app, admin_client, upload_clip, enrichment_keys
 def test_context_shows_visual_and_gemini_cues(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("visual")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     c = clip_context(admin_client, vid)
     assert c["steps"]["gemini"]["status"] == "done"
     assert c["visual"]["summary"] == "Ana wins the round."
@@ -119,6 +120,7 @@ def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enric
                             ).status_code == 200
     vid = upload_clip("lorey")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     prompt = gemini_client.calls[0]["prompt"]
     assert gemini_client.calls[0]["proxy_exists"]
     assert "Title: lorey" in prompt and "Ana ist der Chaot" in prompt and "Kasten" in prompt
@@ -129,6 +131,7 @@ def test_fake_receives_transcript_and_lore(app, admin_client, upload_clip, enric
 def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("nolore")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "done" and not step["lore_hash"]
     admin_client.put("/api/admin/group-lore", json={"note": "new", "terms": []})
@@ -138,6 +141,7 @@ def test_empty_lore_still_runs_and_editing_lore_is_not_stale(app, admin_client, 
 def test_rerunning_scribe_resets_gemini(app, admin_client, upload_clip, enrichment_keys, gemini_client):
     vid = upload_clip("again")
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     assert admin_client.post("/api/admin/enrichment/rerun", json={"step": "scribe", "video_ids": [vid]}
                              ).get_json()["count"] == 3  # scribe, embed, gemini
     steps = clip_context(admin_client, vid)["steps"]
@@ -150,6 +154,148 @@ def test_bad_reply_fails_the_step_after_retries(app, admin_client, upload_clip, 
     vid = upload_clip("bad")
     gemini_client.reply = {"choices": [{"message": {"content": ""}}]}
     run_enrichment(app)
+    mark_reviewed(app, admin_client, vid)
     step = clip_context(admin_client, vid)["steps"]["gemini"]
     assert step["status"] == "failed" and "empty" in step["error"]
     assert clip_context(admin_client, vid)["visual"] == {}
+
+
+# --- re-run at Mark reviewed only when the Transcript changed -------------------
+
+REVIEWED = "/api/clips/{}/reviewed"
+CORRECTION = "/api/clips/{}/correction"
+
+
+def _corrected_words(text="Drei"):
+    return [{"text": t, "start": float(i), "end": float(i + 1), "speaker": "speaker_0" if i < 2 else "speaker_1"}
+            for i, t in enumerate(["eins", "zwei", text, "vier"])]
+
+
+def _save(client, vid, words, extends=None):
+    resp = client.put(CORRECTION.format(vid), json={"extends": extends, "words": words, "persons": {}})
+    assert resp.status_code in (200, 201)
+    return resp.get_json()["id"]
+
+
+def _gemini_ran_once(enriched, app, admin_client):
+    from conftest import TWO
+    vid = enriched("rr", TWO, {})
+    mark_reviewed(app, admin_client, vid)
+    return vid
+
+
+def test_mark_reviewed_after_a_word_change_reruns_gemini_once_on_the_corrected_transcript(
+        app, enriched, admin_client, gemini_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    assert len(gemini_client.calls) == 1
+    _save(admin_client, vid, _corrected_words())
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 2
+    assert "speaker_1: Drei vier" in gemini_client.calls[1]["prompt"]
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 2
+
+
+def test_mark_reviewed_with_an_unchanged_transcript_does_not_rerun_gemini(app, enriched, admin_client, gemini_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    assert admin_client.delete(REVIEWED.format(vid)).status_code == 200
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+
+
+def test_a_save_that_changes_no_word_and_a_revert_to_the_read_transcript_do_not_rerun(
+        app, enriched, admin_client, gemini_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    cid = _save(admin_client, vid, _corrected_words("drei"))  # same words as Scribe's
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+    _save(admin_client, vid, _corrected_words(), extends=cid)
+    assert admin_client.delete(CORRECTION.format(vid)).status_code == 204  # back to what gemini read
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+
+
+def test_naming_speakers_only_does_not_rerun_gemini(app, enriched, admin_client, gemini_client, person):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    ana = person("ana")
+    assert admin_client.put(f"/api/clips/{vid}/speakers/speaker_0", json={"person_id": ana["id"]}).status_code == 200
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+
+
+def test_clip_context_keeps_serving_the_earlier_gemini_output_while_awaiting_review_and_rerunning(
+        app, enriched, admin_client, gemini_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    _save(admin_client, vid, _corrected_words())
+    c = clip_context(admin_client, vid)
+    assert c["review"]["state"] == "awaiting_review"
+    assert c["visual"]["summary"] == "Ana wins the round."
+    gemini_client.reply = gemini_reply({"summary": "Second take.", "visual_summary": "x"})
+    assert admin_client.put(REVIEWED.format(vid)).status_code == 200  # released, re-run not yet run
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["status"] == "pending"
+    assert clip_context(admin_client, vid)["visual"]["summary"] == "Ana wins the round."
+    run_enrichment(app)
+    assert clip_context(admin_client, vid)["visual"]["summary"] == "Second take."
+
+
+def test_a_clip_that_gemini_read_before_fingerprints_existed_counts_scribes_transcript_as_read(
+        app, enriched, admin_client, gemini_client):
+    from fireshare import db
+    from fireshare.enrichment.models import EnrichmentStep
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    with app.app_context():
+        EnrichmentStep.query.filter_by(video_id=vid, step="gemini").update({"transcript_hash": None})
+        db.session.commit()
+    admin_client.delete(REVIEWED.format(vid))
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 1
+    _save(admin_client, vid, _corrected_words())
+    mark_reviewed(app, admin_client, vid)
+    assert len(gemini_client.calls) == 2
+
+
+def test_the_gemini_step_records_a_transcript_fingerprint(app, enriched, admin_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    first = clip_context(admin_client, vid)["steps"]["gemini"]["transcript_hash"]
+    assert first
+    _save(admin_client, vid, _corrected_words())
+    mark_reviewed(app, admin_client, vid)
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["transcript_hash"] not in (None, first)
+
+
+def test_gemini_audio_cues_stay_served_while_it_reruns(app, enriched, admin_client, gemini_client):
+    vid = _gemini_ran_once(enriched, app, admin_client)
+    _save(admin_client, vid, _corrected_words())
+    assert admin_client.put(REVIEWED.format(vid)).status_code == 200
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["status"] == "pending"
+    assert {"t": 0.6, "source": "gemini", "kind": "cheer", "desc": "cheering"} in clip_context(admin_client, vid)["audio_cues"]
+
+
+def test_a_transcript_edited_while_gemini_runs_gets_one_more_run_once_reviewed(
+        app, enriched, admin_client, gemini_client):
+    import threading
+    from conftest import TWO
+    vid = enriched("race", TWO, {})
+    assert admin_client.put(REVIEWED.format(vid)).status_code == 200  # releases gemini
+    complete, edited = gemini_client.complete, []
+
+    def edit_and_review_mid_run():
+        _save(admin_client, vid, _corrected_words())
+        assert admin_client.put(REVIEWED.format(vid)).status_code == 200
+
+    def complete_with_a_concurrent_edit(proxy_path, prompt):
+        if not edited:  # the first run only: a person edits and reviews while it reads the old Transcript
+            edited.append(1)
+            t = threading.Thread(target=edit_and_review_mid_run)
+            t.start()
+            t.join()
+        return complete(proxy_path, prompt)
+
+    gemini_client.complete = complete_with_a_concurrent_edit
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 2
+    assert "speaker_1: drei vier" in gemini_client.calls[0]["prompt"]
+    assert "speaker_1: Drei vier" in gemini_client.calls[1]["prompt"]
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["status"] == "done"
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 2

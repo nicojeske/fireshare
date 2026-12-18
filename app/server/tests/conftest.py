@@ -230,6 +230,12 @@ def run_enrichment(app):
         return runner.run_until_idle(ignore_backoff=True)
 
 
+def mark_reviewed(app, client, video_id):
+    """Mark a Clip reviewed (releasing its gemini step) and run what that released."""
+    assert client.put(f"/api/clips/{video_id}/reviewed").status_code == 200
+    run_enrichment(app)
+
+
 def bearer(raw):
     return {"Authorization": f"Bearer {raw}"}
 
@@ -331,3 +337,10 @@ def speakers_of(client, video_id):
 
 def confirm_speaker(client, video_id, label, person_id):
     return client.put(f"/api/clips/{video_id}/speakers/{label}", json={"person_id": person_id})
+
+
+def teach(client, video_id, label, person_id):
+    """Name a Speaker on an uncorrected Clip and Mark the Clip reviewed: the Person's Voice
+    Profile learns from it (naming alone writes no voice sample)."""
+    assert confirm_speaker(client, video_id, label, person_id).status_code == 200
+    assert client.put(f"/api/clips/{video_id}/reviewed").status_code == 200

@@ -12,6 +12,7 @@ from flask import current_app
 from .. import db, logger
 from ..clock import utcnow
 from ..models import Video
+from ..review import service as review
 from . import registry, steps, storage  # noqa: F401  (steps registers them)
 from .models import DONE, FAILED, PENDING, RUNNING, EnrichmentStep
 from .providers import StepInput
@@ -63,14 +64,18 @@ def claim(row_id):
 
 
 def claim_next():
-    """Claim one claimable row (prerequisites done, backoff over); None if there is none."""
+    """Claim one claimable row (prerequisites done, backoff over, not held for review);
+    None if there is none."""
     now = utcnow()
     candidates = (EnrichmentStep.query.filter_by(status=PENDING)
                   .filter(sa.or_(EnrichmentStep.not_before.is_(None), EnrichmentStep.not_before <= now))
                   .order_by(EnrichmentStep.created_at, EnrichmentStep.id).all())
     known = registry.step_names()
+    held = review.awaiting_ids()
     for row in candidates:
-        if row.step in known and _prereqs_done(row) and claim(row.id):
+        if row.step not in known or (row.video_id in held and registry.get(row.step).waits_for_review):
+            continue
+        if _prereqs_done(row) and claim(row.id):
             return db.session.get(EnrichmentStep, row.id)
     return None
 
@@ -100,6 +105,8 @@ def _execute(row):
         row.status, row.output, row.last_error = DONE, output, None
         row.provider, row.model, row.prompt_version = adapter.provider, adapter.model, adapter.prompt_version
         row.finished_at = utcnow()
+        if spec.after_done:
+            spec.after_done(video_id)  # staged with the result
     except Exception as e:
         db.session.rollback()
         logger.warning(f'Enrichment step {step} failed for {video_id}: {e}')

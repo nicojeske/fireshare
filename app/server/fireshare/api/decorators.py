@@ -2,6 +2,8 @@ from functools import wraps
 from flask import current_app, Response, jsonify, request
 from flask_login import current_user, login_required
 
+from ..models import Video
+
 
 def demo_restrict(f):
     """Block the decorated endpoint when the logged-in user is the demo account."""
@@ -82,3 +84,23 @@ def json_body(f):
         request.json_body = body
         return f(*args, **kwargs)
     return decorated
+
+
+def find_clip(video_id):
+    """The Clip (Video row) with this id or None, fetched once per request: the token
+    decorator and the view it guards share it."""
+    cache = request.__dict__.setdefault('_clips', {})
+    if video_id not in cache:
+        cache[video_id] = Video.query.filter_by(video_id=video_id).first()
+    return cache[video_id]
+
+
+def editable_clip(video_id):
+    """(video, None) when the current user may edit the Clip, else (None, error response):
+    404 for an unknown Clip, 403 without edit rights (edit_own on own uploads, edit_any)."""
+    video = find_clip(video_id)
+    if video is None:
+        return None, (jsonify(error='Clip not found.'), 404)
+    if not current_user.can_modify(video, 'edit'):
+        return None, (jsonify(error='You can only edit your own uploads.'), 403)
+    return video, None

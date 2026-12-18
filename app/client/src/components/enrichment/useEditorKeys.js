@@ -1,0 +1,94 @@
+import React from 'react'
+import { moveWords, splitWords } from './correctionModel'
+import { isTyping, overlayOpen } from './keyGuards'
+
+const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
+const FLASH_MS = 2200
+
+// The editor's keyboard, on window capture so the page under it (its player, its arrow keys)
+// never sees the keys the editor handles: J/K (unsure words), Space, 1-9 / N (move or split
+// the selected words), R, Ctrl/Cmd+Z, Esc (clear the selection, else close).
+// Any other key goes on to whoever wants it. The editor leaves every key alone while a text
+// field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
+// included), or the editor is closing.
+// `rootRef` is an element inside the editor's own modal. `s` is the editor's latest state:
+// {ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef}.
+// -> {flash} a short message about what a key did (or why it did nothing).
+export const useEditorKeys = (rootRef, s) => {
+  const [flash, setFlash] = React.useState(null)
+  React.useEffect(() => {
+    if (!flash) return undefined
+    const id = setTimeout(() => setFlash(null), FLASH_MS)
+    return () => clearTimeout(id)
+  }, [flash])
+
+  const latest = React.useRef(s)
+  latest.current = s
+
+  React.useEffect(() => {
+    // True when the editor took the key.
+    const handle = (e) => {
+      const { ed, words, range, setRange, selected, labels, nameOf, reviewed, close, seek, toSource, playhead, videoRef } = latest.current
+      const k = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
+        e.preventDefault()
+        ed.undo()
+        return true
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return false
+      if (e.code === 'Space') {
+        e.preventDefault()
+        const v = videoRef.current
+        if (v) v.paused ? v.play().catch(() => {}) : v.pause()
+      } else if (/^[1-9]$/.test(e.key)) {
+        const label = labels[Number(e.key) - 1]
+        if (!label) setFlash(`No Speaker ${e.key}`)
+        else if (!selected.size) setFlash('Select words on the Speakers lane first')
+        else {
+          const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
+          if (!moving) setFlash(`Already ${nameOf(label)}`)
+          else {
+            ed.apply((doc) => moveWords(doc, [...selected], label))
+            setFlash(`${moving} word(s) → ${nameOf(label)}`)
+          }
+        }
+      } else if (k === 'n') {
+        if (!selected.size) setFlash('Select words on the Speakers lane first')
+        else {
+          ed.apply((doc) => splitWords(doc, [...selected]))
+          setFlash(`Split ${selected.size} word(s) into a new Speaker`)
+        }
+      } else if (k === 'j' || k === 'k') {
+        // Step from the selected word, not the playhead: J/K seek to just before the word.
+        const now = toSource(playhead.get())
+        const from = range ? (k === 'j' ? Math.max(now, range.a) : Math.min(now, range.a)) : now
+        const list = words.filter((w) => w.unsure)
+        const w = k === 'j' ? list.find((u) => u.start > from + 0.05) : [...list].reverse().find((u) => u.start < from - 0.05)
+        if (!w) setFlash('No more unsure words that way')
+        else {
+          seek(Math.max(0, w.start - JUMP_LEAD_S))
+          setRange({ a: w.start, b: w.end })
+        }
+      } else if (k === 'r') {
+        e.preventDefault()
+        if (reviewed) setFlash('Already reviewed')
+        else if (!ed.reviewBusy && ed.doc) ed.setReviewed(true)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        if (range) setRange(null)
+        else close()
+      } else return false
+      return true
+    }
+    const onKey = (e) => {
+      if (latest.current.closing || e.key === 'Tab' || isTyping()) return
+      const root = rootRef.current
+      if (overlayOpen(e.target, root && root.closest('.MuiModal-root'))) return
+      if (handle(e)) e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [rootRef])
+
+  return { flash }
+}
