@@ -221,3 +221,45 @@ def test_with_the_setting_off_new_clips_are_not_held(app, admin_client, upload_c
     run_enrichment(app)
     assert review(admin_client, vid)["state"] is None
     assert statuses(admin_client, vid)["gemini"] == "done"
+
+
+QUEUE = "/api/clips/awaiting-review"
+
+
+def test_the_queue_lists_exactly_the_awaiting_clips_the_user_may_edit(app, enriched, admin_client, user_client,
+                                                                      client, make_clip, scribe_client):
+    from test_corrections import editor_client, upload_as, CONTRIBUTOR
+    others = enriched("others", TWO, {})
+    contributor = editor_client(app, "contributor", CONTRIBUTOR)
+    own = upload_as(app, contributor, make_clip, scribe_client, "own")
+    done = enriched("done", TWO, {})
+    admin_client.put(REVIEWED.format(done))
+    silent = enriched("silent", [], {})  # skipped automatically
+
+    assert client.get(QUEUE).status_code == 401
+    assert user_client.get(QUEUE).get_json() == []
+    assert [c["video_id"] for c in contributor.get(QUEUE).get_json()] == [own]
+    ids = {c["video_id"] for c in admin_client.get(QUEUE).get_json()}
+    assert ids == {others, own}
+    assert done not in ids and silent not in ids
+
+
+def test_a_queue_entry_carries_what_the_list_shows(enriched, admin_client):
+    vid = enriched("shown", TWO, {})
+    [entry] = admin_client.get(QUEUE).get_json()
+    assert entry["video_id"] == vid and entry["title"] == "shown"
+    assert entry["held_at"] and entry["duration"] is not None
+    assert entry["uploader"]["username"] == "admin" and entry["game"] is None
+    assert entry["saved_by"] is None and entry["saved_at"] is None
+    admin_client.put(f"/api/clips/{vid}/correction", json={
+        "extends": None, "words": [{"text": "hi", "start": 0, "end": 0.2, "speaker": "speaker_0"}], "persons": {}})
+    [entry] = admin_client.get(QUEUE).get_json()
+    assert entry["saved_by"]["username"] == "admin" and entry["saved_at"]
+
+
+def test_an_unmarked_clip_returns_to_the_queue(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    admin_client.put(REVIEWED.format(vid))
+    assert admin_client.get(QUEUE).get_json() == []
+    admin_client.delete(REVIEWED.format(vid))
+    assert [c["video_id"] for c in admin_client.get(QUEUE).get_json()] == [vid]

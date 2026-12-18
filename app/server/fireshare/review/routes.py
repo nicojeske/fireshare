@@ -5,6 +5,8 @@ PUT    /api/clips/<video_id>/reviewed   Mark reviewed -> 200 Clip Context `revie
        state; releases gemini.
 DELETE /api/clips/<video_id>/reviewed   Unmark: back to awaiting review -> 200 `review` section.
 PUT    /api/clips/<video_id>/skipped    Skip review (admin, session only): state skipped -> 200 section.
+GET    /api/clips/awaiting-review       The review page's list (any signed-in user): [{video_id, title, game,
+       duration, uploader, held_at, saved_by, saved_at}] of the Clips awaiting review that the user may edit.
 Mark/Unmark need edit rights on the Clip (edit_own / edit_any): 401 anonymous, 403 otherwise,
 404 for an unknown Clip.
 """
@@ -26,6 +28,12 @@ def _editable(video_id):
     if not current_user.can_modify(video, 'edit'):
         return None, (jsonify(error='You can only edit your own uploads.'), 403)
     return video, None
+
+
+@review_api.route('/awaiting-review')
+@login_required
+def awaiting_review():
+    return jsonify(service.queue(current_user))
 
 
 @review_api.route('/<video_id>/reviewed', methods=['PUT'])
