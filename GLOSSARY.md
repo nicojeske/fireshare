@@ -64,6 +64,14 @@ _Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
 A distinct voice in one clip's transcript, named as a person once a human confirms who it is, and anonymous otherwise. The same person in two clips is two Speakers.
 _Avoid_: Player, participant
 
+**Correction**:
+A person's edited version of a clip's Transcript and its Speakers, which every reader uses in place of the machine's, kept next to the unchanged original.
+_Avoid_: Override, edit, fix
+
+**Review state**:
+Whether a person has checked a clip's Transcript: awaiting review, reviewed or skipped.
+_Avoid_: Status, approval
+
 **Voice Profile**:
 How a person's voice sounds, learned only from Speakers a human confirmed as that person. It suggests names for new Speakers and never names anyone on its own.
 _Avoid_: Voiceprint, speaker model
