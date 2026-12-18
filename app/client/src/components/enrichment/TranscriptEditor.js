@@ -158,8 +158,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
         const label = labels[Number(e.key) - 1]
         if (!label) return setFlash(`No Speaker ${e.key}`)
         if (!selected.size) return setFlash('Select words on the Speakers lane first')
+        const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
+        if (!moving) return setFlash(`Already ${nameOf(label)}`)
         ed.apply((doc) => moveWords(doc, [...selected], label))
-        setFlash(`${selected.size} word(s) → ${nameOf(label)}`)
+        setFlash(`${moving} word(s) → ${nameOf(label)}`)
       } else if (k === 'n') {
         if (!selected.size) return setFlash('Select words on the Speakers lane first')
         ed.apply((doc) => splitWords(doc, [...selected]))

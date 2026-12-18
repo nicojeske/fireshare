@@ -11,7 +11,7 @@ const selectSx = { height: 26, fontSize: 12, '& .MuiSelect-select': { py: 0.25, 
 const Suggestion = ({ label, suggestion, isNew, onAccept }) => {
   if (!suggestion)
     return (
-      <Typography component="span" sx={{ fontSize: 11, color: '#FFFFFF66', fontStyle: 'italic', whiteSpace: 'nowrap' }} data-testid={`speaker-nosuggestion-${label}`}>
+      <Typography component="span" sx={{ fontSize: 11, lineHeight: 1.15, color: '#FFFFFF66', fontStyle: 'italic' }} data-testid={`speaker-nosuggestion-${label}`}>
         {isNew ? 'no suggestion: new Speaker' : 'no suggestion'}
       </Typography>
     )
@@ -52,13 +52,10 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
           {index + 1}
         </Box>
         <Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: speakerColour(label), flex: 'none' }} />
-        <Typography title={`${label} · ${count} word(s)`} sx={{ fontSize: 13, width: 84, flex: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: mine != null ? 'primary.light' : '#fff' }}>
+        <Typography title={`${nameOf(label)} · ${count} word(s)`} sx={{ fontSize: 13, width: 76, flex: 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: mine != null ? 'primary.light' : '#fff' }}>
           {nameOf(label)}
         </Typography>
-        <Typography sx={{ fontSize: 11, color: '#FFFFFF66', width: 30, flex: 'none', textAlign: 'right' }} title={`${count} word(s)`}>
-          {count}w
-        </Typography>
-        <Box sx={{ flex: 1, minWidth: 0, display: 'flex' }}>
+        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', overflow: 'hidden' }}>
           {mine == null && <Suggestion label={label} suggestion={suggestion} isNew={isNew} onAccept={() => apply((d) => setPerson(d, label, suggestion.personId))} />}
         </Box>
         <Select
@@ -68,7 +65,7 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
           renderValue={(v) => (v === '' ? <i>{suggestion ? 'Pick…' : 'Anonymous'}</i> : name(v))}
           onChange={(e) => apply((d) => setPerson(d, label, e.target.value === '' ? null : Number(e.target.value)))}
           inputProps={{ 'aria-label': `Person of ${nameOf(label)}`, 'data-testid': `speaker-person-${label}` }}
-          sx={{ ...selectSx, width: 112, flex: 'none' }}
+          sx={{ ...selectSx, width: 114, flex: 'none' }}
         >
           <MenuItem value="" sx={{ fontSize: 13 }}>
             <i>Anonymous</i>
@@ -88,7 +85,7 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
           renderValue={() => 'Merge…'}
           onChange={(e) => e.target.value && startMerge(e.target.value)}
           inputProps={{ 'aria-label': `Merge ${nameOf(label)} into another Speaker`, 'data-testid': `speaker-merge-${label}` }}
-          sx={{ ...selectSx, width: 84, flex: 'none' }}
+          sx={{ ...selectSx, width: 96, flex: 'none' }}
         >
           {labels
             .filter((l) => l !== label)
