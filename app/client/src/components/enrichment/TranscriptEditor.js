@@ -6,6 +6,7 @@ import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
 import { VideoService } from '../../services'
 import { getVideoSources } from '../../common/utils'
+import { editorSource } from './editorSource'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
 import { buildTurns, editWord, moveBoundary, speakerLabels } from './correctionModel'
@@ -18,18 +19,41 @@ import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
-// The Clip's video on the stage: a plain <video> feeding `playhead` with player time.
+// The Clip's video on the stage: a plain <video> feeding `playhead` with player time,
+// every frame while it plays and once on each seek or pause (no frame loop while paused).
 const StageVideo = ({ src, videoRef, playhead }) => {
   React.useEffect(() => {
     const v = videoRef.current
     if (!v) return undefined
     let raf = 0
+    const sync = () => playhead.set(v.currentTime)
     const tick = () => {
-      playhead.set(v.currentTime)
+      sync()
       raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    const start = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(tick)
+    }
+    const stop = () => {
+      cancelAnimationFrame(raf)
+      raf = 0
+      sync()
+    }
+    const SYNC = ['seeking', 'seeked', 'timeupdate', 'loadedmetadata', 'emptied']
+    v.addEventListener('play', start)
+    v.addEventListener('pause', stop)
+    v.addEventListener('ended', stop)
+    SYNC.forEach((e) => v.addEventListener(e, sync))
+    if (!v.paused) start()
+    else sync()
+    return () => {
+      cancelAnimationFrame(raf)
+      v.removeEventListener('play', start)
+      v.removeEventListener('pause', stop)
+      v.removeEventListener('ended', stop)
+      SYNC.forEach((e) => v.removeEventListener(e, sync))
+    }
   }, [videoRef, playhead])
   return (
     <Box
@@ -55,11 +79,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const rootRef = React.useRef(null)
   const [confirmRevert, setConfirmRevert] = React.useState(false)
 
-  const src = React.useMemo(() => {
-    const sources = getVideoSources(videoId, details.info, details.extension || '.mp4')
-    const s = sources.find((x) => x.selected) || sources[0]
-    return s && s.src
-  }, [videoId, details])
+  const src = React.useMemo(
+    () => editorSource(getVideoSources(videoId, details.info, details.extension || '.mp4')),
+    [videoId, details],
+  )
 
   const words = React.useMemo(() => (ed.doc ? ed.doc.words : []), [ed.doc])
   const turns = React.useMemo(() => buildTurns(words), [words])
