@@ -103,7 +103,7 @@ const TAB_DEFS = [
   { key: 'actions', label: 'Actions', mobileLabel: 'Actions', perm: ['manage_library', 'manage_games'] },
   { key: 'users', label: 'Users', mobileLabel: 'Users', admin: true },
   { key: 'persons', label: 'Persons', mobileLabel: 'Persons', admin: true },
-  { key: 'api-tokens', label: 'API Tokens', mobileLabel: 'API Tokens', admin: true },
+  { key: 'api-tokens', label: 'Library Tokens', mobileLabel: 'Library Tokens', admin: true },
   { key: 'lore', label: 'Group Lore', mobileLabel: 'Lore', admin: true },
   { key: 'enrichment', label: 'Enrichment', mobileLabel: 'Enrichment', admin: true },
   { key: 'security', label: 'Security', mobileLabel: 'Security' },
