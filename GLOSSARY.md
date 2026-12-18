@@ -14,6 +14,10 @@ _Avoid_: Video (except when naming the code model), recording
 The account a clip was uploaded through. Often a shared account, so it says nothing about whose recording the clip is.
 _Avoid_: Owner, author
 
+**API token**:
+A secret that lets a tool such as SteamReplay act as one account: upload clips, and read and correct their Clip Context, within that account's rights.
+_Avoid_: Upload token
+
 **Person**:
 A member of the friend group, known in the library by their person tag. A person can be a Recorder, a named Speaker, and the owner of a Fireshare account.
 _Avoid_: User (an account, not a human), player, member
