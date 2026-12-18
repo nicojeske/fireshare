@@ -4,7 +4,7 @@ All functions need an app context. Functions that say "stage" leave the commit t
 """
 from .. import db
 from ..clock import iso, utcnow
-from . import AWAITING, REVIEWED, SKIPPED, Review
+from . import AWAITING, REVIEWED, SKIPPED, Review, settings
 
 
 def get(video_id):
@@ -12,8 +12,9 @@ def get(video_id):
 
 
 def hold(video_id):
-    """Stage: a new Clip will be held for review once its scribe step is done."""
-    if get(video_id) is None:
+    """Stage: a new Clip will be held for review once its scribe step is done. No marker
+    while the admin setting is off."""
+    if settings.hold_enabled() and get(video_id) is None:
         db.session.add(Review(video_id=video_id, state=None))
 
 
@@ -57,8 +58,17 @@ def edited(video_id, user):
         _set(video_id, AWAITING, user)
 
 
+def skip(video_id, user):
+    """Skip review (admin): releases gemini on the Transcript as it is. Commits."""
+    row = _set(video_id, SKIPPED, user)
+    db.session.commit()
+    return row
+
+
 def awaiting_ids():
-    """Ids of the Clips whose Review state is awaiting review."""
+    """Ids of the Clips gemini is held for: awaiting review, while the setting is on."""
+    if not settings.hold_enabled():
+        return set()
     return {v for (v,) in db.session.query(Review.video_id).filter_by(state=AWAITING)}
 
 

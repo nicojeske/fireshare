@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, FormControlLabel, Stack, Switch, Typography } from '@mui/material'
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import { EnrichmentService } from '../../services'
 import SnackbarAlert from '../alert/SnackbarAlert'
@@ -41,6 +41,19 @@ const EnrichmentSettings = () => {
     }
   }
 
+  const toggleHold = async (event) => {
+    const value = event.target.checked
+    setBusy(true)
+    try {
+      await EnrichmentService.setHoldGemini(value)
+      await load()
+    } catch (err) {
+      setAlert({ open: true, type: 'error', message: errorMessage(err, 'Could not change the setting.') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Box>
       <SnackbarAlert severity={alert.type} open={alert.open} setOpen={(open) => setAlert({ ...alert, open })}>
@@ -73,6 +86,24 @@ const EnrichmentSettings = () => {
               />
             ))}
           </Stack>
+
+          <Box sx={{ mb: 2 }}>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={status.hold_gemini_until_reviewed !== false}
+                  disabled={busy}
+                  onChange={toggleHold}
+                  inputProps={{ 'aria-label': 'Hold gemini until a clip is reviewed' }}
+                />
+              }
+              label="Hold gemini until a clip is reviewed"
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              New clips wait for a person to review their transcript before gemini runs. Turning this off releases
+              every held clip; they keep their review state.
+            </Typography>
+          </Box>
 
           <Box sx={{ mb: 2 }}>
             <Button
