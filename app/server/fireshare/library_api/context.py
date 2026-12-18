@@ -11,6 +11,7 @@ from ..clock import as_utc, iso
 from ..models import VideoGameLink, VideoTagLink
 from ..enrichment.context import audio_cues_section, steps_section, transcript_section, visual_section
 from ..persons import Person, recorder_for
+from ..review.service import section as review_section
 
 
 def effective_time(video):
@@ -50,6 +51,7 @@ SECTIONS = {
     'visual': visual_section,
     'audio_cues': audio_cues_section,
     'steps': steps_section,
+    'review': review_section,
     'hints': source_note.hints_section,
     'used_in': compilation.used_in_section,
 }

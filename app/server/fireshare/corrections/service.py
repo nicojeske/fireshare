@@ -9,6 +9,7 @@ from ..clock import iso, utcnow
 from ..enrichment.models import DONE, EnrichmentStep
 from ..enrichment.steps.scribe import group_turns
 from ..persons import Person
+from ..review import service as review
 from . import Correction, new_id
 
 MAX_LABEL = 64  # the Speaker label column's length
@@ -100,8 +101,8 @@ def parse_persons(raw):
 def save(video_id, words, persons, extends, user):
     """Store a whole save. `extends` None starts a Correction (or, when one exists already,
     overwrites it: last write wins); an id overwrites that Correction and raises
-    CorrectionReset, storing nothing, when it no longer exists. Returns (Correction,
-    created)."""
+    CorrectionReset, storing nothing, when it no longer exists. A reviewed or skipped Clip
+    goes back to awaiting review. Returns (Correction, created)."""
     correction = get(video_id)
     if extends is not None and (correction is None or correction.id != extends):
         raise CorrectionReset()
@@ -112,24 +113,29 @@ def save(video_id, words, persons, extends, user):
         db.session.add(correction)
     correction.words, correction.persons = words, persons
     correction.saved_by_id, correction.saved_at = user.id, now
+    review.edited(video_id, user)
     db.session.commit()
     return correction, created
 
 
 def name_speaker(correction, label, person, user):
     """Set (or clear, with None) the Person of `label` in a Correction, as a save: records
-    who and when. False, storing nothing, when the Correction has no such label."""
+    who and when, and a reviewed or skipped Clip goes back to awaiting review. False,
+    storing nothing, when the Correction has no such label."""
     if label not in _labels(correction):
         return False
     correction.persons = {**(correction.persons or {}), label: person.id if person else None}
     correction.saved_by_id, correction.saved_at = user.id, utcnow()
+    review.edited(correction.video_id, user)
     db.session.commit()
     return True
 
 
-def revert(video_id):
-    """Revert to Scribe: delete the Clip's Correction (if any)."""
+def revert(video_id, user):
+    """Revert to Scribe: delete the Clip's Correction (if any); a reviewed or skipped Clip
+    goes back to awaiting review."""
     delete_for_video(video_id)
+    review.edited(video_id, user)
     db.session.commit()
 
 

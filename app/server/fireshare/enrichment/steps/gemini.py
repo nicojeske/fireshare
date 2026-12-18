@@ -175,4 +175,4 @@ class GeminiAdapter(Adapter):
 
 
 ADAPTER = GeminiAdapter()
-register_step('gemini', prerequisites=('scribe',), adapter=ADAPTER)
+register_step('gemini', prerequisites=('scribe',), adapter=ADAPTER, waits_for_review=True)
