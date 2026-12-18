@@ -2,7 +2,7 @@
 from the stored embedding of a Speaker row with the same label, and the Speaker PUT writes
 into the Correction. Everything goes through HTTP and the runner; only Scribe and the
 embedder are faked."""
-from conftest import TWO, confirm_speaker, run_enrichment, speakers_of
+from conftest import TWO, confirm_speaker, run_enrichment, speakers_of, teach
 from test_corrections import CORRECTION, editor_client, save, transcript, word
 
 SPK = "/api/clips/{}/speakers"
@@ -30,7 +30,7 @@ def test_corrected_clip_lists_the_corrections_labels_and_persons(enriched, admin
 def test_original_label_keeps_its_suggestion_and_new_labels_have_none(enriched, admin_client, person):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
-    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    teach(admin_client, a, "speaker_0", ana["id"])
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [1, 0, 0, 0]})
     save(admin_client, b, SPLIT, persons={"speaker_3": None})
     s = listed(admin_client, b)

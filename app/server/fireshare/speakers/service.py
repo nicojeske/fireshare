@@ -6,7 +6,7 @@ import math
 
 from .. import db
 from ..corrections import Correction
-from ..enrichment.models import DONE, EnrichmentStep
+from ..enrichment.models import DONE, PENDING, RUNNING, EnrichmentStep
 from ..persons import Person, candidate_persons
 from . import CONFIRMED, Speaker, VoiceSample
 from .overlap import MATCH_THRESHOLD, best_match
@@ -89,57 +89,94 @@ def speaker_views(video, labels):
 
 
 def set_person(speaker, person):
-    """Confirm (or change to) `person`, or clear with None. Replaces the Speaker's sample."""
-    VoiceSample.query.filter_by(source_speaker_id=speaker.id).delete()
+    """Confirm (or change to) `person`, or clear with None. Writes no voice sample: Voice
+    Profiles learn only at Mark reviewed (`learn`)."""
     speaker.person_id = person.id if person else None
-    if person is not None and speaker.embedding:
-        db.session.add(VoiceSample(person_id=person.id, embedding=speaker.embedding,
-                                   source_speaker_id=speaker.id, origin=CONFIRMED))
     db.session.commit()
+
+
+def learn(video_id):
+    """Stage: replace the Clip's voice samples with one confirmed sample per Speaker that
+    has a Person and an embedding. Called at Mark reviewed, so reviewing a Clip twice never
+    counts it twice."""
+    rows = Speaker.query.filter_by(video_id=video_id).all()
+    _drop_samples([s.id for s in rows])
+    known = {i for (i,) in db.session.query(Person.id)}
+    for s in rows:
+        if s.person_id in known and s.embedding:
+            db.session.add(VoiceSample(person_id=s.person_id, embedding=s.embedding,
+                                       source_speaker_id=s.id, origin=CONFIRMED))
+
+
+def learn_at_review(video_id):
+    """Stage: Voice Profile learning at Mark reviewed. Without a Correction the Speakers'
+    embeddings are current and the Clip's samples are replaced at once (`learn`). With one,
+    `embed` is queued: it rebuilds the Speakers from the Correction's labels and Persons,
+    and learns when done (`learn_after_embed`). A running embed is left alone; it learns
+    when it finishes too."""
+    if Correction.query.filter_by(video_id=video_id).first() is None:
+        learn(video_id)
+        return
+    row = EnrichmentStep.query.filter_by(video_id=video_id, step='embed').first()
+    if row is None:
+        db.session.add(EnrichmentStep(video_id=video_id, step='embed'))
+    elif row.status != RUNNING:
+        row.status, row.attempts, row.last_error = PENDING, 0, None
+        row.not_before = row.started_at = row.finished_at = None
+
+
+def learn_after_embed(video_id):
+    """Stage: an `embed` run that rebuilt a reviewed, corrected Clip's Speakers learns from
+    them (the second half of Mark reviewed)."""
+    from ..review import REVIEWED
+    from ..review.service import get as review_of
+    row = review_of(video_id)
+    if row is not None and row.state == REVIEWED and \
+            Correction.query.filter_by(video_id=video_id).first() is not None:
+        learn(video_id)
+
+
+def _drop_samples(speaker_ids):
+    """Stage: delete the voice samples taken from these Speakers."""
+    if speaker_ids:
+        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(list(speaker_ids))) \
+            .delete(synchronize_session=False)
 
 
 def replace_speakers(video_id, new):
     """Rebuild a Clip's Speakers from `new` = {label: {'spans': [...], 'embedding': [...]}}.
 
-    A new Speaker inherits the confirmed Person of the old Speaker whose spans cover at
-    least 50% of its own (`overlap.best_match`); the old sample moves to it (or, when
-    that old Speaker was already claimed, a fresh confirmed sample is taken). Every other
-    old Speaker is deleted; its samples stay with a null source Speaker. On a Clip with a
-    Correction nothing carries over: its Persons live in the Correction."""
-    corrected = Correction.query.filter_by(video_id=video_id).first() is not None
-    old = {s.id: s for s in Speaker.query.filter_by(video_id=video_id)}
-    old_spans = {i: [tuple(x) for x in s.spans or []] for i, s in old.items()}
-    old_person = {i: s.person_id for i, s in old.items()}
-    inherit = {}  # new label -> old speaker id
+    The old Speakers are deleted with their samples (Voice Profiles learn again
+    at the next Mark reviewed). On a Clip with a Correction each new Speaker takes its
+    Person from the Correction; otherwise it inherits the Person of the old Speaker whose
+    spans cover at least 50% of its own (`overlap.best_match`), without a sample."""
+    correction = Correction.query.filter_by(video_id=video_id).first()
+    old = Speaker.query.filter_by(video_id=video_id).all()
+    old_spans = {s.id: [tuple(x) for x in s.spans or []] for s in old}
+    old_person = {s.id: s.person_id for s in old}
+    persons = {}  # new label -> Person id
     for label, data in new.items():
-        match = best_match([tuple(x) for x in data['spans']], old_spans, MATCH_THRESHOLD)
-        if not corrected and match is not None and old_person[match] is not None:
-            inherit[label] = match
-    samples = {}
-    if old:
-        for smp in VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(list(old))):
-            samples.setdefault(smp.source_speaker_id, []).append(smp)
-            smp.source_speaker_id = None
-    for s in old.values():
+        if correction is not None:
+            persons[label] = (correction.persons or {}).get(label)
+        else:
+            match = best_match([tuple(x) for x in data['spans']], old_spans, MATCH_THRESHOLD)
+            persons[label] = old_person[match] if match is not None else None
+    known = {i for (i,) in db.session.query(Person.id)}
+    _drop_samples(old_spans)
+    for s in old:
         db.session.delete(s)
     db.session.flush()
-    claimed = set()
     for label, data in new.items():
-        row = Speaker(video_id=video_id, label=label, embedding=data.get('embedding'), spans=data['spans'])
-        old_id = inherit.get(label)
-        if old_id is not None:
-            row.person_id = old_person[old_id]
-        db.session.add(row)
-        db.session.flush()
-        if old_id is not None:
-            if old_id not in claimed and samples.get(old_id):
-                claimed.add(old_id)
-                for smp in samples[old_id]:
-                    smp.source_speaker_id = row.id
-            elif row.embedding:
-                db.session.add(VoiceSample(person_id=row.person_id, embedding=row.embedding,
-                                           source_speaker_id=row.id, origin=CONFIRMED))
+        pid = persons[label]
+        db.session.add(Speaker(video_id=video_id, label=label, embedding=data.get('embedding'),
+                               spans=data['spans'], person_id=pid if pid in known else None))
     db.session.commit()
+
+
+def delete_samples_for_video(video_id):
+    """Stage: delete the voice samples taken from a Clip's Speakers (Revert to Scribe,
+    forced re-run); the Speakers stay. The caller commits."""
+    _drop_samples([i for (i,) in db.session.query(Speaker.id).filter_by(video_id=video_id)])
 
 
 def delete_for_video(video_id):
@@ -147,5 +184,5 @@ def delete_for_video(video_id):
     Stages the deletes only; the caller commits."""
     ids = [i for (i,) in db.session.query(Speaker.id).filter_by(video_id=video_id)]
     if ids:
-        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(ids)).delete(synchronize_session=False)
+        _drop_samples(ids)
         Speaker.query.filter(Speaker.id.in_(ids)).delete(synchronize_session=False)

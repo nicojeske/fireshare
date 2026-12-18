@@ -132,9 +132,11 @@ def name_speaker(correction, label, person, user):
 
 
 def revert(video_id, user):
-    """Revert to Scribe: delete the Clip's Correction (if any); a reviewed or skipped Clip
-    goes back to awaiting review."""
+    """Revert to Scribe: delete the Clip's Correction (if any) and the Clip's voice samples;
+    a reviewed or skipped Clip goes back to awaiting review."""
+    from ..speakers.service import delete_samples_for_video
     delete_for_video(video_id)
+    delete_samples_for_video(video_id)
     review.edited(video_id, user)
     db.session.commit()
 
