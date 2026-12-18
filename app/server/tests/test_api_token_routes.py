@@ -203,3 +203,15 @@ def test_batch_rejects_a_malformed_body(admin_client, client):
         assert resp.status_code == 400 and "error" in resp.get_json()
     assert client.post(BATCH, json={"video_ids": []}).status_code == 401
     assert admin_client.post(BATCH, json={"video_ids": []}).get_json() == {"clips": []}
+
+
+def test_token_is_refused_on_skip_review(client, editor, clip, admin_client):
+    # even a token whose owner is an admin: Skip review is a web action
+    skip = "/api/clips/{}/skipped".format(clip)
+    assert client.put(skip, headers=editor).status_code in (401, 403)
+    from fireshare.api.upload_tokens import mint_token
+    from fireshare.models import User
+    with admin_client.application.app_context():
+        secret = mint_token(User.query.filter_by(admin=True).first(), "admin")["secret"]
+    assert client.put(skip, headers=bearer(secret)).status_code in (401, 403)
+    assert admin_client.put(skip).status_code == 200

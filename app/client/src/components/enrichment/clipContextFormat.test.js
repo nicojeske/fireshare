@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stepStatus, unfinishedSteps } from './clipContextFormat'
+import { reviewSummary, stepStatus, unfinishedSteps } from './clipContextFormat'
 
 describe('unfinishedSteps / stepStatus', () => {
   it('counts missing known steps as unfinished', () => {
@@ -11,5 +11,25 @@ describe('unfinishedSteps / stepStatus', () => {
     const done = { ebur128: { status: 'done' }, scribe: { status: 'done' }, embed: { status: 'done' }, gemini: { status: 'done' } }
     expect(stepStatus(done).color).toBe('success')
     expect(stepStatus({ ...done, gemini: { status: 'failed' } })).toEqual({ label: 'Failed: gemini', color: 'error' })
+  })
+})
+
+describe('reviewSummary', () => {
+  it('is null without state or save', () => {
+    expect(reviewSummary(null)).toBeNull()
+    expect(reviewSummary({ state: null, by: null, at: null, automatic: false, saved_by: null, saved_at: null })).toBeNull()
+  })
+  it('names who and when for a manual mark, plus the last save', () => {
+    const s = reviewSummary({ state: 'reviewed', by: { display_name: 'Ann' }, at: '2026-01-02T03:04:05', automatic: false, saved_by: { username: 'bob' }, saved_at: '2026-01-02T03:00:00' })
+    expect(s.label).toBe('Reviewed')
+    expect(s.color).toBe('success')
+    expect(s.detail).toMatch(/^by Ann, /)
+    expect(s.saved).toMatch(/^Last saved by bob, /)
+  })
+  it('says automatically for automatic states', () => {
+    const s = reviewSummary({ state: 'awaiting_review', by: null, at: '2026-01-02T03:04:05', automatic: true, saved_by: null, saved_at: null })
+    expect(s.label).toBe('Awaiting review')
+    expect(s.detail).toMatch(/^automatically, /)
+    expect(s.saved).toBeNull()
   })
 })
