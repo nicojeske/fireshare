@@ -1,18 +1,27 @@
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
-// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId}, seq}.
+// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq}.
+// `known` lists every Speaker label the Clip has had (never shrinks), so a new Speaker gets a
+// label no Speaker row has, and with it no stale suggestion.
 // Ops return a new doc and never mutate. Times are source seconds; words stay sorted by start.
 
 // The doc for a Clip Context transcript section. Persons are the confirmed Speakers' (a
-// suggestion is not part of a Correction until someone accepts it).
+// suggestion is not part of a Correction until someone accepts it); a Speaker with no words
+// keeps its place with a null Person.
 export const fromTranscript = (transcript) => {
   const words = ((transcript && transcript.words) || []).map((w, i) => {
     const word = { id: `w${i}`, text: w.text, start: w.start, end: w.end, speaker: w.speaker, unsure: !!w.unsure }
     if (typeof w.logprob === 'number') word.logprob = w.logprob
     return word
   })
+  const speakers = (transcript && transcript.speakers) || []
+  const spoken = new Set(words.map((w) => w.speaker))
   const persons = {}
-  for (const s of (transcript && transcript.speakers) || []) if (s.status === 'confirmed' && s.person_id != null) persons[s.label] = s.person_id
-  return { words, persons, seq: words.length }
+  for (const s of speakers) {
+    if (s.status === 'confirmed' && s.person_id != null) persons[s.label] = s.person_id
+    else if (!spoken.has(s.label)) persons[s.label] = null
+  }
+  const known = [...new Set([...speakers.map((s) => s.label), ...spoken])]
+  return { words, persons, known, seq: words.length }
 }
 
 // The body of a Correction save, minus `extends`: whole word list and the Speakers' Persons.
@@ -68,6 +77,110 @@ export const deleteWord = (doc, id) => {
   return words.length === doc.words.length ? doc : { ...doc, words }
 }
 
+// Speaker ops. A Speaker is a label: every word label plus every key of `persons` (a Speaker
+// with no words, e.g. one just added, is kept by a `null` Person), as the server counts them.
+
+// Several words relabelled at once, as one edit: {wordId: label}. Relabelled words are touched.
+const relabel = (doc, changes) => {
+  if (!doc.words.some((w) => changes[w.id] && changes[w.id] !== w.speaker)) return doc
+  return { ...doc, words: doc.words.map((w) => (changes[w.id] && changes[w.id] !== w.speaker ? touch(w, { speaker: changes[w.id] }) : w)) }
+}
+
+// Move words `ids` to Speaker `label`.
+export const moveWords = (doc, ids, label) => relabel(doc, Object.fromEntries(ids.map((id) => [id, label])))
+
+const mid = (w) => (w.start + w.end) / 2
+
+// A dragged boundary between neighbouring turns `before` and `after` (from buildTurns) dropped
+// at source second `at`: their words centred before it go to `before`'s Speaker, the rest to `after`'s.
+export const moveBoundary = (doc, before, after, at) => {
+  const changes = {}
+  for (const w of [...before.words, ...after.words]) changes[w.id] = mid(w) < at ? before.speaker : after.speaker
+  return relabel(doc, changes)
+}
+
+const labelNumber = (l) => {
+  const m = /(\d+)$/.exec(l || '')
+  return m ? Number(m[1]) : -1
+}
+const byLabel = (a, b) => labelNumber(a) - labelNumber(b) || (a < b ? -1 : a > b ? 1 : 0)
+
+// The doc's Speakers, in label order.
+export const speakerLabels = (doc) => [...new Set([...doc.words.map((w) => w.speaker), ...Object.keys(doc.persons)])].sort(byLabel)
+
+// The label a new Speaker gets: one past every label the doc has or the Clip had.
+export const nextLabel = (doc) => `speaker_${Math.max(-1, ...[...(doc.known || []), ...speakerLabels(doc)].map(labelNumber)) + 1}`
+
+const spoken = (doc, label) => doc.words.some((w) => w.speaker === label)
+
+// Persons with `label` set to `personId`. A Speaker with words and no Person needs no entry;
+// one without words keeps a null entry, or it would be gone.
+const named = (doc, persons, label, personId) => {
+  const out = { ...persons }
+  if (personId == null && spoken(doc, label)) delete out[label]
+  else out[label] = personId == null ? null : personId
+  return out
+}
+
+const samePersons = (a, b) => {
+  const ka = Object.keys(a)
+  return ka.length === Object.keys(b).length && ka.every((k) => k in b && a[k] === b[k])
+}
+
+// Name Speaker `label` as Person `personId`, or make it anonymous with null.
+export const setPerson = (doc, label, personId) => {
+  const persons = named(doc, doc.persons, label, personId)
+  return samePersons(persons, doc.persons) ? doc : { ...doc, persons }
+}
+
+// Fireshare's suggested Persons per label from a Clip Context transcript section:
+// {label: {personId, name, score}}. Not part of the Correction until someone accepts one.
+export const suggestionsOf = (transcript) => {
+  const out = {}
+  for (const s of (transcript && transcript.speakers) || [])
+    if (s.status === 'suggested' && s.person_id != null) out[s.label] = { personId: s.person_id, name: s.name, score: s.score }
+  return out
+}
+
+// The suggestion to show for Speaker `label`: only while it has no Person.
+export const suggestionFor = (doc, suggestions, label) =>
+  doc.persons[label] == null && speakerLabels(doc).includes(label) ? suggestions[label] || null : null
+
+// Accept every suggestion still showing, as one edit.
+export const acceptAll = (doc, suggestions) => {
+  let persons = doc.persons
+  for (const label of speakerLabels(doc)) {
+    const s = suggestionFor(doc, suggestions, label)
+    if (s) persons = named(doc, persons, label, s.personId)
+  }
+  return persons === doc.persons ? doc : { ...doc, persons }
+}
+
+const withLabel = (doc, label) => ({ ...doc, known: [...new Set([...(doc.known || []), label])] })
+
+// Merge Speaker `from` into `into`: all of `from`'s words go to `into`, `from` is gone, and
+// `into` is Person `keepPersonId` (the one the reviewer picked to stay; null = anonymous).
+export const mergeSpeakers = (doc, from, into, keepPersonId) => {
+  if (from === into) return doc
+  const moved = moveWords(doc, doc.words.filter((w) => w.speaker === from).map((w) => w.id), into)
+  const { [from]: _gone, ...rest } = moved.persons // eslint-disable-line no-unused-vars
+  return { ...moved, persons: named(moved, rest, into, keepPersonId) }
+}
+
+// A new Speaker with no words yet, for a voice Scribe missed (words are moved to it with 1–9).
+export const addSpeaker = (doc) => {
+  const label = nextLabel(doc)
+  return withLabel({ ...doc, persons: { ...doc.persons, [label]: null } }, label)
+}
+
+// Split words `ids` off into a new Speaker (no Person, no suggestion).
+export const splitWords = (doc, ids) => {
+  if (!ids.length) return doc
+  const label = nextLabel(doc)
+  const next = moveWords(doc, ids, label)
+  return next === doc ? doc : withLabel(next, label)
+}
+
 const TURN_GAP_S = 2.0 // the server's scribe.TURN_GAP_S: a longer pause within one Speaker starts a turn
 
 // Turns rebuilt from the words: {speaker, start, end, words}.
@@ -110,4 +223,23 @@ export const currentWordId = (words, t) => {
     } else hi = mid - 1
   }
   return found >= 0 && t <= words[found].end + HIGHLIGHT_GRACE_S ? words[found].id : null
+}
+
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+
+// How the edit from `prev` to `next` is stored. On a Clip with no Correction, an edit that only
+// changes Speakers' Persons goes through the Speaker route ({via: 'speakers', names: {label:
+// personId|null}}), so naming alone never starts a Correction. Any word or Speaker-label edit,
+// or any edit once the Clip has a Correction, is a Correction save ({via: 'correction'}).
+export const saveRoute = (prev, next, hasCorrection) => {
+  if (hasCorrection) return { via: 'correction' }
+  const labels = speakerLabels(next)
+  if (!sameJson(speakerLabels(prev), labels) || !sameJson(toSave(prev).words, toSave(next).words)) return { via: 'correction' }
+  const names = {}
+  for (const l of labels) {
+    const was = prev.persons[l] == null ? null : prev.persons[l]
+    const now = next.persons[l] == null ? null : next.persons[l]
+    if (was !== now) names[l] = now
+  }
+  return { via: 'speakers', names }
 }
