@@ -1,6 +1,7 @@
 import React from 'react'
 import { Box, Chip, Typography } from '@mui/material'
 import SpeakerControl from './SpeakerControl'
+import ForceRerunButton from './ForceRerunButton'
 import { stepRows } from './clipContextFormat'
 
 const Label = ({ children }) => <Typography sx={{ fontSize: 11, color: '#FFFFFF80', mb: 0.5 }}>{children}</Typography>
@@ -18,7 +19,7 @@ const when = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLoc
 
 // Details tab: step status, Source Note, Speakers table and model/language info.
 // Admins (server's can_edit) get the Speaker control per row; members see it read-only.
-const ClipContextDetails = ({ ctx, editing }) => {
+const ClipContextDetails = ({ ctx, editing, videoId, onChanged }) => {
   const { speakers, persons, canEdit, busy, error, onSet } = editing
 
   const steps = stepRows(ctx.steps)
@@ -39,6 +40,11 @@ const ClipContextDetails = ({ ctx, editing }) => {
             {s.error && <Typography sx={{ fontSize: 12, color: 'error.main' }}>{s.error}</Typography>}
           </Box>
         ))}
+        {canEdit && videoId && (
+          <Box sx={{ mt: 1 }}>
+            <ForceRerunButton ctx={ctx} videoId={videoId} onDone={onChanged} />
+          </Box>
+        )}
       </Section>
 
       {noteRows.length > 0 && (

@@ -122,7 +122,7 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
               {tab === 'transcript' &&
                 (editing.canEdit ? <EditorEntry ctx={ctx} onOpen={openEditor} /> : <ClipContextTranscript ctx={ctx} editing={editing} />)}
               {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
-              {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} />}
+              {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} videoId={videoId} onChanged={reload} />}
             </Box>
           </Box>
         </ClipPlayerProvider>

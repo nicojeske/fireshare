@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stepStatus, unfinishedSteps } from './clipContextFormat'
+import { forceRerunWarning, stepStatus, unfinishedSteps } from './clipContextFormat'
 
 describe('unfinishedSteps / stepStatus', () => {
   it('counts missing known steps as unfinished', () => {
@@ -11,5 +11,18 @@ describe('unfinishedSteps / stepStatus', () => {
     const done = { ebur128: { status: 'done' }, scribe: { status: 'done' }, embed: { status: 'done' }, gemini: { status: 'done' } }
     expect(stepStatus(done).color).toBe('success')
     expect(stepStatus({ ...done, gemini: { status: 'failed' } })).toEqual({ label: 'Failed: gemini', color: 'error' })
+  })
+})
+
+describe('forceRerunWarning', () => {
+  it('says the Correction is deleted when the Clip has one', () => {
+    const w = forceRerunWarning({ transcript: { correction: { id: 'c1' } } })
+    expect(w.lost).toBe(true)
+    expect(w.body).toMatch(/Correction on this Clip is deleted/)
+  })
+  it('has nothing to lose without a Correction', () => {
+    const w = forceRerunWarning({ transcript: { correction: null } })
+    expect(w.lost).toBe(false)
+    expect(w.body).not.toMatch(/Correction/)
   })
 })
