@@ -135,6 +135,28 @@ def test_clip_context_keeps_the_correction_while_scribe_reruns(app, enriched, ad
     assert texts(admin_client, vid) == ["eins", "zwei", "Drei", "vier"]
 
 
+def rerun(app, admin_client, vid, step):
+    assert admin_client.post("/api/admin/enrichment/rerun", json={"step": step, "video_ids": [vid]}).status_code == 200
+    run_enrichment(app)
+
+
+def test_the_gemini_prompt_reads_the_corrected_words(app, enriched, admin_client, gemini_client):
+    vid = enriched("a", TWO, {})
+    assert "speaker_1: drei vier" in gemini_client.calls[-1]["prompt"]
+    save(admin_client, vid, FIXED)
+    rerun(app, admin_client, vid, "gemini")
+    assert "speaker_1: Drei vier" in gemini_client.calls[-1]["prompt"]
+
+
+def test_embed_takes_spans_per_label_from_the_corrected_words(app, enriched, admin_client, embedder):
+    vid = enriched("a", TWO, {})
+    moved = [word("eins", 0.0, 1.0, "speaker_0"), word("zwei", 1.0, 2.0, "speaker_0"),
+             word("drei", 2.0, 3.0, "speaker_0"), word("vier", 3.0, 4.0, "speaker_2")]
+    save(admin_client, vid, moved)
+    rerun(app, admin_client, vid, "embed")
+    assert embedder.calls[-1]["spans"] == {"speaker_0": [(0.0, 3.0)], "speaker_2": [(3.0, 4.0)]}
+
+
 CONTRIBUTOR = ("view_private", "upload", "edit_own", "delete_own", "manage_tags")
 CURATOR = CONTRIBUTOR + ("edit_any", "delete_any", "manage_games", "transcode", "manage_library")
 

@@ -1,6 +1,7 @@
 """embed: one voice embedding per Speaker, computed locally (SpeechBrain ECAPA, CPU).
 
-Needs `scribe` done. Embeddings never leave the server. The provider interface is
+Needs `scribe` done; reads the effective Transcript (a Correction's words when there is
+one). Embeddings never leave the server. The provider interface is
 `embedder.embed(wav_path, spans_by_label) -> {label: [floats]}`; tests swap
 `ADAPTER.embedder`. The real model (`EcapaEmbedder`) imports SpeechBrain/torch lazily on
 first use, so the server and the test suite run without them (see
@@ -86,7 +87,8 @@ class EmbedAdapter(Adapter):
         self.embedder = embedder or EcapaEmbedder()
 
     def run(self, inp):
-        spans = speaker_spans(inp.prerequisites['scribe'].get('words', []))
+        from ...corrections.service import effective_transcript
+        spans = speaker_spans((effective_transcript(inp.video_id) or {}).get('words', []))
         vectors = {}
         if spans:
             with tempfile.TemporaryDirectory(prefix='embed-') as tmp:
