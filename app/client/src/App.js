@@ -27,6 +27,7 @@ import AuthWrapper from './components/utils/AuthWrapper'
 import LandingRoute from './components/utils/LandingRoute'
 import MainNavbar from './components/nav/MainNavbar'
 import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
+import ReviewPagePrototype from './components/review/prototype/ReviewPagePrototype' // PROTOTYPE (throwaway), steamreplay issue #86
 
 const muitheme = createTheme(darkTheme)
 
@@ -237,6 +238,17 @@ export default function App() {
                 <MainNavbar page="/connect" mainPadding={0} toolbar={false}>
                   <Connect />
                 </MainNavbar>
+              }
+            />
+            {/* PROTOTYPE (throwaway) for steamreplay issue #86: review page variants, ?variant=A|B|C. Works without a server (fixture data). */}
+            <Route
+              path="/prototype/review"
+              element={
+                <AuthWrapper>
+                  <MainNavbar page="/prototype/review" collapsed={!drawerOpen}>
+                    <ReviewPagePrototype />
+                  </MainNavbar>
+                </AuthWrapper>
               }
             />
             <Route
