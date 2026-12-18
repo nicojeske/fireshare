@@ -42,3 +42,28 @@ export const forceRerunWarning = (ctx) => {
     lost: corrected,
   }
 }
+
+const REVIEW_LABEL = { awaiting_review: 'Awaiting review', reviewed: 'Reviewed', skipped: 'Review skipped' }
+const REVIEW_COLOR = { awaiting_review: 'warning', reviewed: 'success', skipped: 'default' }
+const personName = (u) => (u && (u.display_name || u.name || u.username)) || null
+const whenText = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : null)
+
+// Review state of a Clip Context `review` section for display:
+// {label, color, detail, saved} -> null when the Clip has no Review state and no saved Correction.
+// detail: "by Ann, <when>" or "automatically, <when>"; saved: "Last saved by Ann, <when>".
+export const reviewSummary = (review) => {
+  if (!review) return null
+  const label = REVIEW_LABEL[review.state] || null
+  const by = personName(review.by)
+  const at = whenText(review.at)
+  let detail = null
+  if (label) {
+    const who = by ? `by ${by}` : review.automatic ? 'automatically' : null
+    detail = [who, at].filter(Boolean).join(', ') || null
+  }
+  const savedBy = personName(review.saved_by)
+  const savedAt = whenText(review.saved_at)
+  const saved = savedAt ? `Last saved ${[savedBy ? `by ${savedBy}` : null, savedAt].filter(Boolean).join(', ')}` : null
+  if (!label && !saved) return null
+  return { label, color: REVIEW_COLOR[review.state] || 'default', detail, saved }
+}

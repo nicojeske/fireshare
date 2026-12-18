@@ -1,4 +1,7 @@
 DEFAULT_CONFIG = {
+  "enrichment": {
+    "hold_gemini_until_reviewed": True
+  },
   "app_config": {
     "video_defaults": {
       "private": True

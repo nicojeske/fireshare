@@ -10,7 +10,7 @@ import { ClipPlayerProvider, seekPlayer } from './clipSeek'
 import ClipContextFlags from './ClipContextFlags'
 import { qualityFlags } from './clipFlags'
 import ClipContextDetails from './ClipContextDetails'
-import { hasEnrichment, stepStatus } from './clipContextFormat'
+import { hasEnrichment, reviewSummary, stepStatus } from './clipContextFormat'
 import { useSpeakerEditing } from './useSpeakerEditing'
 import TranscriptEditor from './TranscriptEditor'
 
@@ -79,6 +79,7 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
     reload()
   }
   const status = stepStatus(ctx.steps)
+  const review = reviewSummary(ctx.review)
   const flags = qualityFlags(ctx, editing.speakers)
   const jump = (flag) => {
     setOpen(true)
@@ -102,6 +103,13 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
           <ExpandMoreIcon />
         </IconButton>
       </Box>
+      {review && (
+        <Box data-testid="context-review" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', px: 1.5, pb: 1 }}>
+          {review.label && <Chip size="small" variant="outlined" color={review.color} label={review.label} data-testid="context-review-state" />}
+          {review.detail && <Typography sx={{ fontSize: 12, color: '#FFFFFF99' }}>{review.detail}</Typography>}
+          {review.saved && <Typography sx={{ fontSize: 12, color: '#FFFFFF99' }} data-testid="context-review-saved">{review.saved}</Typography>}
+        </Box>
+      )}
       <ClipContextFlags flags={flags} onJump={jump} />
       <Collapse in={open} unmountOnExit>
         <ClipPlayerProvider playerRef={playerRef} playhead={playhead} trim={trim}>

@@ -6,6 +6,7 @@ re-running a step also resets every step that (transitively) lists it as a prere
 import os
 
 from .. import db
+from ..review import settings as review_settings
 from ..compilation import compilation_ids
 from ..corrections import Correction
 from ..models import Video
@@ -44,6 +45,7 @@ def status():
             c['stale'] += 1
     missing = [k for k, v in keys.items() if not v]
     return {'enabled': enabled(), 'keys': keys,
+            'hold_gemini_until_reviewed': review_settings.hold_enabled(),
             'reason': f"{', '.join(missing)} not set" if missing else None,
             'steps': [{'step': n, 'prerequisites': list(registry.get(n).prerequisites), **counts[n]}
                       for n in registry.step_names()]}

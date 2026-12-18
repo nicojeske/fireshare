@@ -16,6 +16,9 @@ export const useCorrectionEditor = (videoId) => {
   const [session, setSession] = React.useState(null)
   const [save, setSave] = React.useState({ status: 'idle', error: null, correctionId: null })
   const [notice, setNotice] = React.useState(null)
+  const [review, setReview] = React.useState(null)
+  const [reviewBusy, setReviewBusy] = React.useState(false)
+  const [reviewError, setReviewError] = React.useState(null)
   const sessionRef = React.useRef(null)
   const saverRef = React.useRef(null)
   const alive = React.useRef(true)
@@ -33,7 +36,12 @@ export const useCorrectionEditor = (videoId) => {
           send: (body) => ClipEnrichmentService.saveCorrection(videoId, body).then((res) => res.data),
           correctionId,
           delay: AUTOSAVE_MS,
-          onChange: (st) => alive.current && setSave({ status: st.status, error: st.error, correctionId: st.correctionId }),
+          onChange: (st) => {
+            if (!alive.current) return
+            setSave({ status: st.status, error: st.error, correctionId: st.correctionId })
+            // The server reopens a reviewed/skipped Clip when an edit is stored.
+            if (st.status === 'saved') setReview((r) => (r && (r.state === 'reviewed' || r.state === 'skipped') ? { ...r, state: 'awaiting_review', by: null, automatic: false } : r))
+          },
           onReset: () => {
             if (!alive.current) return
             setNotice(RESET_NOTICE)
@@ -41,6 +49,7 @@ export const useCorrectionEditor = (videoId) => {
           },
         })
         setCtx(c)
+        setReview(c.review || null)
         setSession(s)
         setSave({ status: 'idle', error: null, correctionId })
       })
@@ -96,8 +105,53 @@ export const useCorrectionEditor = (videoId) => {
     return saver.settled()
   }, [])
 
+  // Review actions: each resolves the server's new `review` section. Edits are stored first.
+  const reviewAction = React.useCallback(
+    async (call) => {
+      setReviewBusy(true)
+      setReviewError(null)
+      try {
+        const saver = saverRef.current
+        if (saver) {
+          saver.flush()
+          await saver.settled()
+        }
+        await call()
+        return true
+      } catch (err) {
+        if (alive.current) setReviewError(err.response?.data?.error || 'The Review state could not be changed.')
+        return false
+      } finally {
+        if (alive.current) setReviewBusy(false)
+      }
+    },
+    [],
+  )
+  const setReviewed = React.useCallback(
+    (on) =>
+      reviewAction(async () => {
+        const r = await (on ? ClipEnrichmentService.markReviewed(videoId) : ClipEnrichmentService.unmarkReviewed(videoId))
+        if (alive.current) setReview(r.data)
+      }),
+    [reviewAction, videoId],
+  )
+  // Revert to Scribe: delete the Correction, then reload Scribe's Transcript (and Review state).
+  const revert = React.useCallback(
+    () =>
+      reviewAction(async () => {
+        await ClipEnrichmentService.revertCorrection(videoId)
+        if (alive.current) load()
+      }),
+    [reviewAction, videoId, load],
+  )
+
   return {
     ctx,
+    review,
+    reviewBusy,
+    reviewError,
+    setReviewed,
+    revert,
     doc: session ? session.doc : null,
     loadError,
     save,
