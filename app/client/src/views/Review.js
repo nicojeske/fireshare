@@ -19,6 +19,34 @@ const Poster = ({ videoId, sx }) => (
 )
 
 // Speakers with Fireshare's suggestions, and the first turns of the Transcript with unsure words dotted.
+// One clip in the queue. Memoized: J/K changes only two rows' `selected`, so the other
+// rows (hundreds of MUI items with posters) are not rendered again on every keypress.
+const QueueRow = React.memo(({ clip: c, selected, onSelect, onOpen }) => {
+  const ref = React.useRef(null)
+  React.useEffect(() => {
+    if (selected && ref.current) ref.current.scrollIntoView({ block: 'nearest' })
+  }, [selected])
+  return (
+    <ListItemButton
+      ref={ref}
+      data-testid="review-entry"
+      selected={selected}
+      onClick={() => onSelect(c.video_id)}
+      onDoubleClick={() => onOpen(c.video_id)}
+      onKeyDown={(e) => e.key === 'Enter' && onOpen(c.video_id)}
+      sx={{ alignItems: 'flex-start', gap: 1.5, py: 1, borderLeft: '3px solid', borderLeftColor: c.saved_at ? '#FFB74D' : 'transparent' }}
+    >
+      <Poster videoId={c.video_id} sx={{ width: 64, height: 36, flexShrink: 0, mt: 0.25 }} />
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography sx={{ fontSize: 14, fontWeight: c.saved_at ? 400 : 700 }} noWrap>{c.title}</Typography>
+        <Typography sx={{ fontSize: 12, color: MUTED }} noWrap>
+          {personName(c.uploader) || 'Unknown uploader'} · {whenText(c.held_at)}
+        </Typography>
+      </Box>
+    </ListItemButton>
+  )
+})
+
 const Preview = ({ ctx, error }) => {
   const transcript = ctx?.transcript
   const speakers = transcript?.speakers || []
@@ -185,23 +213,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
                   {g.title} · {g.items.length}
                 </ListSubheader>,
                 ...g.items.map((c) => (
-                  <ListItemButton
-                    key={c.video_id}
-                    data-testid="review-entry"
-                    selected={c.video_id === sel?.video_id}
-                    onClick={() => setSelId(c.video_id)}
-                    onDoubleClick={() => setOpenId(c.video_id)}
-                    onKeyDown={(e) => e.key === 'Enter' && setOpenId(c.video_id)}
-                    sx={{ alignItems: 'flex-start', gap: 1.5, py: 1, borderLeft: '3px solid', borderLeftColor: c.saved_at ? '#FFB74D' : 'transparent' }}
-                  >
-                    <Poster videoId={c.video_id} sx={{ width: 64, height: 36, flexShrink: 0, mt: 0.25 }} />
-                    <Box sx={{ minWidth: 0, flex: 1 }}>
-                      <Typography sx={{ fontSize: 14, fontWeight: c.saved_at ? 400 : 700 }} noWrap>{c.title}</Typography>
-                      <Typography sx={{ fontSize: 12, color: MUTED }} noWrap>
-                        {personName(c.uploader) || 'Unknown uploader'} · {whenText(c.held_at)}
-                      </Typography>
-                    </Box>
-                  </ListItemButton>
+                  <QueueRow key={c.video_id} clip={c} selected={c.video_id === sel?.video_id} onSelect={setSelId} onOpen={setOpenId} />
                 )),
               ])}
             </List>

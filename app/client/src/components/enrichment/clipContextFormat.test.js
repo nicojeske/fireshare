@@ -61,6 +61,11 @@ describe('whenText', () => {
     expect(whenText('2026-01-02T03:04:05')).toBe(whenText('2026-01-02T03:04:05Z'))
     expect(whenText(null)).toBeNull()
   })
+  it('reads a timestamp with a UTC offset as that instant, not Invalid Date', () => {
+    expect(whenText('2026-12-18T17:28:54.062604+00:00')).toBe(whenText('2026-12-18T17:28:54.062Z'))
+    expect(whenText('2026-12-18T18:28:54+01:00')).toBe(whenText('2026-12-18T17:28:54Z'))
+    expect(whenText('2026-12-18T17:28:54.062604+00:00')).not.toMatch(/Invalid/)
+  })
 })
 
 describe('REVIEW_STATE', () => {

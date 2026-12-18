@@ -52,8 +52,10 @@ const REVIEW_COLOR = { [REVIEW_STATE.AWAITING]: 'warning', [REVIEW_STATE.REVIEWE
 // Display name of a server user mention ({display_name | name | username}), or null.
 export const personName = (u) => (u && (u.display_name || u.name || u.username)) || null
 
-// A server timestamp (UTC, with or without the Z) in the viewer's locale, or null.
-export const whenText = (iso) => (iso ? new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleString() : null)
+// A server timestamp in the viewer's locale, or null. One without a zone (no Z, no
+// +hh:mm offset) is UTC; appending Z to one that has an offset would make it Invalid Date.
+const HAS_ZONE = /(Z|[+-]\d{2}:?\d{2})$/i
+export const whenText = (iso) => (iso ? new Date(HAS_ZONE.test(iso) ? iso : `${iso}Z`).toLocaleString() : null)
 
 // Review state of a Clip Context `review` section for display:
 // {label, color, detail, saved} -> null when the Clip has no Review state and no saved Correction.
