@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import current_app
 
 from ...speakers.overlap import merge_spans, speaker_spans
-from ...speakers.service import replace_speakers
+from ...speakers.service import learn_after_embed, replace_speakers
 from ..providers import Adapter
 from ..registry import register_step
 
@@ -98,6 +98,7 @@ class EmbedAdapter(Adapter):
         replace_speakers(inp.video_id, {
             label: {'spans': [list(s) for s in sp], 'embedding': vectors.get(label)}
             for label, sp in spans.items()})
+        learn_after_embed(inp.video_id)  # committed with the step's result
         summary = {'speakers': {label: {'embedded': label in vectors, 'dim': len(vectors.get(label) or [])}
                                 for label in spans}}
         return summary, summary

@@ -1,7 +1,7 @@
 """Persons: person tags linked to Users, the Recorder, and the candidate-Person functions."""
 import pytest
 
-from conftest import confirm_speaker, run_enrichment, speakers_of
+from conftest import run_enrichment, speakers_of, teach
 
 CTX = "/api/library/clips/{}/context"
 PERSONS = "/api/admin/persons"
@@ -141,7 +141,7 @@ def test_person_names_reach_scribe_and_suggestions_come_from_tags_and_the_record
     for name, vec in voices.items():
         clip = enriched(f"voice-{name}", [{"text": "hi", "type": "word", "start": 0.0, "end": 1.0,
                                            "speaker_id": "speaker_0"}], {"speaker_0": vec})
-        assert confirm_speaker(admin_client, clip, "speaker_0", person_ids[name]).status_code == 200
+        teach(admin_client, clip, "speaker_0", person_ids[name])
 
     words = [{"text": "a", "type": "word", "start": float(i), "end": i + 1.0, "speaker_id": f"speaker_{i}"}
              for i in range(3)]

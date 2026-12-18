@@ -152,16 +152,18 @@ def rerun(step, video_ids=None, force=False):
 
 
 def force_rerun_scribe(video_id, user):
-    """The forced re-run for one Clip: deletes its Correction, sends it back to awaiting
-    review (gemini is held again, as for a new Clip), resets scribe with its dependents
-    and commits. The new output is an unreviewed Transcript. Raises EnrichmentError for an
+    """The forced re-run for one Clip: deletes its Correction and voice samples, sends it
+    back to awaiting review (gemini is held again, as for a new Clip), resets scribe with
+    its dependents and commits. The new output is an unreviewed Transcript. Raises EnrichmentError for an
     unknown Clip or a Highlight Compilation."""
     from ..corrections.service import delete_for_video as delete_correction
+    from ..speakers.service import delete_samples_for_video
     if db.session.query(Video.video_id).filter_by(video_id=video_id).first() is None:
         raise EnrichmentError(f'Unknown clip: {video_id}')
     if video_id in compilation_ids():
         raise EnrichmentError(f'Highlight Compilations are not enriched: {video_id}')
     delete_correction(video_id)
+    delete_samples_for_video(video_id)
     review.restart(video_id, user)
     return rerun('scribe', [video_id], force=True)
 
