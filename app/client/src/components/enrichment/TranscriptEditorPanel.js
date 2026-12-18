@@ -5,24 +5,34 @@ import { speakerColour } from './speakerStyle'
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
-const WordInput = ({ word, onDone }) => (
-  <input
-    autoFocus
-    defaultValue={word.text}
-    aria-label="Edit word"
-    onFocus={(e) => e.currentTarget.select()}
-    onBlur={() => onDone(null)}
-    onKeyDown={(e) => {
-      e.stopPropagation()
-      if (e.key === 'Enter') onDone(e.currentTarget.value)
-      else if (e.key === 'Escape') onDone(null)
-    }}
-    style={{
-      font: 'inherit', fontSize: 14, color: '#fff', background: '#3399FF33', border: '1px solid #3399FF', borderRadius: 3,
-      padding: '0 3px', width: `${Math.max(4, word.text.length + 2)}ch`, marginRight: 4,
-    }}
-  />
-)
+// Enter commits; leaving the field (a click elsewhere) commits too when the text changed, so typed
+// text is never dropped silently. Esc cancels. onDone(text | null) runs once.
+const WordInput = ({ word, onDone }) => {
+  const done = React.useRef(false)
+  const finish = (text) => {
+    if (done.current) return
+    done.current = true
+    onDone(text)
+  }
+  return (
+    <input
+      autoFocus
+      defaultValue={word.text}
+      aria-label="Edit word"
+      onFocus={(e) => e.currentTarget.select()}
+      onBlur={(e) => finish(e.currentTarget.value !== word.text ? e.currentTarget.value : null)}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (e.key === 'Enter') finish(e.currentTarget.value)
+        else if (e.key === 'Escape') finish(null)
+      }}
+      style={{
+        font: 'inherit', fontSize: 14, color: '#fff', background: '#3399FF33', border: '1px solid #3399FF', borderRadius: 3,
+        padding: '0 3px', width: `${Math.max(4, word.text.length + 2)}ch`, marginRight: 4,
+      }}
+    />
+  )
+}
 
 // Transcript panel: the turns as editable words. The only part of the editor that follows
 // playback; scrolling it by hand pauses that until "Follow playback".
@@ -51,7 +61,7 @@ const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, o
   return (
     <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Typography sx={{ fontSize: 11, color: '#FFFFFF73', mb: 0.5 }}>
-        Click a word to edit it. Enter saves, an empty word is deleted, extra words are inserted after it. Esc cancels.
+        Click a word to edit it. Enter (or clicking away) saves, an empty word is deleted, extra words are inserted after it. Esc cancels.
       </Typography>
       <Box
         ref={boxRef}
