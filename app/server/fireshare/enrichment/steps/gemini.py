@@ -135,6 +135,18 @@ def rerun_if_transcript_changed(video_id):
         _reset(row)
 
 
+def rerun_if_stale_after_run(video_id):
+    """Stage: as a gemini run lands, a Clip that was marked reviewed while it ran (so
+    `rerun_if_transcript_changed` left the running row alone) gets one more run when the
+    Transcript changed since the run read it. A Clip still awaiting review is left to its
+    Mark reviewed."""
+    from ...review import REVIEWED
+    from ...review.service import get as review_of
+    review = review_of(video_id)
+    if review is not None and review.state == REVIEWED:
+        rerun_if_transcript_changed(video_id)
+
+
 def build_prompt(title, game, duration, lines, lore):
     head = ('This is a gameplay clip from a German-speaking friend group (voice chat mixed with game audio).\n'
             f'Title: {title or "unknown"}\nGame: {game or "unknown"}\nDuration: {duration:.0f} s\n')
@@ -210,4 +222,5 @@ class GeminiAdapter(Adapter):
 
 
 ADAPTER = GeminiAdapter()
-register_step('gemini', prerequisites=('scribe',), adapter=ADAPTER, waits_for_review=True)
+register_step('gemini', prerequisites=('scribe',), adapter=ADAPTER, waits_for_review=True,
+              after_done=rerun_if_stale_after_run)
