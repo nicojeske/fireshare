@@ -8,7 +8,7 @@ from .. import db
 from ..corrections import Correction
 from ..enrichment.models import DONE, PENDING, RUNNING, EnrichmentStep
 from ..persons import Person, candidate_persons
-from . import CONFIRMED, Speaker, VoiceSample
+from . import CONFIRMED, SEED, Speaker, VoiceSample
 from .overlap import MATCH_THRESHOLD, best_match
 
 SUGGEST_CUTOFF = 0.35
@@ -100,9 +100,9 @@ def set_person(speaker, person):
 
 
 def learn(video_id):
-    """Stage: replace the Clip's voice samples with one confirmed sample per Speaker that
-    has a Person and an embedding. Called at Mark reviewed, so reviewing a Clip twice never
-    counts it twice."""
+    """Stage: replace the Clip's confirmed voice samples with one per Speaker that has a
+    Person and an embedding (seed samples stay). Called at Mark reviewed, so reviewing a
+    Clip twice never counts it twice."""
     rows = Speaker.query.filter_by(video_id=video_id).all()
     _drop_samples([s.id for s in rows])
     known = {i for (i,) in db.session.query(Person.id)}
@@ -137,28 +137,38 @@ def learn_at_review(video_id):
 
 
 def learn_after_embed(video_id):
-    """Stage: an `embed` run that rebuilt a reviewed, corrected Clip's Speakers learns from
-    them (the second half of Mark reviewed)."""
+    """Stage: an `embed` run that rebuilt a reviewed Clip's Speakers learns from them, with
+    or without a Correction: the second half of Mark reviewed, and what makes up for the
+    confirmed samples the rebuild just deleted."""
     from ..review import REVIEWED
     from ..review.service import get as review_of
     row = review_of(video_id)
-    if row is not None and row.state == REVIEWED and \
-            Correction.query.filter_by(video_id=video_id).first() is not None:
+    if row is not None and row.state == REVIEWED:
         learn(video_id)
 
 
 def _drop_samples(speaker_ids):
-    """Stage: delete the voice samples taken from these Speakers."""
+    """Stage: delete the confirmed voice samples taken from these Speakers. Seed samples
+    (hand-labelled, imported) are never taken away by a rebuild, revert or re-review."""
     if speaker_ids:
-        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(list(speaker_ids))) \
-            .delete(synchronize_session=False)
+        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(list(speaker_ids)),
+                                 VoiceSample.origin == CONFIRMED).delete(synchronize_session=False)
+
+
+def _release_seeds(speaker_ids):
+    """Stage: seed samples of Speakers about to be deleted lose their source (SQLite does
+    not enforce the foreign key's SET NULL, and a stale id could be handed to a new Speaker)."""
+    if speaker_ids:
+        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(list(speaker_ids)),
+                                 VoiceSample.origin == SEED) \
+            .update({'source_speaker_id': None}, synchronize_session=False)
 
 
 def replace_speakers(video_id, new):
     """Rebuild a Clip's Speakers from `new` = {label: {'spans': [...], 'embedding': [...]}}.
 
-    The old Speakers are deleted with their samples (Voice Profiles learn again
-    at the next Mark reviewed). On a Clip with a Correction each new Speaker takes its
+    The old Speakers are deleted with their confirmed samples, which `embed` learns again
+    when the Clip is reviewed (`learn_after_embed`); seed samples stay. On a Clip with a Correction each new Speaker takes its
     Person from the Correction; otherwise it inherits the Person of the old Speaker whose
     spans cover at least 50% of its own (`overlap.best_match`), without a sample."""
     correction = Correction.query.filter_by(video_id=video_id).first()
@@ -174,6 +184,7 @@ def replace_speakers(video_id, new):
             persons[label] = old_person[match] if match is not None else None
     known = {i for (i,) in db.session.query(Person.id)}
     _drop_samples(old_spans)
+    _release_seeds(old_spans)
     for s in old:
         db.session.delete(s)
     db.session.flush()
@@ -185,8 +196,8 @@ def replace_speakers(video_id, new):
 
 
 def delete_samples_for_video(video_id):
-    """Stage: delete the voice samples taken from a Clip's Speakers (Revert to Scribe,
-    forced re-run); the Speakers stay. The caller commits."""
+    """Stage: delete the confirmed voice samples taken from a Clip's Speakers (Revert to
+    Scribe, forced re-run); seed samples and the Speakers stay. The caller commits."""
     _drop_samples([i for (i,) in db.session.query(Speaker.id).filter_by(video_id=video_id)])
 
 
@@ -195,5 +206,5 @@ def delete_for_video(video_id):
     Stages the deletes only; the caller commits."""
     ids = [i for (i,) in db.session.query(Speaker.id).filter_by(video_id=video_id)]
     if ids:
-        _drop_samples(ids)
+        VoiceSample.query.filter(VoiceSample.source_speaker_id.in_(ids)).delete(synchronize_session=False)
         Speaker.query.filter(Speaker.id.in_(ids)).delete(synchronize_session=False)

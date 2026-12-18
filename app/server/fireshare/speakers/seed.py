@@ -39,6 +39,15 @@ def _spans(words, label):
                         and w.get('start') is not None and w.get('end') is not None])
 
 
+def _seeded(speaker):
+    """A sample already stands for this Speaker: one tied to it, or a seed sample whose Speaker
+    was rebuilt since (source lost) with the very same embedding."""
+    if VoiceSample.query.filter_by(source_speaker_id=speaker.id).first():
+        return True
+    return any(s.embedding == speaker.embedding for s in
+               VoiceSample.query.filter_by(person_id=speaker.person_id, origin=SEED, source_speaker_id=None))
+
+
 def import_labels(entries):
     """Apply label entries; returns {'imported': n, 'already': n, 'skipped': [(clip, label, why)]}."""
     people = {p.name.strip().lower(): p for p in Person.query.all()}
@@ -73,8 +82,7 @@ def import_labels(entries):
                 skip(vid, label, 'Speaker has no embedding')
             elif speaker.person_id not in (None, person.id):
                 skip(vid, label, 'Speaker already confirmed as someone else')
-            elif speaker.person_id == person.id and \
-                    VoiceSample.query.filter_by(source_speaker_id=speaker.id).first():
+            elif speaker.person_id == person.id and _seeded(speaker):
                 report['already'] += 1
             else:
                 speaker.person_id = person.id
