@@ -90,6 +90,42 @@ def test_clips_that_existed_before_the_gate_are_never_held(app, upload_clip, scr
     assert review(admin_client, vid)["state"] == "reviewed"
 
 
+CORRECTION = "/api/clips/{}/correction"
+WORDS = [{"text": "Eins", "start": 0.0, "end": 1.0, "speaker": "speaker_0"}]
+
+
+def save(client, vid):
+    return client.put(CORRECTION.format(vid), json={"extends": None, "words": WORDS, "persons": {}})
+
+
+def test_a_save_on_a_reviewed_or_skipped_clip_sets_awaiting_review(app, enriched, admin_client):
+    reviewed = enriched("a", TWO, {})
+    admin_client.put(REVIEWED.format(reviewed))
+    skipped = enriched("silent", [], {})
+    for vid in (reviewed, skipped):
+        assert save(admin_client, vid).status_code in (200, 201)
+        r = review(admin_client, vid)
+        assert (r["state"], r["by"]["username"], r["automatic"]) == ("awaiting_review", "admin", False)
+        assert r["saved_by"]["username"] == "admin" and r["saved_at"]
+
+
+def test_naming_a_speaker_on_a_reviewed_clip_sets_awaiting_review(enriched, admin_client, person):
+    vid = enriched("a", TWO, {})
+    admin_client.put(REVIEWED.format(vid))
+    ana = person("ana")
+    assert admin_client.put(f"/api/clips/{vid}/speakers/speaker_0", json={"person_id": ana["id"]}).status_code == 200
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+
+
+def test_revert_to_scribe_sets_awaiting_review(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    save(admin_client, vid)
+    admin_client.put(REVIEWED.format(vid))
+    assert admin_client.delete(CORRECTION.format(vid)).status_code == 204
+    r = review(admin_client, vid)
+    assert r["state"] == "awaiting_review" and r["saved_by"] is None
+
+
 def test_the_library_api_serves_the_review_section(enriched, admin_client, client, mint):
     from conftest import CLIP_CONTEXT_URL, bearer
     vid = enriched("a", TWO, {})
