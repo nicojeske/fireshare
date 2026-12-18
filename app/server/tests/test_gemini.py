@@ -269,3 +269,33 @@ def test_gemini_audio_cues_stay_served_while_it_reruns(app, enriched, admin_clie
     assert admin_client.put(REVIEWED.format(vid)).status_code == 200
     assert clip_context(admin_client, vid)["steps"]["gemini"]["status"] == "pending"
     assert {"t": 0.6, "source": "gemini", "kind": "cheer", "desc": "cheering"} in clip_context(admin_client, vid)["audio_cues"]
+
+
+def test_a_transcript_edited_while_gemini_runs_gets_one_more_run_once_reviewed(
+        app, enriched, admin_client, gemini_client):
+    import threading
+    from conftest import TWO
+    vid = enriched("race", TWO, {})
+    assert admin_client.put(REVIEWED.format(vid)).status_code == 200  # releases gemini
+    complete, edited = gemini_client.complete, []
+
+    def edit_and_review_mid_run():
+        _save(admin_client, vid, _corrected_words())
+        assert admin_client.put(REVIEWED.format(vid)).status_code == 200
+
+    def complete_with_a_concurrent_edit(proxy_path, prompt):
+        if not edited:  # the first run only: a person edits and reviews while it reads the old Transcript
+            edited.append(1)
+            t = threading.Thread(target=edit_and_review_mid_run)
+            t.start()
+            t.join()
+        return complete(proxy_path, prompt)
+
+    gemini_client.complete = complete_with_a_concurrent_edit
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 2
+    assert "speaker_1: drei vier" in gemini_client.calls[0]["prompt"]
+    assert "speaker_1: Drei vier" in gemini_client.calls[1]["prompt"]
+    assert clip_context(admin_client, vid)["steps"]["gemini"]["status"] == "done"
+    run_enrichment(app)
+    assert len(gemini_client.calls) == 2

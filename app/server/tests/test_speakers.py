@@ -183,10 +183,12 @@ def test_scribe_rerun_carries_confirmation_over_at_50_percent_overlap(
     s = speakers_of(admin_client, a)
     assert (s["speaker_0"]["status"], s["speaker_0"]["name"]) == ("confirmed", "ben")
     assert s["speaker_1"]["status"] == "anonymous"
-    # the voice samples went with the old Speakers: no Voice Profile is left to suggest
+    # the clip is reviewed, so the rebuilt Speakers teach again: ana's sample went with the old
+    # Speaker (her confirmation was not carried over), ben's is re-learned from the new speaker_0
     b = enriched("b", TWO, {"speaker_0": [1, 0, 0, 0], "speaker_1": [0, 1, 0, 0]})
     s = speakers_of(admin_client, b)
-    assert (s["speaker_0"]["status"], s["speaker_1"]["status"]) == ("anonymous", "anonymous")
+    assert (s["speaker_0"]["status"], s["speaker_1"]["status"]) == ("anonymous", "suggested")
+    assert s["speaker_1"]["name"] == "ben"
 
 
 def test_confirmed_name_survives_a_scribe_rerun_before_embed_has_run(

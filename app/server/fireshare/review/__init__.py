@@ -10,6 +10,7 @@ from .. import db
 from ..models import User
 
 AWAITING, REVIEWED, SKIPPED = 'awaiting_review', 'reviewed', 'skipped'
+HELD = None  # the marker's state: no Review state yet (see `Review.held`)
 
 
 class Review(db.Model):
@@ -22,3 +23,9 @@ class Review(db.Model):
     automatic = db.Column(db.Boolean, nullable=False, default=False)
 
     by = db.relationship(User)
+
+    @property
+    def held(self):
+        """The marker of a new Clip whose scribe step is not done: not a Review state, served
+        as none, but the runner's gate already knows the Clip is new."""
+        return self.state is HELD

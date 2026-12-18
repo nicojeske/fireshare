@@ -91,7 +91,24 @@ def test_saving_naming_and_skip_review_write_no_samples(app, enriched, admin_cli
 
 
 @pytest.mark.parametrize("step", ["scribe", "embed"])
-def test_rebuilding_the_speakers_deletes_their_samples_but_keeps_the_person(app, enriched, admin_client, person, step):
+def test_rebuilding_an_unreviewed_clips_speakers_deletes_their_samples_but_keeps_the_person(
+        app, enriched, admin_client, person, step):
+    ana = person("ana")
+    a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    review(admin_client, a)
+    assert admin_client.delete(REVIEWED.format(a)).status_code == 200  # back to awaiting review
+    assert admin_client.post("/api/admin/enrichment/rerun",
+                             json={"step": step, "video_ids": [a]}).status_code == 200
+    run_enrichment(app)
+    view = speakers_of(admin_client, a)["speaker_0"]
+    assert (view["status"], view["name"]) == ("confirmed", "ana")  # carried over by overlap
+    assert learned(app, enriched, admin_client, [1, 0, 0, 0]) == ("anonymous", None)
+
+
+@pytest.mark.parametrize("step", ["scribe", "embed"])
+def test_embed_rebuilding_a_reviewed_uncorrected_clip_relearns_its_persons(
+        app, enriched, admin_client, person, step):
     ana = person("ana")
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     confirm_speaker(admin_client, a, "speaker_0", ana["id"])
@@ -99,9 +116,7 @@ def test_rebuilding_the_speakers_deletes_their_samples_but_keeps_the_person(app,
     assert admin_client.post("/api/admin/enrichment/rerun",
                              json={"step": step, "video_ids": [a]}).status_code == 200
     run_enrichment(app)
-    view = speakers_of(admin_client, a)["speaker_0"]
-    assert (view["status"], view["name"]) == ("confirmed", "ana")  # carried over by overlap
-    assert learned(app, enriched, admin_client, [1, 0, 0, 0]) == ("anonymous", None)
+    assert learned(app, enriched, admin_client, [1, 0, 0, 0]) == ("suggested", "ana")
 
 
 def test_revert_to_scribe_deletes_the_clips_samples(app, enriched, admin_client, person):
@@ -123,3 +138,64 @@ def test_a_forced_rerun_deletes_the_clips_samples(app, enriched, admin_client, p
     assert speakers_of(admin_client, b)["speaker_0"]["name"] == "ana"
     assert admin_client.post(f"/api/clips/{a}/scribe/force-rerun").status_code == 200
     assert speakers_of(admin_client, b)["speaker_0"]["status"] == "anonymous"  # before scribe runs again
+
+
+# --- seed samples (hand-labelled, from import-speaker-labels) are never taken away ----------
+
+def add_seed(app, video_id, label, person_id, vector):
+    """A seed sample for `person_id`, tied to the Clip's Speaker `label`."""
+    from fireshare import db
+    from fireshare.speakers import SEED, Speaker, service
+    with app.app_context():
+        row = Speaker.query.filter_by(video_id=video_id, label=label).one()
+        service.add_sample(person_id, vector, origin=SEED, source_speaker_id=row.id)
+        db.session.commit()
+
+
+SEED_VECTOR = [0, 0, 1, 0]
+
+
+def seeded(app, enriched, person, title="a"):
+    ana = person("ana")
+    a = enriched(title, TWO, {"speaker_0": [1, 0, 0, 0]})
+    add_seed(app, a, "speaker_0", ana["id"], SEED_VECTOR)
+    return ana, a
+
+
+def still_known(app, enriched, client, title="probe"):
+    return learned(app, enriched, client, SEED_VECTOR, title) == ("suggested", "ana")
+
+
+@pytest.mark.parametrize("step", ["scribe", "embed"])
+def test_rebuilding_the_speakers_keeps_seed_samples(app, enriched, admin_client, person, step):
+    ana, a = seeded(app, enriched, person)
+    assert still_known(app, enriched, admin_client, "before")
+    assert admin_client.post("/api/admin/enrichment/rerun",
+                             json={"step": step, "video_ids": [a]}).status_code == 200
+    run_enrichment(app)
+    assert still_known(app, enriched, admin_client)
+
+
+def test_revert_to_scribe_keeps_seed_samples(app, enriched, admin_client, person):
+    ana, a = seeded(app, enriched, person)
+    save(admin_client, a, RELABELLED, persons={"speaker_0": ana["id"]})
+    assert admin_client.delete(CORRECTION.format(a)).status_code == 204
+    assert still_known(app, enriched, admin_client)
+
+
+def test_a_forced_rerun_keeps_seed_samples(app, enriched, admin_client, person):
+    ana, a = seeded(app, enriched, person)
+    assert admin_client.post(f"/api/clips/{a}/scribe/force-rerun").status_code == 200
+    run_enrichment(app)
+    assert still_known(app, enriched, admin_client)
+
+
+def test_a_second_review_keeps_seed_samples_and_replaces_confirmed_ones(app, enriched, admin_client, person):
+    ana, a = seeded(app, enriched, person)
+    confirm_speaker(admin_client, a, "speaker_0", ana["id"])
+    review(admin_client, a)
+    review(admin_client, a)
+    with app.app_context():
+        from fireshare.speakers import VoiceSample
+        assert sorted(s.origin for s in VoiceSample.query.all()) == ["confirmed", "seed"]
+    assert still_known(app, enriched, admin_client)

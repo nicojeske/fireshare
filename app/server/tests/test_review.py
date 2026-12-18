@@ -1,6 +1,7 @@
 """Review state and the gemini gate: every new clip waits for a person to review its
 Transcript before gemini runs. Everything goes through HTTP and the runner; only Scribe,
 the embedder and Gemini are faked."""
+import pytest
 from conftest import TWO, run_enrichment
 
 CONTEXT = "/api/clips/{}/context"  # the session read path
@@ -263,3 +264,93 @@ def test_an_unmarked_clip_returns_to_the_queue(enriched, admin_client):
     assert admin_client.get(QUEUE).get_json() == []
     admin_client.delete(REVIEWED.format(vid))
     assert [c["video_id"] for c in admin_client.get(QUEUE).get_json()] == [vid]
+
+
+CONFIG = "/api/admin/config"
+
+
+def test_a_stale_settings_page_cannot_bring_back_the_old_gate_value(admin_client):
+    stale = admin_client.get(CONFIG).get_json()  # read while the gate is on
+    admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False})
+    assert admin_client.put(CONFIG, json={"config": stale}).status_code == 200
+    assert admin_client.get("/api/admin/enrichment").get_json()["hold_gemini_until_reviewed"] is False
+    assert admin_client.get(CONFIG).get_json()["enrichment"]["hold_gemini_until_reviewed"] is False
+
+
+def test_the_general_config_save_cannot_set_the_gate_either(admin_client):
+    config = admin_client.get(CONFIG).get_json()
+    config.setdefault("enrichment", {})["hold_gemini_until_reviewed"] = False
+    assert admin_client.put(CONFIG, json={"config": config}).status_code == 200
+    assert admin_client.get("/api/admin/enrichment").get_json()["hold_gemini_until_reviewed"] is True
+
+
+def test_the_settings_route_keeps_the_config_files_mode_and_leaves_no_temp_file(app, admin_client, monkeypatch):
+    import os
+    path = app.config["PATHS"]["data"] / "config.json"
+    os.chmod(path, 0o644)
+    assert admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False}).status_code == 200
+    assert oct(os.stat(path).st_mode & 0o777) == "0o644"
+    assert list(path.parent.glob("*.tmp")) == []
+
+    def broken(*args):
+        raise OSError("disk full")
+    monkeypatch.setattr(os, "replace", broken)
+    with app.app_context():
+        from fireshare.review import settings
+        with pytest.raises(OSError):
+            settings.set_hold(True)
+    assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_the_gate_setting_is_not_re_read_until_the_file_changes(app, admin_client, monkeypatch):
+    from fireshare.review import settings
+    reads = []
+    real = settings.json.load
+    monkeypatch.setattr(settings.json, "load", lambda f: reads.append(1) or real(f))
+    with app.app_context():
+        assert [settings.hold_enabled() for _ in range(5)] == [True] * 5
+        assert len(reads) == 1
+        path = app.config["PATHS"]["data"] / "config.json"
+        config = real(open(path))
+        config.setdefault("enrichment", {})["hold_gemini_until_reviewed"] = False
+        path.write_text(__import__("json").dumps(config))  # edited by hand
+        assert settings.hold_enabled() is False
+
+
+def test_the_queue_costs_the_same_number_of_queries_however_many_clips_wait(app, enriched, admin_client):
+    from sqlalchemy import event
+    from fireshare import db
+    from fireshare.models import GameMetadata, VideoGameLink
+    with app.app_context():
+        engine = db.engine
+
+    def waiting(title):  # each clip has a game of its own, so nothing is loaded twice
+        vid = enriched(title, TWO, {})
+        with app.app_context():
+            game = GameMetadata(name=f"Game {title}")
+            db.session.add(game)
+            db.session.commit()
+            db.session.add(VideoGameLink(video_id=vid, game_id=game.id))
+            db.session.commit()
+        admin_client.put(f"/api/clips/{vid}/correction", json={
+            "extends": None, "words": [{"text": "hi", "start": 0, "end": 0.2, "speaker": "speaker_0"}],
+            "persons": {}})
+
+    def queries():
+        seen = []
+        def count(conn, cursor, statement, *rest):
+            seen.append(statement)
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            body = admin_client.get(QUEUE).get_json()
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        return len(seen), body
+
+    waiting("one")
+    few, body = queries()
+    assert body[0]["game"] == "Game one" and body[0]["saved_by"]["username"] == "admin"
+    waiting("two")
+    waiting("three")
+    many, body = queries()
+    assert len(body) == 3 and many == few

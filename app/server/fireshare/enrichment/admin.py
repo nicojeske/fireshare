@@ -69,11 +69,6 @@ def dependents_of(step):
     return [n for n in registry.step_names() if n in found and n != step]
 
 
-def _reset(row):
-    row.status, row.attempts, row.last_error = PENDING, 0, None
-    row.not_before = row.started_at = row.finished_at = None
-
-
 def _corrected_ids():
     """Ids of the Clips that have a Correction: normal scribe runs leave them alone."""
     return {v for (v,) in db.session.query(Correction.video_id)}
@@ -110,7 +105,7 @@ def retry_failed(step):
         corrected = _corrected_ids()
         rows = [r for r in rows if r.video_id not in corrected]
     for r in rows:
-        _reset(r)
+        r.reset()
     db.session.commit()
     return len(rows)
 
@@ -145,7 +140,7 @@ def rerun(step, video_ids=None, force=False):
                 db.session.add(EnrichmentStep(video_id=vid, step=name))
                 n += 1
             elif row.status != RUNNING:
-                _reset(row)
+                row.reset()
                 n += 1
     db.session.commit()
     return n

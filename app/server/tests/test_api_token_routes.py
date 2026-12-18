@@ -215,3 +215,24 @@ def test_token_is_refused_on_skip_review(client, editor, clip, admin_client):
         secret = mint_token(User.query.filter_by(admin=True).first(), "admin")["secret"]
     assert client.put(skip, headers=bearer(secret)).status_code in (401, 403)
     assert admin_client.put(skip).status_code == 200
+
+
+def test_a_token_call_fetches_the_clip_once(app, client, editor, clip):
+    from sqlalchemy import event
+    from fireshare import db
+    with app.app_context():
+        engine = db.engine
+    seen = []
+
+    def count(conn, cursor, statement, *rest):
+        flat = statement.replace("\n", " ")
+        if " FROM video " in flat and "WHERE video.video_id = ?" in flat:  # a lookup by clip id
+            seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert client.put(REVIEWED.format(clip), headers=editor).status_code == 200
+        assert client.get(SPEAKERS.format(clip), headers=editor).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+    assert len(seen) == 2  # one per request, the token check and the view sharing it

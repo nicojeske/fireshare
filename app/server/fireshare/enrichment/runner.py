@@ -105,6 +105,8 @@ def _execute(row):
         row.status, row.output, row.last_error = DONE, output, None
         row.provider, row.model, row.prompt_version = adapter.provider, adapter.model, adapter.prompt_version
         row.finished_at = utcnow()
+        if spec.after_done:
+            spec.after_done(video_id)  # staged with the result
     except Exception as e:
         db.session.rollback()
         logger.warning(f'Enrichment step {step} failed for {video_id}: {e}')

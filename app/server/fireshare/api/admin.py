@@ -17,6 +17,7 @@ from .. import db, logger, util, discord_notify, discord_oauth, fork_ext
 from ..constants import PUBLIC_UPLOAD_WARNING, DISCORD_LOGIN_WARNING
 from ..models import Video, VideoInfo, VideoView, GameMetadata, VideoGameLink, VideoTagLink, Image, ImageInfo, ImageGameLink, ImageTagLink, ImageView, TranscodeJob, MediaFolder
 from .. import permissions as perms
+from ..review import settings as review_settings
 from . import api
 from .helpers import (
     MoveRefused,
@@ -97,6 +98,7 @@ def get_or_update_config():
         error = _discord_login_config_error(config.get('integrations', {}))
         if error:
             return Response(status=400, response=error)
+        review_settings.keep_stored(config)  # only the enrichment settings route changes the gate
         config_path.write_text(json.dumps(config, indent=2))
 
         _sync_warning(PUBLIC_UPLOAD_WARNING,

@@ -21,7 +21,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
-from ..api.decorators import strict_admin_required
+from ..api.decorators import editable_clip, strict_admin_required
 from ..api.upload_tokens import accepts_api_token
 from ..corrections import Correction
 from ..enrichment.models import EnrichmentStep
@@ -31,16 +31,6 @@ from . import Review, service
 review_api = Blueprint('review_api', __name__, url_prefix='/api/clips')
 
 MAX_BATCH = 500
-
-
-def _editable(video_id):
-    """(video, None) when the current user may edit the Clip, else (None, error response)."""
-    video = Video.query.filter_by(video_id=video_id).first()
-    if video is None:
-        return None, (jsonify(error='Clip not found.'), 404)
-    if not current_user.can_modify(video, 'edit'):
-        return None, (jsonify(error='You can only edit your own uploads.'), 403)
-    return video, None
 
 
 @review_api.route('/awaiting-review')
@@ -53,7 +43,7 @@ def awaiting_review():
 @accepts_api_token
 @login_required
 def mark_reviewed(video_id):
-    video, error = _editable(video_id)
+    video, error = editable_clip(video_id)
     if error:
         return error
     service.mark_reviewed(video.video_id, current_user)
@@ -64,7 +54,7 @@ def mark_reviewed(video_id):
 @accepts_api_token
 @login_required
 def unmark_reviewed(video_id):
-    video, error = _editable(video_id)
+    video, error = editable_clip(video_id)
     if error:
         return error
     service.unmark_reviewed(video.video_id, current_user)
