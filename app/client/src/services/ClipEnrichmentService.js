@@ -23,6 +23,17 @@ const service = {
   saveCorrection(videoId, body) {
     return Api().put(`/api/clips/${videoId}/correction`, body)
   },
+  // Mark the Clip reviewed / reopen it -> the Clip Context `review` section.
+  markReviewed(videoId) {
+    return Api().put(`/api/clips/${videoId}/reviewed`)
+  },
+  unmarkReviewed(videoId) {
+    return Api().delete(`/api/clips/${videoId}/reviewed`)
+  },
+  // Revert to Scribe: delete the Correction (204, idempotent). The server also clears the reviewed mark.
+  revertCorrection(videoId) {
+    return Api().delete(`/api/clips/${videoId}/correction`)
+  },
 }
 
 export default service
