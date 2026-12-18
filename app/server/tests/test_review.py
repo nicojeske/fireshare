@@ -117,6 +117,15 @@ def test_naming_a_speaker_on_a_reviewed_clip_sets_awaiting_review(enriched, admi
     assert review(admin_client, vid)["state"] == "awaiting_review"
 
 
+def test_naming_a_speaker_on_a_reviewed_corrected_clip_sets_awaiting_review(enriched, admin_client, person):
+    vid = enriched("a", TWO, {})
+    save(admin_client, vid)
+    admin_client.put(REVIEWED.format(vid))
+    ana = person("ana")
+    assert admin_client.put(f"/api/clips/{vid}/speakers/speaker_0", json={"person_id": ana["id"]}).status_code == 200
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+
+
 def test_revert_to_scribe_sets_awaiting_review(enriched, admin_client):
     vid = enriched("a", TWO, {})
     save(admin_client, vid)
