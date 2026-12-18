@@ -130,9 +130,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
         const v = videoRef.current
         if (v) v.paused ? v.play().catch(() => {}) : v.pause()
       } else if (k === 'j' || k === 'k') {
+        // Step from the selected word, not the playhead: J/K seek to just before the word.
         const now = toSource(playhead.get())
+        const from = range ? (k === 'j' ? Math.max(now, range.a) : Math.min(now, range.a)) : now
         const list = words.filter((w) => w.unsure)
-        const w = k === 'j' ? list.find((u) => u.start > now + 0.05) : [...list].reverse().find((u) => u.start < now - 0.05)
+        const w = k === 'j' ? list.find((u) => u.start > from + 0.05) : [...list].reverse().find((u) => u.start < from - 0.05)
         if (!w) return setFlash('No more unsure words that way')
         seek(Math.max(0, w.start - JUMP_LEAD_S))
         setRange({ a: w.start, b: w.end })
@@ -153,7 +155,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
     <Box sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
-        <Chip size="small" variant="outlined" label={ed.ctx?.transcript?.correction ? 'Corrected' : 'Scribe'} />
+        <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
         {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
         <Box sx={{ flex: 1 }} />
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}

@@ -9,12 +9,12 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 
 // Editor state for one Clip: loads its Clip Context, keeps the session (doc + undo) and
 // autosaves every edit as a whole Correction. A reset refusal reloads the Clip and sets `notice`.
-// -> {ctx, doc, loadError, save: {status, error}, notice, apply(op), undo(), canUndo, close()}
+// -> {ctx, doc, loadError, save: {status, error, correctionId}, notice, apply(op), undo(), canUndo, close()}
 export const useCorrectionEditor = (videoId) => {
   const [ctx, setCtx] = React.useState(null)
   const [loadError, setLoadError] = React.useState(null)
   const [session, setSession] = React.useState(null)
-  const [save, setSave] = React.useState({ status: 'idle', error: null })
+  const [save, setSave] = React.useState({ status: 'idle', error: null, correctionId: null })
   const [notice, setNotice] = React.useState(null)
   const sessionRef = React.useRef(null)
   const saverRef = React.useRef(null)
@@ -27,12 +27,13 @@ export const useCorrectionEditor = (videoId) => {
         if (!alive.current) return
         const c = r.data
         const s = startSession(fromTranscript(c.transcript))
+        const correctionId = (c.transcript && c.transcript.correction && c.transcript.correction.id) || null
         sessionRef.current = s
         saverRef.current = createAutosaver({
           send: (body) => ClipEnrichmentService.saveCorrection(videoId, body).then((res) => res.data),
-          correctionId: (c.transcript && c.transcript.correction && c.transcript.correction.id) || null,
+          correctionId,
           delay: AUTOSAVE_MS,
-          onChange: (st) => alive.current && setSave({ status: st.status, error: st.error }),
+          onChange: (st) => alive.current && setSave({ status: st.status, error: st.error, correctionId: st.correctionId }),
           onReset: () => {
             if (!alive.current) return
             setNotice(RESET_NOTICE)
@@ -41,7 +42,7 @@ export const useCorrectionEditor = (videoId) => {
         })
         setCtx(c)
         setSession(s)
-        setSave({ status: 'idle', error: null })
+        setSave({ status: 'idle', error: null, correctionId })
       })
       .catch((err) => alive.current && setLoadError(err.response?.data?.error || 'Could not load the Transcript.'))
   }, [videoId])
