@@ -4,6 +4,10 @@ const service = {
   status() {
     return Api().get('/api/admin/enrichment')
   },
+  // Hold gemini until a clip is reviewed (admin setting, on by default)
+  setHoldGemini(value) {
+    return Api().put('/api/admin/enrichment/settings', { hold_gemini_until_reviewed: value })
+  },
   backfill() {
     return Api().post('/api/admin/enrichment/backfill')
   },

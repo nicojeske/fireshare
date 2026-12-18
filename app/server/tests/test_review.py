@@ -167,3 +167,57 @@ def test_mark_and_unmark_need_edit_rights(app, enriched, admin_client, user_clie
         assert allowed.delete(REVIEWED.format(vid)).status_code == 200
     assert admin_client.put(REVIEWED.format("nosuchclip")).status_code == 404
     assert admin_client.delete(REVIEWED.format("nosuchclip")).status_code == 404
+
+
+SKIP = "/api/clips/{}/skipped"
+SETTINGS = "/api/admin/enrichment/settings"
+
+
+def test_skip_review_by_an_admin_records_account_and_releases_gemini(app, enriched, admin_client, gemini_client):
+    vid = enriched("a", TWO, {})
+    resp = admin_client.put(SKIP.format(vid))
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert body["state"] == "skipped" and body["by"]["username"] == "admin"
+    assert body["at"] and body["automatic"] is False
+    run_enrichment(app)
+    assert statuses(admin_client, vid)["gemini"] == "done"
+
+
+def test_skip_review_is_admin_only_session_only(enriched, admin_client, user_client, client, mint):
+    from conftest import bearer
+    vid = enriched("a", TWO, {})
+    assert client.put(SKIP.format(vid)).status_code == 401
+    assert client.put(SKIP.format(vid), headers=bearer(mint()["secret"])).status_code == 401
+    assert user_client.put(SKIP.format(vid)).status_code == 403
+    assert admin_client.put(SKIP.format("nope")).status_code == 404
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+
+
+def test_the_hold_setting_is_on_by_default_and_admin_only(admin_client, user_client, client):
+    assert admin_client.get("/api/admin/enrichment").get_json()["hold_gemini_until_reviewed"] is True
+    assert client.put(SETTINGS, json={"hold_gemini_until_reviewed": False}).status_code == 401
+    assert user_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False}).status_code == 403
+    assert admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": "x"}).status_code == 400
+    resp = admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False})
+    assert resp.status_code == 200 and resp.get_json()["hold_gemini_until_reviewed"] is False
+    assert admin_client.get("/api/admin/enrichment").get_json()["hold_gemini_until_reviewed"] is False
+
+
+def test_turning_the_setting_off_releases_held_clips_which_keep_their_state(app, enriched, admin_client,
+                                                                             gemini_client):
+    vid = enriched("a", TWO, {})
+    assert gemini_client.calls == []
+    admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False})
+    run_enrichment(app)
+    assert statuses(admin_client, vid)["gemini"] == "done"
+    assert review(admin_client, vid)["state"] == "awaiting_review"
+
+
+def test_with_the_setting_off_new_clips_are_not_held(app, admin_client, upload_clip, enrichment_keys,
+                                                     scribe_client, embedder, gemini_client):
+    admin_client.put(SETTINGS, json={"hold_gemini_until_reviewed": False})
+    vid = upload_clip("a")
+    run_enrichment(app)
+    assert review(admin_client, vid)["state"] is None
+    assert statuses(admin_client, vid)["gemini"] == "done"
