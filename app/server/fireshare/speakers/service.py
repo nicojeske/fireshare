@@ -108,6 +108,13 @@ def learn(video_id):
                                        source_speaker_id=s.id, origin=CONFIRMED))
 
 
+def add_sample(person_id, embedding, origin=CONFIRMED, source_speaker_id=None):
+    """Stage: add one voice sample directly. Without a source Speaker a confirmed sample is
+    an orphan, the shape older re-runs left behind (see migration fork_013)."""
+    db.session.add(VoiceSample(person_id=person_id, embedding=embedding, origin=origin,
+                               source_speaker_id=source_speaker_id))
+
+
 def learn_at_review(video_id):
     """Stage: Voice Profile learning at Mark reviewed. Without a Correction the Speakers'
     embeddings are current and the Clip's samples are replaced at once (`learn`). With one,
