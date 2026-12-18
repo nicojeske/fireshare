@@ -116,6 +116,17 @@ def save(video_id, words, persons, extends, user):
     return correction, created
 
 
+def name_speaker(correction, label, person, user):
+    """Set (or clear, with None) the Person of `label` in a Correction, as a save: records
+    who and when. False, storing nothing, when the Correction has no such label."""
+    if label not in _labels(correction):
+        return False
+    correction.persons = {**(correction.persons or {}), label: person.id if person else None}
+    correction.saved_by_id, correction.saved_at = user.id, utcnow()
+    db.session.commit()
+    return True
+
+
 def revert(video_id):
     """Revert to Scribe: delete the Clip's Correction (if any)."""
     delete_for_video(video_id)
