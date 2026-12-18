@@ -57,6 +57,12 @@ def edited(video_id, user):
         _set(video_id, AWAITING, user)
 
 
+def restart(video_id, user):
+    """Stage: a forced Scribe re-run makes the Clip an unreviewed one again: awaiting review,
+    whatever it was (also a Clip with no Review state)."""
+    _set(video_id, AWAITING, user)
+
+
 def awaiting_ids():
     """Ids of the Clips whose Review state is awaiting review."""
     return {v for (v,) in db.session.query(Review.video_id).filter_by(state=AWAITING)}
