@@ -4,18 +4,20 @@ import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
 import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import { VideoService } from '../../services'
 import { getVideoSources } from '../../common/utils'
 import { editorSource } from './editorSource'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
-import { buildTurns, editWord, moveBoundary, speakerLabels } from './correctionModel'
+import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWords } from './correctionModel'
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
 import { useEditorKeys } from './useEditorKeys'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
+import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
@@ -78,6 +80,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const closingRef = React.useRef(false)
   const rootRef = React.useRef(null)
   const [confirmRevert, setConfirmRevert] = React.useState(false)
+  const [moveAnchor, setMoveAnchor] = React.useState(null) // the lane's "Move to Speaker" picker
 
   const src = React.useMemo(
     () => editorSource(getVideoSources(videoId, details.info, details.extension || '.mp4')),
@@ -127,6 +130,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const { apply } = ed
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
   const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at)), [apply])
+  const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label)), [apply])
+  const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids)), [apply])
 
   // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
@@ -243,11 +248,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
               <TranscriptEditorPanel
                 words={words}
                 turns={turns}
+                labels={labels}
                 nameOf={nameOf}
                 selected={selected}
                 onSelectTurn={selectTurn}
+                onSelectRange={setRange}
                 onSeek={seek}
                 onEdit={onEdit}
+                onMove={onMove}
+                onSplit={onSplit}
                 playhead={playhead}
                 toSource={toSource}
               />
@@ -258,6 +267,20 @@ const EditorBody = ({ videoId, details, onClose }) => {
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
               <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>SPEAKERS LANE</Typography>
               <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
+              {selected.size > 0 && (
+                <Button size="small" color="inherit" endIcon={<ArrowDropDownIcon />} onClick={(e) => setMoveAnchor(e.currentTarget)} data-testid="editor-move-to-speaker" sx={{ py: 0, fontSize: 12 }}>
+                  Move to Speaker
+                </Button>
+              )}
+              <SpeakerPicker
+                anchorEl={moveAnchor}
+                onClose={() => setMoveAnchor(null)}
+                labels={labels}
+                nameOf={nameOf}
+                current={commonSpeaker(words.filter((w) => selected.has(w.id)))}
+                onPick={(label) => onMove([...selected], label)}
+                onNew={() => onSplit([...selected])}
+              />
               <Box sx={{ flex: 1 }} />
               <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
             </Box>

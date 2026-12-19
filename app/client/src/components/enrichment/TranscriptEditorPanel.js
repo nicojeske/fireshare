@@ -1,7 +1,9 @@
 import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import { currentWordId } from './correctionModel'
 import { speakerColour } from './speakerStyle'
+import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
@@ -37,11 +39,59 @@ const WordInput = ({ word, onDone }) => {
 // Transcript panel: the turns as editable words. The only part of the editor that follows
 // playback; scrolling it by hand pauses that until "Follow playback".
 // onEdit(wordId, text): Enter in a word's field (empty deletes, extra words are inserted after).
-const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, onSeek, onEdit, playhead, toSource }) => {
+// The Speaker picker (onMove(ids, label) / onSplit(ids)) opens for a whole turn from its Speaker
+// name (which also selects the turn and seeks), or for part of one: drag across words, or
+// Shift+click a word to select from the word last clicked to edit (just that word if none). Those
+// select the words (onSelectRange({a, b})) and seek to the first.
+const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectRange, onSeek, onEdit, onMove, onSplit, playhead, toSource }) => {
   const currentId = React.useSyncExternalStore(playhead.subscribe, () => currentWordId(words, toSource(playhead.get())))
   const boxRef = React.useRef(null)
   const [follow, setFollow] = React.useState(true)
   const [editing, setEditing] = React.useState(null)
+  const [picking, setPicking] = React.useState(null) // {anchor, ids, current}: the words whose Speaker is being changed
+  const indexOf = React.useMemo(() => new Map(words.map((w, i) => [w.id, i])), [words])
+  const dragRef = React.useRef(null) // {from, to, moved}: word indexes of a drag across words
+  const anchorRef = React.useRef(null) // the word index a Shift+click selects from
+  const swallowClick = React.useRef(false) // a drag or Shift+click ended on a word: that click must not edit it
+
+  const span = (i, j) => words.slice(Math.min(i, j), Math.max(i, j) + 1)
+  const rangeOf = (ws) => ({ a: ws[0].start, b: ws[ws.length - 1].end })
+  const pickWords = (i, j, el) => {
+    const ws = span(i, j)
+    anchorRef.current = null // the next Shift+click starts a new selection
+    onSelectRange(rangeOf(ws))
+    onSeek(ws[0].start)
+    setPicking({ anchor: el, ids: ws.map((w) => w.id), current: commonSpeaker(ws) })
+  }
+  const onWordDown = (e, i) => {
+    if (e.button !== 0) return
+    if (e.shiftKey) {
+      e.preventDefault()
+      swallowClick.current = true
+      pickWords(anchorRef.current ?? i, i, e.currentTarget)
+      return
+    }
+    swallowClick.current = false
+    anchorRef.current = i
+    dragRef.current = { from: i, to: i, moved: false }
+    const up = () => {
+      window.removeEventListener('pointerup', up)
+      const d = dragRef.current
+      dragRef.current = null
+      if (!d || !d.moved) return
+      swallowClick.current = true
+      const el = boxRef.current && boxRef.current.querySelector(`[data-wid="${words[d.to].id}"]`)
+      pickWords(d.from, d.to, el)
+    }
+    window.addEventListener('pointerup', up)
+  }
+  const onWordEnter = (i) => {
+    const d = dragRef.current
+    if (!d || i === d.to) return
+    d.to = i
+    d.moved = true
+    onSelectRange(rangeOf(span(d.from, i)))
+  }
 
   const scrollTo = (id) => {
     const box = boxRef.current
@@ -62,6 +112,7 @@ const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, o
     <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Typography sx={{ fontSize: 11, color: '#FFFFFF73', mb: 0.5 }}>
         Click a word to edit it. Enter (or clicking away) saves, an empty word is deleted, extra words are inserted after it. Esc cancels.
+        To change who said some words, drag across them or Shift+click; click a Speaker name for the whole turn.
       </Typography>
       <Box
         ref={boxRef}
@@ -76,13 +127,19 @@ const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, o
             <Typography
               component="button"
               type="button"
-              onClick={() => onSelectTurn(tu)}
-              title="Select this turn and seek"
-              sx={{ all: 'unset', fontFamily: 'inherit', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#FFFFFFB3', '&:hover': { textDecoration: 'underline' } }}
+              onClick={(e) => {
+                onSelectTurn(tu)
+                setPicking({ anchor: e.currentTarget, ids: tu.words.map((w) => w.id), current: tu.speaker })
+              }}
+              title="Select this turn, seek, and change its Speaker"
+              data-testid="editor-turn-speaker"
+              sx={{ all: 'unset', fontFamily: 'inherit', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#FFFFFFB3', display: 'inline-flex', alignItems: 'center', '&:hover': { textDecoration: 'underline' } }}
             >
-              {nameOf(tu.speaker)} <span style={{ fontWeight: 400, color: '#FFFFFF66', fontFamily: 'monospace' }}>{fmt(tu.start)}</span>
+              {nameOf(tu.speaker)}
+              <ArrowDropDownIcon sx={{ fontSize: 16, color: '#FFFFFF80' }} />
+              <span style={{ fontWeight: 400, color: '#FFFFFF66', fontFamily: 'monospace', marginLeft: 2 }}>{fmt(tu.start)}</span>
             </Typography>
-            <Typography component="div" sx={{ fontSize: 14, lineHeight: '24px', color: '#fff' }}>
+            <Typography component="div" sx={{ fontSize: 14, lineHeight: '24px', color: '#fff', userSelect: 'none' }}>
               {tu.words.map((w) =>
                 editing === w.id ? (
                   <WordInput
@@ -98,7 +155,13 @@ const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, o
                     <span
                       data-wid={w.id}
                       data-unsure={w.unsure || undefined}
+                      onPointerDown={(e) => onWordDown(e, indexOf.get(w.id))}
+                      onPointerEnter={() => onWordEnter(indexOf.get(w.id))}
                       onClick={() => {
+                        if (swallowClick.current) {
+                          swallowClick.current = false
+                          return
+                        }
                         setEditing(w.id)
                         onSeek(w.start)
                       }}
@@ -120,6 +183,15 @@ const TranscriptEditorPanel = ({ words, turns, nameOf, selected, onSelectTurn, o
         ))}
         <Typography sx={{ fontSize: 11, color: '#FFFFFF66' }}>Laughter is shown on the lane but is not editable.</Typography>
       </Box>
+      <SpeakerPicker
+        anchorEl={picking && picking.anchor}
+        onClose={() => setPicking(null)}
+        labels={labels}
+        nameOf={nameOf}
+        current={picking && picking.current}
+        onPick={(label) => onMove(picking.ids, label)}
+        onNew={() => onSplit(picking.ids)}
+      />
       {!follow && (
         <Button
           size="small"
