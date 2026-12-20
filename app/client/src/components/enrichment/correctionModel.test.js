@@ -11,6 +11,8 @@ import {
   canRedo,
   canUndo,
   editWord,
+  deleteWords,
+  insertLine,
   fromTranscript,
   isAddedInEditor,
   laughterOf,
@@ -786,5 +788,63 @@ describe('currentWordIds', () => {
     expect(currentWordIds(doc.words, 1.9)).toEqual(['w1'])
     expect(currentWordIds(doc.words, 2.1)).toEqual([])
     expect(currentWordIds(doc.words, 3.2)).toEqual(['w2'])
+  })
+})
+
+describe('deleteWords', () => {
+  it('removes exactly the given words; an empty list returns the same doc', () => {
+    expect(texts(deleteWords(doc, [doc.words[0].id, doc.words[2].id]))).toEqual(['wrld'])
+    expect(deleteWords(doc, [])).toBe(doc)
+  })
+})
+
+describe('insertLine', () => {
+  const base = {
+    words: [
+      { id: 'a', text: 'one', start: 0, end: 1, speaker: 'speaker_0', unsure: false },
+      { id: 'b', text: 'two', start: 5, end: 6, speaker: 'speaker_0', unsure: false },
+      { id: 'c', text: 'mid', start: 2, end: 3, speaker: 'speaker_1', unsure: false },
+    ],
+    persons: {},
+    known: ['speaker_0', 'speaker_1'],
+    seq: 3,
+  }
+  const added = (d) => d.words.filter((w) => w.added)
+  it('shares a real gap evenly, as added words of the chosen Speaker', () => {
+    const d = insertLine(base, 'speaker_2', 'hey you there', 1, 4)
+    const ws = added(d)
+    expect(ws.map((w) => w.text)).toEqual(['hey', 'you', 'there'])
+    expect(ws.map((w) => [w.start, w.end])).toEqual([[1, 2], [2, 3], [3, 4]].map(([a, b]) => [a, b]))
+    expect(ws.every((w) => w.speaker === 'speaker_2' && w.added)).toBe(true)
+    expect(d.seq).toBe(base.seq + 3)
+    expect(new Set(d.words.map((w) => w.id)).size).toBe(d.words.length)
+    expect(d.words.map((w) => w.start)).toEqual([...d.words.map((w) => w.start)].sort((x, y) => x - y))
+  })
+  it('gives each word 0.2 s when the gap is too small, running over other Speakers', () => {
+    const d = insertLine(base, 'speaker_2', 'a b c', 2, 2.1)
+    const ws = added(d)
+    expect(ws.map((w) => [w.start, w.end])).toEqual([[2, 2.2], [2.2, 2.4], [2.4, 2.6]])
+    expect(firstClash(d.words)).toBe(null)
+  })
+  it('never overlaps the chosen Speaker\'s own words', () => {
+    const d = insertLine(base, 'speaker_0', 'x y', 0.9, 1)
+    expect(firstClash(d.words)).toBe(null)
+    const ws = added(d)
+    expect(ws[0].start).toBeGreaterThanOrEqual(1)
+    const d2 = insertLine(base, 'speaker_0', 'x y z w', 1, 5.1)
+    expect(firstClash(d2.words)).toBe(null)
+  })
+  it('handles the Clip edges', () => {
+    const d = insertLine(base, 'speaker_1', 'start', 0, 0.5)
+    expect(added(d)[0]).toMatchObject({ start: 0, end: 0.5 })
+    const e = insertLine(base, 'speaker_1', 'end', 6, 8)
+    expect(added(e)[0]).toMatchObject({ start: 6, end: 8 })
+  })
+  it('does nothing for empty text', () => {
+    expect(insertLine(base, 'speaker_1', '   ', 1, 2)).toBe(base)
+  })
+  it('is one session step', () => {
+    const s = record(startSession(base), insertLine(base, 'speaker_1', 'a b', 1, 2))
+    expect(undo(s).doc).toBe(base)
   })
 })

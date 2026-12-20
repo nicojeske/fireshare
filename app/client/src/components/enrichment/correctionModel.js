@@ -238,6 +238,45 @@ export const deleteWord = (doc, id) => {
   return words.length === doc.words.length ? doc : { ...doc, words }
 }
 
+// Delete exactly the words `ids`. Nothing to delete returns the same doc.
+export const deleteWords = (doc, ids) => {
+  if (!ids.length) return doc
+  const gone = new Set(ids)
+  const words = doc.words.filter((w) => !gone.has(w.id))
+  return words.length === doc.words.length ? doc : { ...doc, words }
+}
+
+const LINE_WORD_S = 0.2 // an inserted line's words are never shorter than this
+
+// A new line of Speaker `label`: the words of `text` share the span from..to evenly, each at least
+// 0.2 s (a gap too small runs past `to`, which may overlap other Speakers). It never overlaps the
+// Speaker's own words: the whole line moves later past any of them it would hit. The words are
+// `added`. Empty text returns the same doc.
+export const insertLine = (doc, label, text, from, to) => {
+  const parts = (text || '').trim().split(/\s+/).filter(Boolean)
+  if (!parts.length) return doc
+  const each = Math.max(LINE_WORD_S, (to - from) / parts.length)
+  const total = each * parts.length
+  let start = from
+  for (const w of sortByStart(doc.words.filter((u) => u.speaker === label))) {
+    if (w.end <= start) continue
+    if (w.start >= start + total) break
+    start = w.end
+  }
+  const added = parts.map((t, k) =>
+    markAdded({
+      id: `n${doc.seq + k}`,
+      text: t,
+      start: ms(start + k * each),
+      end: ms(start + (k + 1) * each),
+      speaker: label,
+      unsure: false,
+      touched: true,
+    }),
+  )
+  return { ...doc, words: sortByStart([...doc.words, ...added]), seq: doc.seq + added.length }
+}
+
 // Speaker ops. A Speaker is a label: every word label plus every key of `persons` (a Speaker
 // with no words, e.g. one just added, is kept by a `null` Person), as the server counts them.
 
