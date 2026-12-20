@@ -1,0 +1,55 @@
+// The editor's cheat sheet: every key and gesture, as sections of [how, what] pairs. This is the one
+// place to list a new key or gesture; CheatSheet.js renders it (the "?" button and "?" key open it).
+export const CHEAT_SHEET = [
+  {
+    title: 'Select',
+    entries: [
+      ['Drag in the ruler or waveform', 'select every Speaker’s words in a time range'],
+      ['Drag on empty row space', 'select a time range'],
+      ['Shift+drag', 'select the words a rectangle touches, across rows and time'],
+      ['Click a word', 'select it and seek'],
+      ['Shift+click', 'add or remove a word'],
+      ['Click a turn background', 'select the turn'],
+      ['Click elsewhere', 'seek and clear the selection'],
+      ['Esc', 'clear the selection, then close the editor'],
+    ],
+  },
+  {
+    title: 'Edit words',
+    entries: [
+      ['Drag a word', 'retime it'],
+      ['Drag a word’s edge', 'retime that edge'],
+      ['Alt+← / →', 'nudge the selected word 10 ms (Shift 50, +Ctrl end only)'],
+      ['1–9', 'move the selection to that Speaker'],
+      ['N', 'split the selection into a new Speaker'],
+      ['Drag a turn boundary', 'move words across it'],
+      ['Ctrl/⌘+Z', 'undo'],
+    ],
+  },
+  {
+    title: 'Transcript panel',
+    entries: [
+      ['Click a word', 'edit it (Enter or clicking away saves, empty deletes, extra words go after, Esc cancels)'],
+      ['Tab / Shift+Tab', 'save and edit the next / previous word'],
+      ['Drag across words, or Shift+click', 'select them to change who said them'],
+      ['Click a Speaker name', 'select the whole turn'],
+    ],
+  },
+  {
+    title: 'Playback and view',
+    entries: [
+      ['Space', 'play / pause'],
+      ['J / K', 'next / previous unsure word'],
+      ['Ctrl/⌘+wheel, + / −', 'zoom the lane'],
+      ['0', 'fit the whole Clip'],
+      ['Shift+wheel, sideways swipe', 'pan the lane'],
+    ],
+  },
+  {
+    title: 'Review',
+    entries: [
+      ['R', 'mark reviewed'],
+      ['?', 'show this cheat sheet'],
+    ],
+  },
+]
