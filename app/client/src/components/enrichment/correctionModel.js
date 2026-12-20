@@ -73,26 +73,57 @@ export const editWord = (doc, id, text) => {
   const step = (to - from) / (extra.length + (shareSpan ? 1 : 0) || 1)
   const offset = shareSpan ? 1 : 0
   if (shareSpan) edited = { ...edited, end: ms(from + step) }
-  const added = extra.map((t, k) => markAdded({
-    id: `n${doc.seq + k}`,
-    text: t,
-    start: ms(from + (k + offset) * step),
-    end: ms(from + (k + offset + 1) * step),
-    speaker: w.speaker,
-    unsure: false,
-    touched: true,
-  }))
+  const added = extra.map((t, k) =>
+    markAdded({
+      id: `n${doc.seq + k}`,
+      text: t,
+      start: ms(from + (k + offset) * step),
+      end: ms(from + (k + offset + 1) * step),
+      speaker: w.speaker,
+      unsure: false,
+      touched: true,
+    }),
+  )
+  return withInserted(doc, i, edited, added, floorAdded(added, shareSpan ? edited.end : w.end))
+}
+
+// Added words never get shorter than MIN_WORD_S: each starts no earlier than the word before it ends
+// (`prevEnd` for the first) and is stretched to the minimum if the even split left it shorter.
+const floorAdded = (added, prevEnd) => {
+  let at = prevEnd
+  return added.map((a) => {
+    const start = Math.max(a.start, at)
+    const end = ms(Math.max(a.end, start + MIN_WORD_S))
+    at = end
+    return { ...a, start, end }
+  })
+}
+
+// `edited` and the `floored` added words replace word `i`. When the floor stretched the last added
+// word, the later words it now overlaps are shifted later whole (same length, not touched), so
+// words stay in order without overlapping.
+const withInserted = (doc, i, edited, added, floored) => {
   const words = [...doc.words]
-  words.splice(i, 1, edited, ...added)
+  words.splice(i, 1, edited, ...floored)
+  const stretched = floored.length && floored[floored.length - 1].end > added[added.length - 1].end
+  let at = stretched ? floored[floored.length - 1].end : -Infinity
+  for (let j = i + floored.length + 1; j < words.length && words[j].start < at; j++) {
+    const shift = ms(at - words[j].start)
+    words[j] = { ...words[j], start: ms(words[j].start + shift), end: ms(words[j].end + shift) }
+    at = words[j].end
+  }
   return { ...doc, words, seq: doc.seq + added.length }
 }
 
-const MIN_WORD_S = 0.02 // a retimed word never gets shorter
+// The ways a word is retimed: 'move' shifts it whole, 'start' / 'end' drag one edge.
+export const RETIME = { MOVE: 'move', START: 'start', END: 'end' }
+
+const MIN_WORD_S = 0.02 // a retimed or added word never gets shorter
 const TOUCH_S = 0.01 // neighbours closer than this touch: they share an edge
 
 // What retiming word `id` changes, as [{id, start, end}] (the word first, then a touching
-// neighbour whose shared edge moves along); [] when nothing changes. `mode` is 'move' (t is the
-// new start, length kept), 'start' or 'end' (t is the new edge). A word never crosses its
+// neighbour whose shared edge moves along); [] when nothing changes. `mode` is a RETIME value: MOVE (t is the
+// new start, length kept), START or END (t is the new edge). A word never crosses its
 // neighbours, goes below 0 or runs past `duration`. A move only clamps; an edge drag at a
 // touching neighbour moves its matching edge too, to at most its minimum length.
 export const planRetime = (words, id, mode, t, duration) => {
@@ -107,13 +138,13 @@ export const planRetime = (words, id, mode, t, duration) => {
   let start = w.start
   let end = w.end
   const out = []
-  if (mode === 'move') {
+  if (mode === RETIME.MOVE) {
     const len = ms(w.end - w.start)
     const s = clamp(prev ? prev.end : 0, (next ? next.start : duration) - len)
     if (s === null) return []
     start = s
     end = ms(s + len)
-  } else if (mode === 'start') {
+  } else if (mode === RETIME.START) {
     const s = clamp(prev ? (touchPrev ? prev.start + MIN_WORD_S : prev.end) : 0, w.end - MIN_WORD_S)
     if (s === null) return []
     start = s
@@ -129,29 +160,35 @@ export const planRetime = (words, id, mode, t, duration) => {
   return out
 }
 
-// A retimed word is touched like an edited one, and is no longer "added".
-const retimed = (w, c) => {
+// The word being retimed is touched like an edited one, and is no longer "added".
+const touchRetimed = (w, c) => {
   const { added, ...rest } = touch(w, { start: c.start, end: c.end }) // eslint-disable-line no-unused-vars
   return rest
 }
 
-const retime = (doc, plan) => {
+// Applies `plan` (from planRetime) for word `id`. A neighbour in the plan only has its shared edge
+// moved: it is not touched, so it keeps its unsure, logprob and added.
+const applyPlan = (doc, id, plan) => {
   if (!plan.length) return doc
   const by = Object.fromEntries(plan.map((c) => [c.id, c]))
-  return { ...doc, words: doc.words.map((w) => (by[w.id] ? retimed(w, by[w.id]) : w)) }
+  const apply = (w) => (w.id === id ? touchRetimed(w, by[id]) : { ...w, start: by[w.id].start, end: by[w.id].end })
+  return { ...doc, words: doc.words.map((w) => (by[w.id] ? apply(w) : w)) }
 }
 
 // Move word `id` so it starts at `start`, keeping its length.
-export const moveWord = (doc, id, start, duration) => retime(doc, planRetime(doc.words, id, 'move', start, duration))
+export const moveWord = (doc, id, start, duration) =>
+  applyPlan(doc, id, planRetime(doc.words, id, RETIME.MOVE, start, duration))
 
 // Set one edge ('start' | 'end') of word `id` to `t`.
-export const setEdge = (doc, id, edge, t, duration) => retime(doc, planRetime(doc.words, id, edge, t, duration))
+export const setEdge = (doc, id, edge, t, duration) => applyPlan(doc, id, planRetime(doc.words, id, edge, t, duration))
 
 // Nudge by `delta` seconds: the whole word, or with edge 'end' only its end.
 export const nudgeWord = (doc, id, delta, duration, edge) => {
   const w = doc.words.find((u) => u.id === id)
   if (!w) return doc
-  return edge === 'end' ? setEdge(doc, id, 'end', w.end + delta, duration) : moveWord(doc, id, w.start + delta, duration)
+  return edge === RETIME.END
+    ? setEdge(doc, id, RETIME.END, w.end + delta, duration)
+    : moveWord(doc, id, w.start + delta, duration)
 }
 
 export const deleteWord = (doc, id) => {
@@ -170,6 +207,17 @@ const relabel = (doc, changes) => {
 
 // Move words `ids` to Speaker `label`.
 export const moveWords = (doc, ids, label) => relabel(doc, Object.fromEntries(ids.map((id) => [id, label])))
+
+// The selection range for one word. It carries the word's id, so it selects that word and no other
+// even when a zero-length word sits on its edge.
+export const wordRange = (w) => ({ a: w.start, b: w.end, id: w.id })
+
+// Ids of the selected words: the one a wordRange names, else those whose middle lies in the range.
+export const selectedIds = (words, range) => {
+  if (!range) return new Set()
+  if (range.id !== undefined) return new Set(words.filter((w) => w.id === range.id).map((w) => w.id))
+  return new Set(words.filter((w) => mid(w) >= range.a && mid(w) <= range.b).map((w) => w.id))
+}
 
 const mid = (w) => (w.start + w.end) / 2
 
@@ -285,7 +333,8 @@ const MERGE_MS = 1000
 export const record = (session, next, merge) => {
   if (next === session.doc) return session
   const m = session.merge
-  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length) return { ...session, doc: next, merge }
+  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length)
+    return { ...session, doc: next, merge }
   return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
 }
 

@@ -15,19 +15,25 @@ export const minPxPerSecond = (duration, width) => width / duration
 
 export const spanOf = (view, width) => width / view.pxPerSecond
 
+// px per second within the zoom limits: the whole Clip fits at the least, MAX_PX_PER_SECOND at the most.
+// null (no zoom yet) is the fit.
+export const clampZoom = (pxPerSecond, duration, width) =>
+  Math.min(MAX_PX_PER_SECOND, Math.max(minPxPerSecond(duration, width), pxPerSecond ?? 0))
+
 // Pulls a view into its limits: zoom between "whole Clip fits" and MAX_PX_PER_SECOND, and no
 // part of the track past either end of the Clip.
 export const clampView = (view, duration, width) => {
-  const pxPerSecond = Math.min(MAX_PX_PER_SECOND, Math.max(minPxPerSecond(duration, width), view.pxPerSecond))
+  const pxPerSecond = clampZoom(view.pxPerSecond, duration, width)
   const start = Math.min(Math.max(0, duration - width / pxPerSecond), Math.max(0, view.start))
   return { start, pxPerSecond }
 }
 
-export const panBy = (view, seconds, duration, width) => clampView({ ...view, start: view.start + seconds }, duration, width)
+export const panBy = (view, seconds, duration, width) =>
+  clampView({ ...view, start: view.start + seconds }, duration, width)
 
 // Zooms by `factor` (>1 in) so that `anchor` stays under the same pixel.
 export const zoomAround = (view, factor, anchor, duration, width) => {
-  const pxPerSecond = Math.min(MAX_PX_PER_SECOND, Math.max(minPxPerSecond(duration, width), view.pxPerSecond * factor))
+  const pxPerSecond = clampZoom(view.pxPerSecond * factor, duration, width)
   return clampView({ start: anchor - timeToPx(view, anchor) / pxPerSecond, pxPerSecond }, duration, width)
 }
 
@@ -40,7 +46,8 @@ export const tickStep = (pxPerSecond) =>
 // Multiples of `step` in [from, to], inside the Clip.
 export const ticksBetween = (from, to, step, duration) => {
   const out = []
-  for (let k = Math.max(0, Math.ceil(from / step - 1e-9)); k * step <= Math.min(to, duration) + 1e-9; k++) out.push(Math.round(k * step * 1000) / 1000)
+  for (let k = Math.max(0, Math.ceil(from / step - 1e-9)); k * step <= Math.min(to, duration) + 1e-9; k++)
+    out.push(Math.round(k * step * 1000) / 1000)
   return out
 }
 
@@ -73,7 +80,9 @@ export const followView = (view, t, duration, width) => {
 // ---- Waveform ----
 // Decoded mono `samples` at `sampleRate` Hz start at source second 0.
 
-const SILENCE = 0.001 // peak below this is no signal at all (a Clip without an audio track decodes to zeros)
+// A peak at or below this is no signal at all. A Clip without an audio track gets a generated silent
+// extract (digital zeros), so this is far below a quiet recording (a whisper peaks around 0.01).
+const SILENCE = 0.0001
 
 export const isSilent = (samples) => {
   for (let i = 0; i < samples.length; i++) if (Math.abs(samples[i]) > SILENCE) return false

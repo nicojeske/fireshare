@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { fitView, followView, isSilent, MAX_PX_PER_SECOND, panBy, peakColumns, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
+import {
+  clampZoom,
+  fitView,
+  followView,
+  isSilent,
+  MAX_PX_PER_SECOND,
+  panBy,
+  peakColumns,
+  pxToTime,
+  revealView,
+  tickLabel,
+  ticksBetween,
+  tickStep,
+  timeToPx,
+  zoomAround,
+} from './laneView'
 
 // A 100 s Clip on a 1000 px track: fit is 10 px/s.
 const D = 100
@@ -168,12 +183,26 @@ describe('peakColumns', () => {
 
   it('takes the extremes of a column that holds several samples', () => {
     const s = Float32Array.from([0, 0.5, -0.25, 0.1, 0, 0, 0, 0])
-    expect(peakColumns(s, 4, view(0, 1), 2)).toEqual([{ min: -0.25, max: 0.5 }, { min: 0, max: 0 }])
+    expect(peakColumns(s, 4, view(0, 1), 2)).toEqual([
+      { min: -0.25, max: 0.5 },
+      { min: 0, max: 0 },
+    ])
   })
 
   it('reads the window a pan puts on screen', () => {
     const cols = peakColumns(ramp, 10, view(1, 10), 10) // 1 s from t=1: samples 10..19
-    expect(cols.map((c) => c.max.toFixed(1))).toEqual(['0.0', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'])
+    expect(cols.map((c) => c.max.toFixed(1))).toEqual([
+      '0.0',
+      '0.1',
+      '0.2',
+      '0.3',
+      '0.4',
+      '0.5',
+      '0.6',
+      '0.7',
+      '0.8',
+      '0.9',
+    ])
   })
 
   it('shows a zoomed-in column from the sample under it', () => {
@@ -193,10 +222,23 @@ describe('peakColumns', () => {
   })
 })
 
+describe('clampZoom', () => {
+  it('keeps px per second between the fit and the maximum; no zoom means the fit', () => {
+    expect(clampZoom(null, D, W)).toBe(10)
+    expect(clampZoom(2, D, W)).toBe(10)
+    expect(clampZoom(50, D, W)).toBe(50)
+    expect(clampZoom(9999, D, W)).toBe(MAX_PX_PER_SECOND)
+    expect(clampZoom(50, D, 0)).toBe(50)
+  })
+})
+
 describe('isSilent', () => {
+  it('is false for a very quiet recording', () => {
+    expect(isSilent(Float32Array.from([0, 0.0005, -0.0005]))).toBe(false)
+  })
   it('is true for zeros and near-zero noise, false for sound', () => {
     expect(isSilent(new Float32Array(100))).toBe(true)
-    expect(isSilent(Float32Array.from([0, 0.0005, -0.0005]))).toBe(true)
+    expect(isSilent(Float32Array.from([0, 0.00005, -0.00005]))).toBe(true)
     expect(isSilent(Float32Array.from([0, 0, 0.01]))).toBe(false)
   })
 })

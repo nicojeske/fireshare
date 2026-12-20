@@ -1,13 +1,26 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
-import { planRetime } from './correctionModel'
-import { peakColumns, clampView, followView, MAX_PX_PER_SECOND, pxToTime, revealView, spanOf, tickLabel, ticksBetween, tickStep, zoomAround, fitView } from './laneView'
+import { planRetime, RETIME } from './correctionModel'
+import {
+  clampView,
+  clampZoom,
+  fitView,
+  followView,
+  pxToTime,
+  revealView,
+  spanOf,
+  tickLabel,
+  ticksBetween,
+  tickStep,
+  zoomAround,
+} from './laneView'
+import { useWaveformCanvas } from './useWaveformCanvas'
 
 const RULER = 18
 const ROW = 30
 const WAVE = 48 // the waveform row, above Words
-const TICKS = 34 // the Words row: a word track of blocks
+const WORDS_H = 34 // the Words row: a word track of blocks
 const LAUGH = 14
 const PAD = 4
 const HANDLE_PX = 6 // a word block's edge handle
@@ -18,14 +31,22 @@ const LABEL_W = 160
 const geometry = (rowCount) => {
   const waveY = RULER + rowCount * ROW // the waveform row
   const ticksY = waveY + WAVE // the Words row
-  return { waveY, ticksY, laughY: ticksY + TICKS, height: ticksY + TICKS + LAUGH + PAD }
+  return { waveY, ticksY, laughY: ticksY + WORDS_H, height: ticksY + WORDS_H + LAUGH + PAD }
 }
 
 const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))
   return (
     <Box
-      sx={{ position: 'absolute', left: `${Math.min(Math.max(t, 0), duration) * pxPerSecond}px`, top: 0, bottom: 0, borderLeft: '2px solid #F44336', pointerEvents: 'none', zIndex: 3 }}
+      sx={{
+        position: 'absolute',
+        left: `${Math.min(Math.max(t, 0), duration) * pxPerSecond}px`,
+        top: 0,
+        bottom: 0,
+        borderLeft: '2px solid #F44336',
+        pointerEvents: 'none',
+        zIndex: 3,
+      }}
     />
   )
 }
@@ -35,12 +56,33 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // turn selects it and seeks; clicking elsewhere clears the selection and seeks. Dragging the line
 // between two turns of different Speakers calls onBoundary(before, after, at).
 // Words are blocks: a click selects one and seeks, dragging its body moves it, dragging an edge handle
-// resizes it (onRetime(id, 'move'|'start'|'end', t) once, on drop; the block shows the live result).
+// resizes it (onRetime(id, RETIME mode, t) once, on drop; the block shows the live result).
 // The track zooms and scrolls (see laneView.js): Ctrl/Cmd+wheel and pinch zoom around the pointer,
 // Shift+wheel, a sideways swipe and the scrollbar pan. While the video plays the view follows the
 // playhead a page at a time; a manual pan or zoom pauses that until the next play or seek, and a
 // seek out of view brings the time into view. The ref offers {zoomBy(factor), fit()} for the keys.
-const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, onSelectWord, onRetime, playhead, toSource, duration, laughter, videoRef, waveform, trim }, ref) => {
+const TranscriptEditorLane = React.forwardRef((props, ref) => {
+  const {
+    words,
+    turns,
+    labels,
+    nameOf,
+    selected,
+    range,
+    onRange,
+    onSelectTurn,
+    onSeek,
+    onBoundary,
+    onSelectWord,
+    onRetime,
+    playhead,
+    toSource,
+    duration,
+    laughter,
+    videoRef,
+    waveform,
+    trim,
+  } = props
   const scrollerRef = React.useRef(null)
   const trackRef = React.useRef(null) // the full-length track inside the scroller
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
@@ -49,9 +91,9 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const [zoom, setZoom] = React.useState(null) // px per second; null = the whole Clip fits
   const [page, setPage] = React.useState(0) // which screenful the view is on (ruler ticks render around it)
   const minPps = width ? width / duration : 0
-  const pps = zoom == null || zoom <= minPps ? minPps : Math.min(zoom, MAX_PX_PER_SECOND)
+  const pps = clampZoom(zoom, duration, width)
   const fitted = pps === minPps
-  const x = (s) => `${s * pps}px`
+  const x = (sec) => `${sec * pps}px`
   const rowOf = (l) => labels.indexOf(l)
   const live = {} // word id -> {start, end} while a retime is dragged
   if (dragW) for (const c of planRetime(words, dragW.id, dragW.mode, dragW.t, duration)) live[c.id] = c
@@ -64,37 +106,15 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const latest = React.useRef({})
   latest.current = { duration, width, toSource, playhead, videoRef }
 
-  // The waveform: a canvas the width of the visible track, sticky at the scroller's left edge,
-  // redrawn from the view's current start on every zoom, pan and resize.
-  const waveRef = React.useRef(null)
-  const wave = React.useRef({})
-  wave.current = { waveform, trim, width }
-  const drawWave = React.useCallback(() => {
-    const canvas = waveRef.current
-    const { waveform: wf, trim: tr, width: w } = wave.current
-    const v = viewRef.current
-    if (!canvas || !w || !v.pxPerSecond) return
-    const dpr = window.devicePixelRatio || 1
-    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(WAVE * dpr)) {
-      canvas.width = Math.round(w * dpr)
-      canvas.height = Math.round(WAVE * dpr)
-    }
-    const g = canvas.getContext('2d')
-    g.setTransform(dpr, 0, 0, dpr, 0, 0)
-    g.clearRect(0, 0, w, WAVE)
-    if (!wf || wf.status !== 'ready') return
-    const cols = peakColumns(wf.samples, wf.sampleRate, v, w)
-    const mid = WAVE / 2
-    cols.forEach((c, i) => {
-      if (!c) return
-      const t = v.start + (i + 0.5) / v.pxPerSecond
-      const cut = tr && (t < tr.start || (tr.end != null && t > tr.end)) // the Clip's trim cuts this out
-      g.fillStyle = cut ? '#FFFFFF2E' : '#7FB4FF'
-      const y0 = mid - Math.min(1, c.max) * mid
-      g.fillRect(i, y0, 1, Math.max(1, mid - Math.max(-1, c.min) * mid - y0))
-    })
-  }, [])
-  React.useLayoutEffect(drawWave, [drawWave, waveform, trim, width, pps])
+  // The waveform row's canvas, redrawn from the view's current start on every zoom, pan and resize.
+  const { canvasRef: waveRef, draw: drawWave } = useWaveformCanvas({
+    waveform,
+    trim,
+    width,
+    pxPerSecond: pps,
+    viewRef,
+    height: WAVE,
+  })
 
   React.useLayoutEffect(() => {
     const el = scrollerRef.current
@@ -134,25 +154,30 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const onScroll = () => {
     const el = scrollerRef.current
     const v = viewRef.current
-    if (v.pxPerSecond && Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return drawWave() // our own scroll: draw only
-    if (!v.pxPerSecond || Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return // our own scroll
+    if (!v.pxPerSecond) return
+    if (Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return drawWave() // our own scroll: draw only
     followRef.current = false
     viewRef.current = { ...v, start: el.scrollLeft / v.pxPerSecond }
     setPage(Math.floor(viewRef.current.start / (width / v.pxPerSecond)))
     drawWave()
   }
 
-  React.useImperativeHandle(ref, () => ({
-    zoomBy: (factor) => {
-      const { duration: d, width: w, toSource: ts, playhead: ph } = latest.current
-      const v = viewRef.current
-      if (!v.pxPerSecond) return
-      const t = ts(ph.get())
-      const anchor = t >= v.start && t <= v.start + spanOf(v, w) ? t : v.start + spanOf(v, w) / 2
-      applyView(zoomAround(v, factor, anchor, d, w), true)
-    },
-    fit: () => applyView(fitView(latest.current.duration, latest.current.width), true),
-  }), [applyView])
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      zoomBy: (factor) => {
+        const { duration: d, width: w, toSource: ts, playhead: ph } = latest.current
+        const v = viewRef.current
+        if (!v.pxPerSecond) return
+        const t = ts(ph.get())
+        // Around the playhead; off-screen, around the view's centre (zooming on something unseen would be odd).
+        const anchor = t >= v.start && t <= v.start + spanOf(v, w) ? t : v.start + spanOf(v, w) / 2
+        applyView(zoomAround(v, factor, anchor, d, w), true)
+      },
+      fit: () => applyView(fitView(latest.current.duration, latest.current.width), true),
+    }),
+    [applyView],
+  )
 
   // Ctrl/Cmd+wheel (and a trackpad pinch, which arrives as one) zooms around the pointer; Shift+wheel pans.
   React.useEffect(() => {
@@ -230,13 +255,14 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
     const turnIdx = e.target.closest('[data-turn]')?.dataset.turn
     target.setPointerCapture(e.pointerId)
     const word = wordId !== undefined ? words.find((u) => u.id === wordId) : null
-    const mode = handle || 'move'
-    const from = word ? (mode === 'end' ? word.end : word.start) : 0
+    const mode = handle || RETIME.MOVE
+    const from = word ? (mode === RETIME.END ? word.end : word.start) : 0
+    const dropAt = (ev) => from + timeAt(ev.clientX) - t0 // the dragged word's new edge or start
     let moved = false
     const move = (ev) => {
       if (Math.abs(ev.clientX - x0) > 3) moved = true
       if (!moved) return
-      if (word) setDragW({ id: word.id, mode, t: from + timeAt(ev.clientX) - t0 })
+      if (word) setDragW({ id: word.id, mode, t: dropAt(ev) })
       else if (bIdx !== undefined) setDragB({ i: Number(bIdx), t: timeAt(ev.clientX) })
       else onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) })
     }
@@ -247,7 +273,7 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
       if (word) {
         setDragW(null)
         if (ev.type !== 'pointerup') return
-        if (moved) onRetime(word.id, mode, from + timeAt(ev.clientX) - t0)
+        if (moved) onRetime(word.id, mode, dropAt(ev))
         else onSelectWord(word)
         return
       }
@@ -286,97 +312,257 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
             </Typography>
           </Box>
         ))}
-        <Box sx={{ height: WAVE, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Waveform</Box>
-        <Box sx={{ height: TICKS, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Words</Box>
-        <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>Laughter</Box>
+        <Box sx={{ height: WAVE, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>
+          Waveform
+        </Box>
+        <Box sx={{ height: WORDS_H, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>
+          Words
+        </Box>
+        <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>
+          Laughter
+        </Box>
       </Box>
       <Box ref={scrollerRef} onScroll={onScroll} sx={{ flex: 1, minWidth: 0, overflowX: 'auto', overflowY: 'hidden' }}>
-      <Box ref={trackRef} onPointerDown={onPointerDown} sx={{ position: 'relative', width: fitted ? '100%' : `${duration * pps}px`, height, cursor: 'crosshair', bgcolor: '#FFFFFF05', borderRadius: 1, touchAction: 'none' }}>
-        {rulerTicks.map((s) => (
-          <Box key={s} sx={{ position: 'absolute', left: x(s), top: 0, height, borderLeft: '1px solid #FFFFFF12', pointerEvents: 'none' }}>
-            <Typography sx={{ fontSize: 10, color: '#FFFFFF66', pl: 0.5, lineHeight: `${RULER}px`, whiteSpace: 'nowrap' }}>{tickLabel(s, step)}</Typography>
-          </Box>
-        ))}
-        {labels.map((l, i) => (
-          <Box key={l} sx={{ position: 'absolute', left: 0, right: 0, top: RULER + i * ROW, height: ROW, borderTop: '1px solid #FFFFFF0D', pointerEvents: 'none' }} />
-        ))}
-        <Box sx={{ position: 'sticky', left: 0, mt: `${waveY}px`, width: width ? `${width}px` : '100%', height: WAVE, pointerEvents: 'none', borderTop: '1px solid #FFFFFF0D' }}>
-          <canvas ref={waveRef} style={{ display: 'block', width: '100%', height: WAVE }} />
-          {waveform && waveform.status !== 'ready' && (
-            <Typography sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#FFFFFF73' }}>
-              {{ loading: 'Loading audio…', silent: 'No audio track', error: 'Unable to load the audio waveform' }[waveform.status]}
-            </Typography>
-          )}
-        </Box>
-        {turns.map((tu, k) => {
-          const w = Math.max(0.12, tu.end - tu.start)
-          return (
-            <Tooltip key={k} title={`${nameOf(tu.speaker)} · ${tu.words.map((u) => u.text).join(' ')}`} disableInteractive>
-              <Box
-                data-turn={k}
-                sx={{
-                  position: 'absolute', left: x(tu.start), width: x(w), top: RULER + rowOf(tu.speaker) * ROW + 5, height: ROW - 10,
-                  bgcolor: speakerColour(tu.speaker), opacity: 0.85, borderRadius: '3px', cursor: 'pointer', '&:hover': { opacity: 1 },
-                }}
-              >
-                {tu.words.filter((u) => u.unsure).map((u) => (
-                  <Box key={u.id} sx={{ position: 'absolute', left: `${((u.start - tu.start) / w) * 100}%`, top: -3, width: 6, height: 6, borderRadius: '50%', bgcolor: '#FFD54F', border: '1px solid #000', pointerEvents: 'none' }} />
-                ))}
-              </Box>
-            </Tooltip>
-          )
-        })}
-        {words.map((w0) => {
-          const w = live[w0.id] ? { ...w0, ...live[w0.id] } : w0
-          const px = (w.end - w.start) * pps
-          const dragging = dragW && dragW.id === w.id
-          const hw = Math.min(HANDLE_PX, px / 3)
-          const handleSx = { position: 'absolute', top: 0, bottom: 0, width: `${hw}px`, cursor: 'ew-resize', '&:hover': { bgcolor: '#00000040' } }
-          return (
+        <Box
+          ref={trackRef}
+          onPointerDown={onPointerDown}
+          sx={{
+            position: 'relative',
+            width: fitted ? '100%' : `${duration * pps}px`,
+            height,
+            cursor: 'crosshair',
+            bgcolor: '#FFFFFF05',
+            borderRadius: 1,
+            touchAction: 'none',
+          }}
+        >
+          {rulerTicks.map((sec) => (
             <Box
-              key={w.id}
-              data-word={w.id}
-              title={`${w.text} (${w.start.toFixed(2)}–${w.end.toFixed(2)} s)${w.unsure ? ' · unsure' : ''}`}
+              key={sec}
               sx={{
-                position: 'absolute', left: x(w.start), width: `max(2px, ${x(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '2px', boxSizing: 'border-box',
-                bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker), cursor: 'grab', overflow: 'hidden', zIndex: dragging ? 4 : 1,
-                outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none', // added: typed in this session, not yet placed
+                position: 'absolute',
+                left: x(sec),
+                top: 0,
+                height,
+                borderLeft: '1px solid #FFFFFF12',
+                pointerEvents: 'none',
               }}
             >
-              <Box data-handle="start" data-word={w.id} sx={{ ...handleSx, left: 0 }} />
-              <Box data-handle="end" data-word={w.id} sx={{ ...handleSx, right: 0 }} />
-              {px >= TEXT_MIN_PX && (
-                <Typography component="span" sx={{ display: 'block', px: `${hw}px`, fontSize: 11, lineHeight: `${TICKS - 6}px`, color: '#111', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none' }}>
-                  {dragging ? `${w.start.toFixed(2)}–${w.end.toFixed(2)}` : w.text}
-                </Typography>
-              )}
+              <Typography
+                sx={{ fontSize: 10, color: '#FFFFFF66', pl: 0.5, lineHeight: `${RULER}px`, whiteSpace: 'nowrap' }}
+              >
+                {tickLabel(sec, step)}
+              </Typography>
             </Box>
-          )
-        })}
-        {laughter.map((l, k) => (
-          <Box key={k} title="Laughter (not editable)" sx={{ position: 'absolute', left: x(l.start), width: `max(2px, ${x(l.end - l.start)})`, top: laughY + 2, height: LAUGH - 4, bgcolor: '#FFFFFF33', borderRadius: '2px' }} />
-        ))}
-        {boundaries.map(({ i, a, b, at }) => {
-          const ra = rowOf(a.speaker)
-          const rb = rowOf(b.speaker)
-          const dragging = dragB && dragB.i === i
-          return (
+          ))}
+          {labels.map((l, i) => (
             <Box
-              key={`b${i}`}
-              data-boundary={i}
-              title="Drag to move words across this turn boundary"
+              key={l}
               sx={{
-                position: 'absolute', left: x(dragging ? dragB.t : at), ml: '-3px', width: 6, top: RULER + Math.min(ra, rb) * ROW + 3, height: (Math.abs(ra - rb) + 1) * ROW - 6,
-                cursor: 'ew-resize', zIndex: 2, borderLeft: '2px solid', borderColor: dragging ? '#fff' : '#FFFFFF55', '&:hover': { borderColor: '#fff' },
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: RULER + i * ROW,
+                height: ROW,
+                borderTop: '1px solid #FFFFFF0D',
+                pointerEvents: 'none',
               }}
             />
-          )
-        })}
-        {range && (
-          <Box sx={{ position: 'absolute', left: x(range.a), width: x(range.b - range.a), top: RULER, height: height - RULER, bgcolor: '#3399FF33', border: '1px solid #3399FF', pointerEvents: 'none' }} />
-        )}
-        <Playhead playhead={playhead} toSource={toSource} duration={duration} pxPerSecond={pps} />
-      </Box>
+          ))}
+          <Box
+            sx={{
+              position: 'sticky',
+              left: 0,
+              mt: `${waveY}px`,
+              width: width ? `${width}px` : '100%',
+              height: WAVE,
+              pointerEvents: 'none',
+              borderTop: '1px solid #FFFFFF0D',
+            }}
+          >
+            <canvas ref={waveRef} style={{ display: 'block', width: '100%', height: WAVE }} />
+            {waveform && waveform.status !== 'ready' && (
+              <Typography
+                sx={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 11,
+                  color: '#FFFFFF73',
+                }}
+              >
+                {
+                  { loading: 'Loading audio…', silent: 'No audio track', error: 'Unable to load the audio waveform' }[
+                    waveform.status
+                  ]
+                }
+              </Typography>
+            )}
+          </Box>
+          {turns.map((tu, k) => {
+            const w = Math.max(0.12, tu.end - tu.start)
+            return (
+              <Tooltip
+                key={k}
+                title={`${nameOf(tu.speaker)} · ${tu.words.map((u) => u.text).join(' ')}`}
+                disableInteractive
+              >
+                <Box
+                  data-turn={k}
+                  sx={{
+                    position: 'absolute',
+                    left: x(tu.start),
+                    width: x(w),
+                    top: RULER + rowOf(tu.speaker) * ROW + 5,
+                    height: ROW - 10,
+                    bgcolor: speakerColour(tu.speaker),
+                    opacity: 0.85,
+                    borderRadius: '3px',
+                    cursor: 'pointer',
+                    '&:hover': { opacity: 1 },
+                  }}
+                >
+                  {tu.words
+                    .filter((u) => u.unsure)
+                    .map((u) => (
+                      <Box
+                        key={u.id}
+                        sx={{
+                          position: 'absolute',
+                          left: `${((u.start - tu.start) / w) * 100}%`,
+                          top: -3,
+                          width: 6,
+                          height: 6,
+                          borderRadius: '50%',
+                          bgcolor: '#FFD54F',
+                          border: '1px solid #000',
+                          pointerEvents: 'none',
+                        }}
+                      />
+                    ))}
+                </Box>
+              </Tooltip>
+            )
+          })}
+          {words.map((raw) => {
+            const w = live[raw.id] ? { ...raw, ...live[raw.id] } : raw
+            const px = (w.end - w.start) * pps
+            const dragging = dragW && dragW.id === w.id
+            const hw = Math.min(HANDLE_PX, px / 3)
+            const handleSx = {
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              width: `${hw}px`,
+              cursor: 'ew-resize',
+              '&:hover': { bgcolor: '#00000040' },
+            }
+            return (
+              <Box
+                key={w.id}
+                data-word={w.id}
+                title={
+                  px < TEXT_MIN_PX
+                    ? `${w.text} (${w.start.toFixed(2)}–${w.end.toFixed(2)} s)${w.unsure ? ' · unsure' : ''}`
+                    : undefined
+                }
+                sx={{
+                  position: 'absolute',
+                  left: x(w.start),
+                  width: `max(2px, ${x(w.end - w.start)})`,
+                  top: ticksY + 3,
+                  height: WORDS_H - 6,
+                  borderRadius: '2px',
+                  boxSizing: 'border-box',
+                  bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker),
+                  cursor: 'grab',
+                  overflow: 'hidden',
+                  zIndex: dragging ? 4 : 1,
+                  // added: typed in this session, not yet placed
+                  outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none',
+                }}
+              >
+                <Box data-handle={RETIME.START} data-word={w.id} sx={{ ...handleSx, left: 0 }} />
+                <Box data-handle={RETIME.END} data-word={w.id} sx={{ ...handleSx, right: 0 }} />
+                {px >= TEXT_MIN_PX && (
+                  <Typography
+                    component="span"
+                    sx={{
+                      display: 'block',
+                      px: `${hw}px`,
+                      fontSize: 11,
+                      lineHeight: `${WORDS_H - 6}px`,
+                      color: '#111',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {dragging ? `${w.start.toFixed(2)}–${w.end.toFixed(2)}` : w.text}
+                  </Typography>
+                )}
+              </Box>
+            )
+          })}
+          {laughter.map((l, k) => (
+            <Box
+              key={k}
+              title="Laughter (not editable)"
+              sx={{
+                position: 'absolute',
+                left: x(l.start),
+                width: `max(2px, ${x(l.end - l.start)})`,
+                top: laughY + 2,
+                height: LAUGH - 4,
+                bgcolor: '#FFFFFF33',
+                borderRadius: '2px',
+              }}
+            />
+          ))}
+          {boundaries.map(({ i, a, b, at }) => {
+            const ra = rowOf(a.speaker)
+            const rb = rowOf(b.speaker)
+            const dragging = dragB && dragB.i === i
+            return (
+              <Box
+                key={`b${i}`}
+                data-boundary={i}
+                title="Drag to move words across this turn boundary"
+                sx={{
+                  position: 'absolute',
+                  left: x(dragging ? dragB.t : at),
+                  ml: '-3px',
+                  width: 6,
+                  top: RULER + Math.min(ra, rb) * ROW + 3,
+                  height: (Math.abs(ra - rb) + 1) * ROW - 6,
+                  cursor: 'ew-resize',
+                  zIndex: 2,
+                  borderLeft: '2px solid',
+                  borderColor: dragging ? '#fff' : '#FFFFFF55',
+                  '&:hover': { borderColor: '#fff' },
+                }}
+              />
+            )
+          })}
+          {range && (
+            <Box
+              sx={{
+                position: 'absolute',
+                left: x(range.a),
+                width: x(range.b - range.a),
+                top: RULER,
+                height: height - RULER,
+                bgcolor: '#3399FF33',
+                border: '1px solid #3399FF',
+                pointerEvents: 'none',
+              }}
+            />
+          )}
+          <Playhead playhead={playhead} toSource={toSource} duration={duration} pxPerSecond={pps} />
+        </Box>
       </Box>
     </Box>
   )

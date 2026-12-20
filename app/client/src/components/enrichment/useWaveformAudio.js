@@ -17,13 +17,17 @@ export const useWaveformAudio = (videoId) => {
     setState({ status: 'loading', samples: null, sampleRate: DECODE_RATE })
     ;(async () => {
       try {
-        const res = await fetch(`${getUrl()}/api/video/audio?id=${encodeURIComponent(videoId)}`, { credentials: 'include', signal: controller.signal })
+        const res = await fetch(`${getUrl()}/api/video/audio?id=${encodeURIComponent(videoId)}`, {
+          credentials: 'include',
+          signal: controller.signal,
+        })
         if (!res.ok) throw new Error(`audio ${res.status}`)
         const bytes = await res.arrayBuffer()
         const ctx = new OfflineAudioContext(1, 1, DECODE_RATE)
         const buffer = await ctx.decodeAudioData(bytes)
         const samples = buffer.getChannelData(0)
-        if (!controller.signal.aborted) setState({ status: isSilent(samples) ? 'silent' : 'ready', samples, sampleRate: buffer.sampleRate })
+        if (!controller.signal.aborted)
+          setState({ status: isSilent(samples) ? 'silent' : 'ready', samples, sampleRate: buffer.sampleRate })
       } catch (e) {
         if (!controller.signal.aborted) setState({ status: 'error', samples: null, sampleRate: DECODE_RATE })
       } finally {

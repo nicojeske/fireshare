@@ -1,5 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWord, moveWords, nudgeWord, planRetime, setEdge, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
+import {
+  acceptAll,
+  addSpeaker,
+  buildTurns,
+  canUndo,
+  currentWordId,
+  editWord,
+  fromTranscript,
+  isAddedInEditor,
+  laughterOf,
+  mergeSpeakers,
+  moveBoundary,
+  moveWord,
+  moveWords,
+  nudgeWord,
+  planRetime,
+  selectedIds,
+  setEdge,
+  wordRange,
+  nextLabel,
+  record,
+  saveRoute,
+  setPerson,
+  speakerLabels,
+  splitWords,
+  startSession,
+  suggestionFor,
+  suggestionsOf,
+  toSave,
+  undo,
+} from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -29,6 +59,8 @@ describe('fromTranscript / toSave', () => {
 
 const doc = fromTranscript(transcript)
 const texts = (d) => d.words.map((w) => w.text)
+
+const ms = (t) => Math.round(t * 1000) / 1000
 
 describe('editWord', () => {
   it('changes the text, keeps the timing and drops logprob, so the word is no longer unsure', () => {
@@ -69,28 +101,56 @@ describe('editWord', () => {
     expect(toSave(d).words[0]).toEqual({ text: 'hello', start: 0, end: 0.5, speaker: 'speaker_0', logprob: -0.1 })
     expect(toSave(d).words[1]).toEqual({ text: 'there', start: 0.5, end: 0.6, speaker: 'speaker_0' })
   })
-  it('shares the edited word\'s own span when no real gap follows it', () => {
-    const tight = fromTranscript({ ...transcript, words: [
-      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
-      { text: 'b', start: 1.05, end: 2, speaker: 'speaker_0' },
-    ] })
+  it("shares the edited word's own span when no real gap follows it", () => {
+    const tight = fromTranscript({
+      ...transcript,
+      words: [
+        { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+        { text: 'b', start: 1.05, end: 2, speaker: 'speaker_0' },
+      ],
+    })
     const d = editWord(tight, 'w0', 'x y z')
     expect(toSave(d).words.map((w) => [w.text, w.start, w.end])).toEqual([
-      ['x', 0, 0.333], ['y', 0.333, 0.667], ['z', 0.667, 1], ['b', 1.05, 2],
+      ['x', 0, 0.333],
+      ['y', 0.333, 0.667],
+      ['z', 0.667, 1],
+      ['b', 1.05, 2],
     ])
   })
   it('shares the span when the next word starts before the edited one ends', () => {
-    const overlap = fromTranscript({ ...transcript, words: [
-      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
-      { text: 'b', start: 0.9, end: 2, speaker: 'speaker_0' },
-    ] })
+    const overlap = fromTranscript({
+      ...transcript,
+      words: [
+        { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+        { text: 'b', start: 0.9, end: 2, speaker: 'speaker_0' },
+      ],
+    })
     const d = editWord(overlap, 'w0', 'x y')
-    expect(toSave(d).words.slice(0, 2).map((w) => [w.text, w.start, w.end])).toEqual([['x', 0, 0.5], ['y', 0.5, 1]])
+    expect(
+      toSave(d)
+        .words.slice(0, 2)
+        .map((w) => [w.text, w.start, w.end]),
+    ).toEqual([
+      ['x', 0, 0.5],
+      ['y', 0.5, 1],
+    ])
   })
   it('never makes an added word zero-length', () => {
     const cases = [
-      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1, end: 2, speaker: 'speaker_0' }] }),
-      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1.02, end: 2, speaker: 'speaker_0' }] }),
+      fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+          { text: 'b', start: 1, end: 2, speaker: 'speaker_0' },
+        ],
+      }),
+      fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+          { text: 'b', start: 1.02, end: 2, speaker: 'speaker_0' },
+        ],
+      }),
       doc,
     ]
     for (const d0 of cases) {
@@ -99,8 +159,34 @@ describe('editWord', () => {
       for (const w of d.words) expect(w.end).toBeGreaterThan(w.start)
     }
   })
+  it('floors added words at 20 ms next to a zero-length or tiny word, without overlap or reordering', () => {
+    for (const [end, nextStart] of [
+      [0, 0],
+      [0.01, 0.01],
+      [0.03, 0.03],
+      [0, 5],
+    ]) {
+      const tiny = fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end, speaker: 'speaker_0' },
+          { text: 'b', start: nextStart, end: nextStart + 1, speaker: 'speaker_0' },
+        ],
+      })
+      const d = editWord(tiny, 'w0', 'x y z')
+      const added = d.words.filter((w) => w.added)
+      expect(added).toHaveLength(2)
+      for (const w of added) expect(ms(w.end - w.start)).toBeGreaterThanOrEqual(0.02)
+      expect(texts(d).slice(0, 3)).toEqual(['x', 'y', 'z'])
+      for (let i = 1; i < d.words.length; i++) expect(d.words[i].start).toBeGreaterThanOrEqual(d.words[i - 1].end)
+    }
+  })
   it('flags the words it creates as added, in every insert case', () => {
-    for (const [id, text] of [['w0', 'hello there'], ['w1', 'world and more'], ['w2', 'hi there']]) {
+    for (const [id, text] of [
+      ['w0', 'hello there'],
+      ['w1', 'world and more'],
+      ['w2', 'hi there'],
+    ]) {
       const d = editWord(doc, id, text)
       const added = d.words.filter((w) => w.added)
       expect(added.map((w) => w.text)).toEqual(text.split(' ').slice(1))
@@ -401,13 +487,19 @@ describe('setEdge', () => {
   it('moves a touching neighbour edge along, never below the minimum', () => {
     const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
     expect(at(d, 'b').start).toBe(0.5)
-    expect(at(d, 'a')).toMatchObject({ start: 0, end: 0.5, touched: true })
+    expect(at(d, 'a')).toMatchObject({ start: 0, end: 0.5 })
     const e = setEdge(retimeDoc(), 'b', 'start', -3, 10)
     expect(at(e, 'b').start).toBe(0.02)
     expect(at(e, 'a')).toMatchObject({ start: 0, end: 0.02 })
     const g = setEdge(retimeDoc(), 'a', 'end', 1.5, 10)
     expect(at(g, 'a').end).toBe(1.5)
     expect(at(g, 'b').start).toBe(1.5)
+  })
+  it('moves the neighbour edge only: the neighbour keeps its unsure, logprob and added', () => {
+    const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
+    expect(at(d, 'a')).toEqual({ ...at(retimeDoc(), 'a'), end: 0.5 })
+    const e = setEdge(retimeDoc(), 'a', 'end', 1.5, 10)
+    expect(at(e, 'b')).toEqual({ ...at(retimeDoc(), 'b'), start: 1.5 })
   })
   it('only clamps at a neighbour that does not touch', () => {
     const d = setEdge(retimeDoc(), 'b', 'end', 9, 10)
@@ -440,7 +532,10 @@ describe('nudgeWord', () => {
 
 describe('planRetime', () => {
   it('lists the changed words only', () => {
-    expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([{ id: 'b', start: 0.5, end: 2 }, { id: 'a', start: 0, end: 0.5 }])
+    expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([
+      { id: 'b', start: 0.5, end: 2 },
+      { id: 'a', start: 0, end: 0.5 },
+    ])
     expect(planRetime(retimeDoc().words, 'c', 'move', 3, 10)).toEqual([])
   })
 })
@@ -466,5 +561,23 @@ describe('record with a merge key', () => {
   it('keeps no step for a nudge that changes nothing', () => {
     const s = startSession(retimeDoc())
     expect(record(s, s.doc, { key: 'k', at: 1 })).toBe(s)
+  })
+})
+
+describe('selectedIds', () => {
+  const words = [
+    { id: 'a', start: 0, end: 1 },
+    { id: 'z', start: 1, end: 1 }, // zero-length, on the edge between a and b
+    { id: 'b', start: 1, end: 2 },
+  ]
+  it('takes the words whose middle lies in a dragged range', () => {
+    expect([...selectedIds(words, { a: 0, b: 1.2 })]).toEqual(['a', 'z'])
+    expect([...selectedIds(words, null)]).toEqual([])
+  })
+  it('selects exactly the clicked word, even next to a zero-length one', () => {
+    for (const w of words) expect([...selectedIds(words, wordRange(w))]).toEqual([w.id])
+  })
+  it('selects nothing for a word that is gone', () => {
+    expect([...selectedIds(words.slice(0, 1), wordRange(words[2]))]).toEqual([])
   })
 })
