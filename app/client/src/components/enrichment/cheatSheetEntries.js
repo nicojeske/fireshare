@@ -24,6 +24,7 @@ export const CHEAT_SHEET = [
       ['N', 'split the selection into a new Speaker'],
       ['Drag a turn boundary', 'move words across it'],
       ['Ctrl/⌘+Z', 'undo'],
+      ['Ctrl/⌘+Shift+Z, Ctrl+Y', 'redo'],
     ],
   },
   {
