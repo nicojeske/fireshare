@@ -2,7 +2,7 @@ import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 import { createAutosaver } from './correctionAutosave'
 import { REVIEW_STATE } from './clipContextFormat'
-import { canRedo, canUndo, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
+import { canRedo, canUndo, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
 
@@ -57,7 +57,7 @@ export const useCorrectionEditor = (videoId) => {
         const c = r.data
         startedRef.current = false
         failedNames.current.clear()
-        const s = startSession(fromTranscript(c.transcript))
+        const s = startSession(trimSelfOverlaps(fromTranscript(c.transcript)))
         const correctionId = (c.transcript && c.transcript.correction && c.transcript.correction.id) || null
         sessionRef.current = s
         saverRef.current = createAutosaver({

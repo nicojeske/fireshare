@@ -16,6 +16,10 @@ import {
   nextWordId,
   editWord,
   insertLine,
+  insertAfter,
+  insertAfterSpan,
+  speakerSpan,
+  trimSelfOverlaps,
   fromTranscript,
   isAddedInEditor,
   laughterOf,
@@ -27,7 +31,6 @@ import {
   deleteWords,
   planGroupMove,
   overlapIndexes,
-  nudgeWord,
   planRetime,
   RETIME,
   idsRange,
@@ -78,6 +81,7 @@ describe('fromTranscript / toSave', () => {
 const doc = fromTranscript(transcript)
 const texts = (d) => d.words.map((w) => w.text)
 
+const nudge = (d, id, dt) => moveWord(d, id, d.words.find((w) => w.id === id).start + dt, 10) // what a run of Alt+arrow nudges does
 const ms = (t) => Math.round(t * 1000) / 1000
 
 describe('editWord', () => {
@@ -285,7 +289,7 @@ describe('session redo', () => {
     expect(canRedo(s)).toBe(false)
   })
   it('redoes a merged run of nudges as one step', () => {
-    const step = (d) => nudgeWord(d, 'c', 0.01, 10)
+    const step = (d) => nudge(d, 'c', 0.01)
     let s = startSession(retimeDoc())
     s = record(s, step(s.doc), { key: 'k', at: 1000 })
     s = record(s, step(s.doc), { key: 'k', at: 1500 })
@@ -579,18 +583,6 @@ describe('setEdge', () => {
   })
 })
 
-describe('nudgeWord', () => {
-  it('moves the whole word, or only its end edge, with the same clamping', () => {
-    expect(at(nudgeWord(retimeDoc(), 'c', 0.01, 10), 'c')).toMatchObject({ start: 3.01, end: 4.01 })
-    expect(at(nudgeWord(retimeDoc(), 'c', -0.05, 10), 'c')).toMatchObject({ start: 2.95, end: 3.95 })
-    expect(at(nudgeWord(retimeDoc(), 'c', 0.05, 10, 'end'), 'c')).toMatchObject({ start: 3, end: 4.05 })
-    expect(at(nudgeWord(retimeDoc(), 'c', -5, 10, 'end'), 'c')).toMatchObject({ start: 3, end: 3.02 })
-    expect(at(nudgeWord(retimeDoc(), 'a', -0.01, 10), 'a')).toMatchObject({ start: 0, end: 1 })
-    const d = retimeDoc()
-    expect(nudgeWord(d, 'a', -0.01, 10)).toBe(d)
-  })
-})
-
 describe('planRetime', () => {
   it('lists the changed words only', () => {
     expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([
@@ -602,7 +594,7 @@ describe('planRetime', () => {
 })
 
 describe('record with a merge key', () => {
-  const step = (d, dt) => nudgeWord(d, 'c', dt, 10)
+  const step = (d, dt) => nudge(d, 'c', dt)
   it('merges edits with the same key within a second into one undo step', () => {
     let s = startSession(retimeDoc())
     s = record(s, step(s.doc, 0.01), { key: 'k', at: 1000 })
@@ -981,5 +973,56 @@ describe('defaultSpan', () => {
     expect(defaultSpan(d.words, 'speaker_0', 2.2, 10)).toEqual({ start: 2.2, end: 2.5 })
     expect(defaultSpan(d.words, 'speaker_0', 2.9, 10)).toEqual({ start: 2.7, end: 3 })
     expect(defaultSpan(d.words, 'speaker_1', 0.7, 10)).toBe(null) // inside speaker_1's own word
+  })
+})
+
+describe('speakerSpan (a drag across words selects one Speaker)', () => {
+  const d = cdoc(cw('a1', 'speaker_0', 0, 1), cw('b1', 'speaker_1', 1.1, 1.4), cw('a2', 'speaker_0', 1.5, 2), cw('a3', 'speaker_0', 2, 3))
+  it('keeps only the words of the Speaker the drag started on, between the two ends', () => {
+    expect(speakerSpan(d.words, 0, 2).map((w) => w.id)).toEqual(['a1', 'a2'])
+    expect(speakerSpan(d.words, 3, 1).map((w) => w.id)).toEqual(['a2', 'a3'])
+    expect(speakerSpan(d.words, 1, 1).map((w) => w.id)).toEqual(['b1'])
+  })
+})
+
+describe('editWord typed extras and other Speakers', () => {
+  it('stretching the extras shifts only the same Speaker\'s later words, never Crosstalk', () => {
+    const d = cdoc(cw('a1', 'speaker_0', 0, 0.05), cw('a2', 'speaker_0', 0.05, 1), cw('b1', 'speaker_1', 0.052, 0.5))
+    const e = editWord(d, 'a1', 'x y z')
+    expect(e.words.find((w) => w.id === 'b1')).toMatchObject({ start: 0.052, end: 0.5 })
+    expect(firstClash(e.words)).toBe(null)
+    expect(e.words.find((w) => w.id === 'a2').start).toBeGreaterThan(0.05)
+  })
+})
+
+describe('insertAfter ("Insert word after")', () => {
+  const d = cdoc(cw('a1', 'speaker_0', 0, 1), cw('a2', 'speaker_0', 3, 4))
+  it('adds the typed word after it with typed-extras timing, marked added, in one step', () => {
+    const e = insertAfter(d, 'a1', 'neu')
+    const w = e.words.find((x) => x.text === 'neu')
+    expect(w).toMatchObject({ speaker: 'speaker_0', start: 1, end: 3, added: true })
+    expect(e.words.map((x) => x.text)).toEqual(['a1', 'neu', 'a2'])
+    expect(undo(record(startSession(d), e)).doc).toBe(d)
+  })
+  it('leaves the doc as it was for an empty text', () => {
+    expect(insertAfter(d, 'a1', '  ')).toBe(d)
+  })
+  it('shows where the word will land before anything is typed', () => {
+    expect(insertAfterSpan(d, 'a1')).toEqual({ start: 1, end: 3 })
+    expect(insertAfterSpan(d, 'nope')).toBe(null)
+  })
+})
+
+describe('trimSelfOverlaps (a legacy Clip whose Speaker overlaps itself)', () => {
+  it('ends the earlier word where the later one starts, for the same Speaker only', () => {
+    const d = cdoc(cw('a1', 'speaker_0', 0, 2), cw('b1', 'speaker_1', 0.5, 3), cw('a2', 'speaker_0', 1.5, 3))
+    const t = trimSelfOverlaps(d)
+    expect(t.words.find((w) => w.id === 'a1')).toMatchObject({ start: 0, end: 1.5 })
+    expect(t.words.find((w) => w.id === 'b1')).toMatchObject({ start: 0.5, end: 3 })
+    expect(firstClash(t.words)).toBe(null)
+  })
+  it('returns the same doc when nothing overlaps', () => {
+    const d = talkingOver()
+    expect(trimSelfOverlaps(d)).toBe(d)
   })
 })
