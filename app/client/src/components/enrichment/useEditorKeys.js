@@ -25,7 +25,7 @@ export const useEditorKeys = (rootRef, s) => {
     const handle = (e) => {
       const { setFlash, ed, words, range, setRange, selected, labels, nameOf } = latest.current
       const { openField, moveToSpeaker, splitToNew } = latest.current
-      const { reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime, toggleCheatSheet } = latest.current
+      const { reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime, moveSelection, deleteSelection, toggleCheatSheet } = latest.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
         e.preventDefault()

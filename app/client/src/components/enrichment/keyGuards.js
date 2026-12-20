@@ -5,8 +5,11 @@ const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT']
 const INTERACTIVE = 'button, a[href], summary, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="option"], [role="combobox"]'
 const POPUP = '[role="listbox"], [role="menu"], [role="option"], [role="menuitem"]'
 
-// A text field has focus (default: the focused element), so its keys are its own.
-export const isTyping = (el = document.activeElement) => Boolean(el && (TYPING_TAGS.includes(el.tagName) || el.isContentEditable))
+const OWNS_KEYS = '[data-owns-keys]' // a widget that reads letters and digits itself (the "+ line" Speaker step)
+
+// A text field has focus (default: the focused element), or an element that owns its keys, so its keys are its own.
+export const isTyping = (el = document.activeElement) =>
+  Boolean(el && (TYPING_TAGS.includes(el.tagName) || el.isContentEditable || (el.closest && el.closest(OWNS_KEYS))))
 
 // The element is, or sits in, something a key activates (a button, a link, a chip, a picker).
 export const isInteractive = (el) => Boolean(el && (isTyping(el) || (el.closest && el.closest(INTERACTIVE))))

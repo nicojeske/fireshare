@@ -25,6 +25,7 @@ import {
   defaultSpan,
   moveBoundary,
   moveGroup,
+  moveWord,
   moveWords,
   planRetime,
   RETIME,
@@ -618,6 +619,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
       <Menu
         open={Boolean(menu)}
         onClose={closeMenu}
+        disableRestoreFocus // the menu's return of focus would blur the floating field a menu entry opens
         anchorReference="anchorPosition"
         anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
         slotProps={{ list: { dense: true, 'data-testid': 'editor-context-menu' } }}
@@ -639,6 +641,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
         open={Boolean(menu && menu.moveAnchor)}
         anchorEl={menu ? menu.moveAnchor : null}
         onClose={closeMenu}
+        disableRestoreFocus
         anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ list: { dense: true, 'data-testid': 'editor-move-menu' } }}
       >

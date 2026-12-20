@@ -29,6 +29,7 @@ const AddLineRow = ({ labels, nameOf, onDone, onCancel }) => {
   return (
     <Box
       data-testid="editor-add-line-row"
+      data-owns-keys
       sx={{ display: 'flex', alignItems: 'center', gap: 0.5, py: 0.5, pl: 1, borderLeft: '3px solid #3399FF' }}
     >
       {label === undefined ? (
