@@ -328,6 +328,9 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
           onPointerDown={onPointerDown}
           sx={{
             position: 'relative',
+            // A formatting context of its own: the waveform row's margin-top must not collapse through the
+            // track's top edge and push the whole track down against the labels column.
+            display: 'flow-root',
             width: fitted ? '100%' : `${duration * pps}px`,
             height,
             cursor: 'crosshair',
