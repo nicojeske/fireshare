@@ -37,6 +37,43 @@ export const toSave = (doc) => ({
   persons: { ...doc.persons },
 })
 
+const sortByStart = (words) => [...words].sort((a, b) => a.start - b.start)
+
+// Crosstalk: one Speaker's own words never overlap. Every same-Speaker overlap in `words` as
+// [{speaker, at}] (at = start of the later word), earliest first. Touching words and zero-length
+// words are fine.
+const clashesOf = (words) => {
+  const out = []
+  const ends = new Map()
+  for (const w of sortByStart(words)) {
+    const prev = ends.get(w.speaker)
+    if (prev !== undefined && ms(prev - w.start) > 0) out.push({ speaker: w.speaker, at: w.start })
+    ends.set(w.speaker, Math.max(prev === undefined ? -Infinity : prev, w.end))
+  }
+  return out
+}
+
+// The first same-Speaker overlap in `words`, {speaker, at}, or null.
+export const firstClash = (words) => clashesOf(words)[0] || null
+
+// "Speaker 2 already speaks at 12.3 s": the flash for a refused relabel.
+export const clashMessage = (clash, nameOf) => `${nameOf(clash.speaker)} already speaks at ${clash.at.toFixed(1)} s`
+
+// The free stretch {lo, hi} of Speaker `label` around second `at`: between the Speaker's own words
+// (other Speakers do not count), within 0..duration. null when `at` is inside one of its words.
+// Words in `ignore` (ids) are treated as absent, e.g. the ones being moved.
+export const freeGap = (words, label, at, duration, ignore = []) => {
+  let lo = 0
+  let hi = duration
+  for (const w of words) {
+    if (w.speaker !== label || ignore.includes(w.id)) continue
+    if (w.start < at && at < w.end) return null
+    if (w.end <= at) lo = Math.max(lo, w.end)
+    if (w.start >= at) hi = Math.min(hi, w.start)
+  }
+  return { lo, hi }
+}
+
 const touch = (w, patch) => {
   const { logprob, ...rest } = w // eslint-disable-line no-unused-vars
   return { ...rest, ...patch, unsure: false, touched: true }
@@ -64,7 +101,7 @@ export const editWord = (doc, id, text) => {
   const [first, ...extra] = parts
   if (w.text === first && !w.unsure && !extra.length) return doc
   let edited = w.text === first && !w.unsure ? w : touch(w, { text: first })
-  const next = doc.words[i + 1]
+  const next = doc.words.slice(i + 1).find((u) => u.start >= w.end || u.speaker === w.speaker) // the next word of any Speaker
   const gapEnd = next ? Math.max(w.end, next.start) : w.end + INSERT_S * extra.length
   const shareSpan = extra.length > 0 && ms(gapEnd - w.end) < MIN_GAP_S
   // [from, to] is what the first share starts and the extras fill, split into equal steps
@@ -107,12 +144,14 @@ const withInserted = (doc, i, edited, added, floored) => {
   words.splice(i, 1, edited, ...floored)
   const stretched = floored.length && floored[floored.length - 1].end > added[added.length - 1].end
   let at = stretched ? floored[floored.length - 1].end : -Infinity
+  const base = floored.length ? floored[0].start : Infinity // words starting before the extras (Crosstalk) stay
   for (let j = i + floored.length + 1; j < words.length && words[j].start < at; j++) {
+    if (words[j].start < base) continue
     const shift = ms(at - words[j].start)
     words[j] = { ...words[j], start: ms(words[j].start + shift), end: ms(words[j].end + shift) }
     at = words[j].end
   }
-  return { ...doc, words, seq: doc.seq + added.length }
+  return { ...doc, words: sortByStart(words), seq: doc.seq + added.length }
 }
 
 // The ways a word is retimed: 'move' shifts it whole, 'start' / 'end' drag one edge.
@@ -121,18 +160,20 @@ export const RETIME = { MOVE: 'move', START: 'start', END: 'end' }
 const MIN_WORD_S = 0.02 // a retimed or added word never gets shorter
 const TOUCH_S = 0.01 // neighbours closer than this touch: they share an edge
 
-// What retiming word `id` changes, as [{id, start, end}] (the word first, then a touching
+// What retiming word `id` changes (neighbours are the word's own Speaker's), as [{id, start, end}] (the word first, then a touching
 // neighbour whose shared edge moves along); [] when nothing changes. `mode` is a RETIME value: MOVE (t is the
 // new start, length kept), START or END (t is the new edge). A word never crosses its
 // neighbours, goes below 0 or runs past `duration`. A move only clamps; an edge dragged into a
 // touching neighbour pushes its matching edge along, to at most its minimum length. An edge
 // dragged away from a touching neighbour leaves it alone, which opens a pause between the two.
 export const planRetime = (words, id, mode, t, duration) => {
-  const i = words.findIndex((w) => w.id === id)
-  if (i < 0) return []
-  const w = words[i]
-  const prev = words[i - 1]
-  const next = words[i + 1]
+  const w = words.find((u) => u.id === id)
+  if (!w) return []
+  // Neighbours are the same Speaker's: other Speakers' words can be run over (Crosstalk)
+  const mine = sortByStart(words.filter((u) => u.speaker === w.speaker))
+  const i = mine.indexOf(w)
+  const prev = mine[i - 1]
+  const next = mine[i + 1]
   const touchPrev = prev && ms(w.start - prev.end) < TOUCH_S
   const touchNext = next && ms(next.start - w.end) < TOUCH_S
   const clamp = (lo, hi) => (lo > hi ? null : ms(Math.max(lo, Math.min(hi, t))))
@@ -173,7 +214,7 @@ const applyPlan = (doc, id, plan) => {
   if (!plan.length) return doc
   const by = Object.fromEntries(plan.map((c) => [c.id, c]))
   const apply = (w) => (w.id === id ? touchRetimed(w, by[id]) : { ...w, start: by[w.id].start, end: by[w.id].end })
-  return { ...doc, words: doc.words.map((w) => (by[w.id] ? apply(w) : w)) }
+  return { ...doc, words: sortByStart(doc.words.map((w) => (by[w.id] ? apply(w) : w))) }
 }
 
 // Move word `id` so it starts at `start`, keeping its length.
@@ -201,13 +242,22 @@ export const deleteWord = (doc, id) => {
 // with no words, e.g. one just added, is kept by a `null` Person), as the server counts them.
 
 // Several words relabelled at once, as one edit: {wordId: label}. Relabelled words are touched.
-const relabel = (doc, changes) => {
+// Refused (the same doc comes back) when a Speaker's words would overlap; `onClash({speaker, at})`
+// then gets the first new clash.
+const relabel = (doc, changes, onClash) => {
   if (!doc.words.some((w) => changes[w.id] && changes[w.id] !== w.speaker)) return doc
-  return { ...doc, words: doc.words.map((w) => (changes[w.id] && changes[w.id] !== w.speaker ? touch(w, { speaker: changes[w.id] }) : w)) }
+  const words = doc.words.map((w) => (changes[w.id] && changes[w.id] !== w.speaker ? touch(w, { speaker: changes[w.id] }) : w))
+  const had = clashesOf(doc.words)
+  const clash = clashesOf(words).find((c) => !had.some((h) => h.speaker === c.speaker && h.at === c.at))
+  if (clash) {
+    if (onClash) onClash(clash)
+    return doc
+  }
+  return { ...doc, words }
 }
 
 // Move words `ids` to Speaker `label`.
-export const moveWords = (doc, ids, label) => relabel(doc, Object.fromEntries(ids.map((id) => [id, label])))
+export const moveWords = (doc, ids, label, onClash) => relabel(doc, Object.fromEntries(ids.map((id) => [id, label])), onClash)
 
 // The selection range for one word. It carries the word's id, so it selects that word and no other
 // even when a zero-length word sits on its edge.
@@ -240,10 +290,10 @@ const mid = (w) => (w.start + w.end) / 2
 
 // A dragged boundary between neighbouring turns `before` and `after` (from buildTurns) dropped
 // at source second `at`: their words centred before it go to `before`'s Speaker, the rest to `after`'s.
-export const moveBoundary = (doc, before, after, at) => {
+export const moveBoundary = (doc, before, after, at, onClash) => {
   const changes = {}
   for (const w of [...before.words, ...after.words]) changes[w.id] = mid(w) < at ? before.speaker : after.speaker
-  return relabel(doc, changes)
+  return relabel(doc, changes, onClash)
 }
 
 const byLabel = (a, b) => labelNumber(a) - labelNumber(b) || (a < b ? -1 : a > b ? 1 : 0)
@@ -303,9 +353,11 @@ const withLabel = (doc, label) => ({ ...doc, known: [...new Set([...(doc.known |
 
 // Merge Speaker `from` into `into`: all of `from`'s words go to `into`, `from` is gone, and
 // `into` is Person `keepPersonId` (the one the reviewer picked to stay; null = anonymous).
-export const mergeSpeakers = (doc, from, into, keepPersonId) => {
+export const mergeSpeakers = (doc, from, into, keepPersonId, onClash) => {
   if (from === into) return doc
-  const moved = moveWords(doc, doc.words.filter((w) => w.speaker === from).map((w) => w.id), into)
+  const ids = doc.words.filter((w) => w.speaker === from).map((w) => w.id)
+  const moved = moveWords(doc, ids, into, onClash)
+  if (ids.length && moved === doc) return doc
   const { [from]: _gone, ...rest } = moved.persons // eslint-disable-line no-unused-vars
   return { ...moved, persons: named(moved, rest, into, keepPersonId) }
 }
@@ -317,10 +369,10 @@ export const addSpeaker = (doc) => {
 }
 
 // Split words `ids` off into a new Speaker (no Person, no suggestion).
-export const splitWords = (doc, ids) => {
+export const splitWords = (doc, ids, onClash) => {
   if (!ids.length) return doc
   const label = nextLabel(doc)
-  const next = moveWords(doc, ids, label)
+  const next = moveWords(doc, ids, label, onClash)
   return next === doc ? doc : withLabel(next, label)
 }
 
@@ -390,19 +442,15 @@ export const redo = (session) =>
 
 const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
 
-// Id of the word being spoken at source second t, or null (before the first word, in a pause).
-export const currentWordId = (words, t) => {
-  let lo = 0
-  let hi = words.length - 1
-  let found = -1
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1
-    if (words[mid].start <= t) {
-      found = mid
-      lo = mid + 1
-    } else hi = mid - 1
+// Ids of every word being spoken at source second t, earliest first: per Speaker the last word
+// that has started, until HIGHLIGHT_GRACE_S after it ended. Empty before the first word.
+export const currentWordIds = (words, t) => {
+  const latest = new Map()
+  for (const w of words) {
+    const seen = latest.get(w.speaker)
+    if (w.start <= t && (!seen || w.start >= seen.start)) latest.set(w.speaker, w)
   }
-  return found >= 0 && t <= words[found].end + HIGHLIGHT_GRACE_S ? words[found].id : null
+  return [...latest.values()].filter((w) => t <= w.end + HIGHLIGHT_GRACE_S).sort((a, b) => a.start - b.start).map((w) => w.id)
 }
 
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b)

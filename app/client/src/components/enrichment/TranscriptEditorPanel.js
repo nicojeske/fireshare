@@ -1,7 +1,7 @@
 import React from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
-import { currentWordId } from './correctionModel'
+import { currentWordIds, overlapIndexes } from './correctionModel'
 import { speakerColour } from './speakerStyle'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 
@@ -52,7 +52,12 @@ const WordInput = ({ word, onDone }) => {
 // Shift+click a word to select from the word last clicked to edit (just that word if none). Those
 // select the words (onSelectRange({a, b})) and seek to the first.
 const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectRange, onSeek, onEdit, onMove, onSplit, playhead, toSource }) => {
-  const currentId = React.useSyncExternalStore(playhead.subscribe, () => currentWordId(words, toSource(playhead.get())))
+  // Every word spoken at the playhead (Crosstalk has several). The store snapshot is a string so an
+  // unchanged set does not re-render; the panel follows the earliest.
+  const currentKey = React.useSyncExternalStore(playhead.subscribe, () => currentWordIds(words, toSource(playhead.get())).join('\n'))
+  const currentIds = React.useMemo(() => new Set(currentKey ? currentKey.split('\n') : []), [currentKey])
+  const currentId = currentKey ? currentKey.split('\n')[0] : null
+  const overIdx = React.useMemo(() => overlapIndexes(turns), [turns])
   const boxRef = React.useRef(null)
   const [follow, setFollow] = React.useState(true)
   const [editing, setEditing] = React.useState(null)
@@ -127,7 +132,12 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
         sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pr: 1, position: 'relative' }}
       >
         {turns.map((tu, k) => (
-          <Box key={k} sx={{ pb: 1.25, borderLeft: `3px solid ${speakerColour(tu.speaker)}`, pl: 1, mb: 0.5 }}>
+          <Box
+            key={k}
+            data-testid="editor-turn"
+            data-over={overIdx[k] >= 0 || undefined}
+            sx={{ pb: 1.25, borderLeft: `3px solid ${speakerColour(tu.speaker)}`, pl: 1, mb: 0.5, ml: overIdx[k] >= 0 ? 3 : 0 }}
+          >
             <Typography
               component="button"
               type="button"
@@ -140,6 +150,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
               sx={{ all: 'unset', fontFamily: 'inherit', cursor: 'pointer', fontSize: 12, fontWeight: 600, color: '#FFFFFFB3', display: 'inline-flex', alignItems: 'center', '&:hover': { textDecoration: 'underline' } }}
             >
               {nameOf(tu.speaker)}
+              {overIdx[k] >= 0 && <span style={{ fontWeight: 400, color: '#FFFFFF80', marginLeft: 4 }}>· over {nameOf(turns[overIdx[k]].speaker)}</span>}
               <ArrowDropDownIcon sx={{ fontSize: 16, color: '#FFFFFF80' }} />
               <span style={{ fontWeight: 400, color: '#FFFFFF66', fontFamily: 'monospace', marginLeft: 2 }}>{fmt(tu.start)}</span>
             </Typography>
@@ -174,7 +185,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
                       title={w.unsure ? 'Scribe was unsure about this word' : w.touched ? 'Corrected' : undefined}
                       style={{
                         cursor: 'text', borderRadius: 3, padding: '0 1px',
-                        background: w.id === currentId ? '#3399FF66' : selected.has(w.id) ? '#3399FF26' : 'transparent',
+                        background: currentIds.has(w.id) ? '#3399FF66' : selected.has(w.id) ? '#3399FF26' : 'transparent',
                         ...(w.unsure && { color: '#FFD54F', textDecoration: 'underline dotted', textUnderlineOffset: 3 }),
                         ...(w.touched && { boxShadow: 'inset 0 -2px 0 #FFB74D' }),
                       }}
