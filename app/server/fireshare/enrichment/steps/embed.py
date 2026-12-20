@@ -15,7 +15,7 @@ from pathlib import Path
 
 from flask import current_app
 
-from ...speakers.overlap import merge_spans, speaker_spans
+from ...speakers.overlap import merge_spans, voice_spans
 from ...speakers.service import learn_after_embed, replace_speakers
 from ..providers import Adapter
 from ..registry import register_step
@@ -97,7 +97,7 @@ class EmbedAdapter(Adapter):
 
     def run(self, inp):
         from ...corrections.service import effective_transcript
-        spans = speaker_spans((effective_transcript(inp.video_id) or {}).get('words', []))
+        spans = voice_spans((effective_transcript(inp.video_id) or {}).get('words', []))
         vectors = {}
         if spans:
             with tempfile.TemporaryDirectory(prefix='embed-') as tmp:
