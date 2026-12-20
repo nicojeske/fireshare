@@ -28,6 +28,38 @@ def speaker_spans(words):
     return {label: merge_spans(spans) for label, spans in by.items()}
 
 
+def _subtract(spans, cut):
+    """Merged `spans` minus merged `cut`, both sorted and non-overlapping."""
+    out = []
+    for start, end in spans:
+        for c_start, c_end in cut:
+            if c_end <= start:
+                continue
+            if c_start >= end:
+                break
+            if c_start > start:
+                out.append((start, c_start))
+            start = max(start, c_end)
+            if start >= end:
+                break
+        if start < end:
+            out.append((start, end))
+    return out
+
+
+def voice_spans(words):
+    """{label: spans} where only that Speaker talks: each Speaker's merged word spans minus
+    every other Speaker's (Crosstalk). A Speaker left with nothing is left out, so no Voice
+    Profile learns from two voices at once."""
+    spans = speaker_spans(words)
+    out = {}
+    for label, own in spans.items():
+        others = merge_spans([s for other, sp in spans.items() if other != label for s in sp])
+        if (clean := _subtract(own, others)):
+            out[label] = clean
+    return out
+
+
 def _total(merged):
     return sum(e - s for s, e in merged)
 
