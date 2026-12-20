@@ -236,6 +236,12 @@ def test_crosstalk_touching_and_zero_length_words_are_accepted(enriched, admin_c
     assert save(admin_client, vid, words).status_code == 201
 
 
+def test_zero_length_words_at_an_equal_start_are_accepted_in_any_order(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    words = [word("lang", 1.0, 2.0, "speaker_0"), word("oh", 1.0, 1.0, "speaker_0")]
+    assert save(admin_client, vid, words).status_code == 201
+
+
 def test_clip_context_lists_the_corrections_speakers(enriched, admin_client):
     vid = enriched("a", TWO, {})
     save(admin_client, vid, FIXED[:3] + [word("vier", 3.0, 4.0, "speaker_2")], persons={"speaker_3": None})

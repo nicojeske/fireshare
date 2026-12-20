@@ -83,13 +83,19 @@ def parse_words(raw):
                 raise ValueError('logprob must be a number')
             word['logprob'] = w['logprob']
         words.append(word)
-    words = sorted(words, key=lambda w: w['start'])
+    words = sorted(words, key=lambda w: (w['start'], w['end']))
+    _check_no_self_overlap(words)
+    return words
+
+
+def _check_no_self_overlap(words):
+    """ValueError when a Speaker's words overlap (Crosstalk is between Speakers only).
+    `words` is sorted by (start, end), so zero-length words at one start pass in any order."""
     ends = {}
     for w in words:
-        if w['speaker'] in ends and w['start'] < ends[w['speaker']]:
+        if w['start'] < ends.get(w['speaker'], 0):
             raise ValueError(f"{w['speaker']} speaks over their own words at {w['start']:g} s")
         ends[w['speaker']] = max(w['end'], ends.get(w['speaker'], 0))
-    return words
 
 
 def parse_persons(raw):
