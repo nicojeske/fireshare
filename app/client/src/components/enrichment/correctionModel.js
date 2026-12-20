@@ -238,6 +238,91 @@ export const deleteWord = (doc, id) => {
   return words.length === doc.words.length ? doc : { ...doc, words }
 }
 
+// Moves a group of words at once, for the lane's drag and the nudge keys. Every word is shifted by
+// the same seconds and keeps its relative timing, so the group is clamped as one.
+
+// The shift nearest `dt` at which every word in `ids` lies inside the free space of its target
+// Speaker's own (unmoved) words and inside 0..duration; null when there is none. `label` is the
+// Speaker all the words go to, or null to keep each word's own Speaker. A word that stays with its
+// Speaker does not jump over that Speaker's other words; a word that changes Speaker may land in any gap.
+export const planGroupMove = (words, ids, dt, label, duration) => {
+  const moving = words.filter((w) => ids.includes(w.id))
+  if (!moving.length) return null
+  const gapsOf = (speaker) => {
+    const rest = sortByStart(words.filter((u) => u.speaker === speaker && !ids.includes(u.id)))
+    const gaps = []
+    let lo = 0
+    for (const u of rest) {
+      gaps.push([lo, u.start])
+      lo = Math.max(lo, u.end)
+    }
+    gaps.push([lo, duration])
+    return gaps
+  }
+  let feasible = [[-Infinity, Infinity]]
+  for (const w of moving) {
+    const target = label || w.speaker
+    const len = w.end - w.start
+    let gaps = gapsOf(target)
+    if (target === w.speaker) {
+      const m = (w.start + w.end) / 2
+      const own = gaps.filter(([lo, hi]) => lo <= m && m <= hi)
+      if (own.length) gaps = own
+    }
+    const mine = gaps.filter(([lo, hi]) => ms(hi - lo) >= ms(len)).map(([lo, hi]) => [ms(lo - w.start), ms(hi - w.end)])
+    const next = []
+    for (const [a, b] of feasible)
+      for (const [c, d] of mine) {
+        const lo = Math.max(a, c)
+        const hi = Math.min(b, d)
+        if (lo <= hi) next.push([lo, hi])
+      }
+    feasible = next
+    if (!feasible.length) return null
+  }
+  let best = null
+  for (const [lo, hi] of feasible) {
+    const c = Math.max(lo, Math.min(hi, dt))
+    if (best === null || Math.abs(c - dt) < Math.abs(best - dt)) best = c
+  }
+  return ms(best)
+}
+
+// Move words `ids` by `dt` seconds and, when `label` is given, to that Speaker (a new label makes a new
+// Speaker). One doc change; moved words are touched and no longer "added". The same doc comes back when
+// nothing would change, when there is no room (`onNoRoom()`), or when the words would overlap each
+// other on the target Speaker (`onClash({speaker, at})`, as the relabels do).
+export const moveGroup = (doc, ids, dt, label, duration, { onClash, onNoRoom } = {}) => {
+  const moving = doc.words.filter((w) => ids.includes(w.id))
+  if (!moving.length) return doc
+  const shift = planGroupMove(doc.words, ids, dt, label, duration)
+  if (shift === null) {
+    if (onNoRoom) onNoRoom()
+    return doc
+  }
+  if (shift === 0 && !moving.some((w) => label && w.speaker !== label)) return doc
+  const words = sortByStart(
+    doc.words.map((w) => {
+      if (!ids.includes(w.id)) return w
+      const { added, ...rest } = touch(w, { start: ms(w.start + shift), end: ms(w.end + shift), speaker: label || w.speaker }) // eslint-disable-line no-unused-vars
+      return rest
+    }),
+  )
+  const had = clashesOf(doc.words)
+  const clash = clashesOf(words).find((c) => !had.some((h) => h.speaker === c.speaker && h.at === c.at))
+  if (clash) {
+    if (onClash) onClash(clash)
+    return doc
+  }
+  return { ...doc, words }
+}
+
+// Delete words `ids`; the same doc when none of them exists.
+export const deleteWords = (doc, ids) => {
+  const words = doc.words.filter((w) => !ids.includes(w.id))
+  return words.length === doc.words.length ? doc : { ...doc, words }
+}
+
 // Speaker ops. A Speaker is a label: every word label plus every key of `persons` (a Speaker
 // with no words, e.g. one just added, is kept by a `null` Person), as the server counts them.
 
