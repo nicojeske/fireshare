@@ -10,6 +10,10 @@ import {
   freeGap,
   canRedo,
   canUndo,
+  defaultSpan,
+  drawSpan,
+  drawWord,
+  nextWordId,
   editWord,
   fromTranscript,
   isAddedInEditor,
@@ -786,5 +790,53 @@ describe('currentWordIds', () => {
     expect(currentWordIds(doc.words, 1.9)).toEqual(['w1'])
     expect(currentWordIds(doc.words, 2.1)).toEqual([])
     expect(currentWordIds(doc.words, 3.2)).toEqual(['w2'])
+  })
+})
+
+describe('drawing words', () => {
+  // speaker_0: 0-1, 1-2 and 3-4; speaker_1: 0.5-1.5
+  const d = talkingOver()
+  it('clamps the drawn span to the Speaker\'s own free gap', () => {
+    expect(drawSpan(d.words, 'speaker_0', 2.2, 5, 10)).toEqual({ start: 2.2, end: 3 })
+    expect(drawSpan(d.words, 'speaker_0', 2.8, 2.1, 10)).toEqual({ start: 2.1, end: 2.8 })
+    expect(drawSpan(d.words, 'speaker_0', 4.5, 99, 10)).toEqual({ start: 4.5, end: 10 })
+  })
+  it('allows Crosstalk: other Speakers\' words do not limit the span', () => {
+    expect(drawSpan(d.words, 'speaker_1', 1.6, 3.5, 10)).toEqual({ start: 1.6, end: 3.5 })
+    const next = drawWord(d, 'speaker_1', 1.6, 2.5, 10, 'yeah')
+    expect(firstClash(next.words)).toBe(null)
+    expect(next.words.find((w) => w.text === 'yeah')).toMatchObject({ start: 1.6, end: 2.5, speaker: 'speaker_1', added: true, touched: true, unsure: false })
+  })
+  it('refuses a span that starts inside one of the Speaker\'s words', () => {
+    expect(drawSpan(d.words, 'speaker_0', 3.5, 5, 10)).toBe(null)
+  })
+  it('gives the new word the next id and keeps the words sorted', () => {
+    const id = nextWordId(d)
+    const next = drawWord(d, 'speaker_0', 2.2, 2.6, 10, 'um')
+    expect(next.words.map((w) => w.id)).toContain(id)
+    expect(next.words.map((w) => w.start)).toEqual([...next.words.map((w) => w.start)].sort((a, b) => a - b))
+    expect(next.seq).toBe(d.seq + 1)
+  })
+  it('leaves the doc unchanged when the text is empty', () => {
+    expect(drawWord(d, 'speaker_0', 2.2, 2.6, 10, '')).toBe(d)
+    expect(drawWord(d, 'speaker_0', 2.2, 2.6, 10, '   ')).toBe(d)
+  })
+  it('puts extra typed words after the drawn one, never as Crosstalk', () => {
+    const next = drawWord(d, 'speaker_0', 2.2, 2.6, 10, 'um yes right')
+    expect(next.words.filter((w) => w.added).map((w) => w.text)).toEqual(['um', 'yes', 'right'])
+    expect(firstClash(next.words)).toBe(null)
+  })
+  it('draw plus typing is one undo step', () => {
+    const s = record(startSession(d), drawWord(d, 'speaker_0', 2.2, 2.6, 10, 'um'))
+    expect(undo(s).doc).toBe(d)
+  })
+})
+
+describe('defaultSpan', () => {
+  const d = talkingOver()
+  it('is 0.3 s from the point, inside the Speaker\'s free gap', () => {
+    expect(defaultSpan(d.words, 'speaker_0', 2.2, 10)).toEqual({ start: 2.2, end: 2.5 })
+    expect(defaultSpan(d.words, 'speaker_0', 2.9, 10)).toEqual({ start: 2.7, end: 3 })
+    expect(defaultSpan(d.words, 'speaker_1', 0.7, 10)).toBe(null) // inside speaker_1's own word
   })
 })
