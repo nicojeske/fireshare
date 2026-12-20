@@ -10,7 +10,7 @@ export const WAVE_H = 48
 export const LAUGH_H = 14
 const PAD = 4
 const SCROLLBAR = 16
-const LANE_CHROME = 40 // the lane card's header line and padding around the track
+const LANE_CHROME = 64 // the lane card's border, padding and header line, measured in the browser, plus the scroller's own scrollbar
 const MIN_LANE_H = 120
 const MAX_LANE_SHARE = 0.8 // the stage keeps at least a fifth of the editor
 const DEFAULT_LANE_SHARE = 0.6
@@ -93,7 +93,7 @@ export const wordsInRect = (words, labels, layout, rect) => {
 //   boundary   drag a turn boundary          handle   retime a word's edge
 //   word       click selects, drag moves     toggle   Shift+click adds or removes the word
 //   turn       click selects the turn        marquee  Shift+drag selection rectangle
-//   row-empty  drag on empty row space (selects a time range for now; drawing a word later)
+//   row-empty  drag on empty row space (a drag draws a word; a click seeks)
 //   range      drag in the ruler, waveform or Laughter row selects a time range
 export const gestureFor = ({ zone, shift, boundary, onWord, handle, onTurn }) => {
   if (boundary) return 'boundary'

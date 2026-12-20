@@ -1,16 +1,21 @@
 // Pure helpers for the Transcript tab: grouping words into turns, locating the current word and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
 
-// Turns with their words. Scribe's flat, time-sorted words are split to turns by time;
-// `unsure` marks a word Scribe had low confidence in (the server decides the threshold).
+// Turns with their words. Scribe's flat, time-sorted words are split to turns by time and Speaker (turns
+// of different Speakers may overlap: Crosstalk); `unsure` marks a word Scribe had low confidence in
+// (the server decides the threshold).
 export const groupTurns = (transcript) => {
   const turns = (transcript && transcript.turns) || []
   const words = (transcript && transcript.words) || []
   const out = turns.map((t, i) => ({ id: i, speaker: t.speaker, start: t.start, end: t.end, words: [] }))
-  let i = 0
+  const at = new Map() // speaker -> index of the turn the next word of that Speaker is looked for from
   for (const w of words) {
-    while (i < out.length - 1 && w.start > out[i].end + 1e-6) i++
-    if (out[i]) out[i].words.push({ text: w.text, start: w.start, end: w.end, unsure: !!w.unsure })
+    const mine = out.filter((t) => t.speaker === w.speaker)
+    const own = mine.length ? mine : out // a word with no Speaker of its own turns joins by time alone
+    let i = at.get(w.speaker) || 0
+    while (i < own.length - 1 && w.start > own[i].end + 1e-6) i++
+    at.set(w.speaker, i)
+    if (own[i]) own[i].words.push({ text: w.text, start: w.start, end: w.end, unsure: !!w.unsure })
   }
   return out
 }

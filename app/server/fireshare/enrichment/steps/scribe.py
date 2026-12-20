@@ -5,11 +5,11 @@ our schema), and `ScribeClient.transcribe` (the HTTP call; tests swap `ADAPTER.c
 All times are source seconds. Scribe's own name inference is never requested and any
 `speaker_names` in a reply are dropped.
 """
-from bisect import bisect_left, bisect_right
 import os
 import re
 import subprocess
 import tempfile
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 import requests

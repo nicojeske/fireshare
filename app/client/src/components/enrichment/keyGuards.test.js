@@ -13,6 +13,14 @@ describe('isTyping', () => {
   })
 })
 
+describe('isTyping in an element that owns its keys', () => {
+  const inside = (owner) => ({ tagName: 'DIV', closest: (sel) => (sel === owner ? {} : null) })
+  it('is true inside the "+ line" row (its Speaker step takes 1-9 / N and letters)', () => {
+    expect(isTyping(inside('[data-owns-keys]'))).toBe(true)
+    expect(isTyping(inside('button'))).toBe(false)
+  })
+})
+
 describe('isInteractive', () => {
   it('covers fields and anything inside a button, link or chip', () => {
     expect(isInteractive(el('INPUT'))).toBe(true)
