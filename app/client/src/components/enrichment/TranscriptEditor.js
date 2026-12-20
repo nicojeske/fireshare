@@ -1,5 +1,5 @@
 import React from 'react'
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
@@ -22,6 +22,7 @@ import {
   nextWordId,
   idsRange,
   clashMessage,
+  defaultSpan,
   moveBoundary,
   moveGroup,
   moveWords,
@@ -41,6 +42,7 @@ import { useFlash } from './useFlash'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import { useWaveformAudio } from './useWaveformAudio'
 import CheatSheet from './CheatSheet'
+import { contextMenuEntries } from './contextMenu'
 import { clampLaneHeight, defaultLaneHeight, loadLaneHeight, saveLaneHeight } from './laneLayout'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
@@ -291,6 +293,27 @@ const EditorBody = ({ videoId, details, onClose }) => {
     [apply, setFlash],
   )
 
+  // 1-9 / N and the right-click menu share these: move words to a Speaker, or split them into a new one.
+  // A refusal (Crosstalk clash) flashes why and changes nothing.
+  const moveToSpeaker = React.useCallback(
+    (ids, label) => {
+      const moving = words.filter((w) => ids.includes(w.id) && w.speaker !== label).length
+      if (!moving) return setFlash(`Already ${nameOf(label)}`)
+      let refused = false
+      apply((doc) => moveWords(doc, ids, label, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
+      if (!refused) setFlash(`${moving} word(s) → ${nameOf(label)}`)
+    },
+    [words, apply, nameOf, setFlash],
+  )
+  const splitToNew = React.useCallback(
+    (ids) => {
+      let refused = false
+      apply((doc) => splitWords(doc, ids, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
+      if (!refused) setFlash(`Split ${ids.length} word(s) into a new Speaker`)
+    },
+    [apply, nameOf, setFlash],
+  )
+
   // The floating text field on the lane. `field` is {kind: 'word', id, initial?} (edit that word;
   // `initial` prefills the text, e.g. "word " to type words after it) or {kind: 'draw', label, start,
   // end} (a word being drawn: it only enters the doc when the typed text is saved, so a draw left
@@ -324,6 +347,39 @@ const EditorBody = ({ videoId, details, onClose }) => {
     [field, words, apply, ed.doc, duration, seek],
   )
 
+  // The lane's right-click menu: {x, y, target, ids, wordId, label, t, moveAnchor}. Right-clicking an unselected
+  // word selects it first; every entry calls what its key or gesture calls.
+  const [menu, setMenu] = React.useState(null)
+  const closeMenu = React.useCallback(() => setMenu(null), [])
+  const onContextMenu = React.useCallback(
+    (m) => {
+      const word = m.wordId !== undefined ? words.find((u) => u.id === m.wordId) : null
+      if (word && !selected.has(word.id)) onSelectWord(word)
+      setMenu({ ...m, ids: word ? (selected.has(word.id) ? [...selected] : [word.id]) : [], moveAnchor: null })
+    },
+    [words, selected, onSelectWord],
+  )
+  const menuEntries = menu ? contextMenuEntries({ target: menu.target, count: menu.ids.length, labels, nameOf }) : []
+  const runMenu = (id, item) => {
+    const m = menu
+    if (id !== 'move') closeMenu()
+    if (id === 'edit') openField({ kind: 'word', id: m.ids[0] })
+    else if (id === 'delete') deleteSelection(m.ids)
+    else if (id === 'insert') openField({ kind: 'word', id: m.ids[0], initial: `${words.find((u) => u.id === m.ids[0]).text} ` })
+    else if (id === 'play') {
+      const picked = words.filter((u) => m.ids.includes(u.id))
+      audition(Math.min(...picked.map((u) => u.start)), Math.max(...picked.map((u) => u.end)))
+    } else if (id === 'add') {
+      const sp = defaultSpan(words, m.label, m.t, duration)
+      if (sp) openField({ kind: 'draw', label: m.label, ...sp })
+      else setFlash('No room there for a word')
+    } else if (id === 'move') {
+      closeMenu()
+      if (item.speaker === null) splitToNew(m.ids)
+      else moveToSpeaker(m.ids, item.speaker)
+    }
+  }
+
   // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
     if (closingRef.current) return
@@ -343,6 +399,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
   useEditorKeys(rootRef, {
     openField,
     setFlash,
+    moveToSpeaker,
+    splitToNew,
     ed,
     words,
     range,
@@ -543,6 +601,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onMoveWords={onMoveWords}
               onDraw={onDraw}
               onEditWord={onEditWord}
+              onContextMenu={onContextMenu}
               field={field}
               onFieldDone={onFieldDone}
               playhead={playhead}
@@ -556,6 +615,40 @@ const EditorBody = ({ videoId, details, onClose }) => {
           </Box>
         </>
       )}
+      <Menu
+        open={Boolean(menu)}
+        onClose={closeMenu}
+        anchorReference="anchorPosition"
+        anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
+        slotProps={{ list: { dense: true, 'data-testid': 'editor-context-menu' } }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {menuEntries.map((en) => (
+          <MenuItem
+            key={en.id}
+            data-testid={`editor-menu-${en.id}`}
+            onClick={(e) => (en.submenu ? setMenu((m) => ({ ...m, moveAnchor: e.currentTarget })) : runMenu(en.id))}
+            sx={{ gap: 3, justifyContent: 'space-between', minWidth: 200 }}
+          >
+            <span>{en.label}{en.submenu ? ' ▸' : ''}</span>
+            {en.key && <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #00000033', borderRadius: 0.5 }}>{en.key}</Box>}
+          </MenuItem>
+        ))}
+      </Menu>
+      <Menu
+        open={Boolean(menu && menu.moveAnchor)}
+        anchorEl={menu ? menu.moveAnchor : null}
+        onClose={closeMenu}
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ list: { dense: true, 'data-testid': 'editor-move-menu' } }}
+      >
+        {(menuEntries.find((en) => en.submenu) || { submenu: [] }).submenu.map((it) => (
+          <MenuItem key={it.id} data-testid={`editor-menu-move-${it.id}`} onClick={() => runMenu('move', it)} sx={{ gap: 3, justifyContent: 'space-between', minWidth: 160 }}>
+            <span>{it.label}</span>
+            {it.key && <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #00000033', borderRadius: 0.5 }}>{it.key}</Box>}
+          </MenuItem>
+        ))}
+      </Menu>
       <Dialog open={confirmRevert} onClose={() => setConfirmRevert(false)} data-testid="editor-revert-confirm">
         <DialogTitle>Revert to Scribe?</DialogTitle>
         <DialogContent>
