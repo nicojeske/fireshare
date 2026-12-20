@@ -216,8 +216,24 @@ export const wordRange = (w) => ({ a: w.start, b: w.end, id: w.id })
 // Ids of the selected words: the one a wordRange names, else those whose middle lies in the range.
 export const selectedIds = (words, range) => {
   if (!range) return new Set()
+  if (range.ids) return new Set(words.filter((w) => range.ids.includes(w.id)).map((w) => w.id))
   if (range.id !== undefined) return new Set(words.filter((w) => w.id === range.id).map((w) => w.id))
   return new Set(words.filter((w) => mid(w) >= range.a && mid(w) <= range.b).map((w) => w.id))
+}
+
+// A selection of exactly these word ids (a rectangle, Shift+clicks); null when there are none.
+export const idsRange = (words, ids) => {
+  const ws = words.filter((w) => ids.includes(w.id))
+  if (!ws.length) return null
+  return { a: Math.min(...ws.map((w) => w.start)), b: Math.max(...ws.map((w) => w.end)), ids: ws.map((w) => w.id) }
+}
+
+// Shift+click: the selection with word `w` added, or removed when it is already in it.
+export const toggleWord = (words, range, w) => {
+  const ids = selectedIds(words, range)
+  if (ids.has(w.id)) ids.delete(w.id)
+  else ids.add(w.id)
+  return idsRange(words, [...ids])
 }
 
 const mid = (w) => (w.start + w.end) / 2
@@ -325,7 +341,7 @@ export const buildTurns = (words) => {
 
 // Session undo: the docs before each edit made since the editor opened. Nothing is kept
 // server-side; an undo is saved like any other edit.
-export const startSession = (doc) => ({ doc, history: [] })
+export const startSession = (doc) => ({ doc, history: [], future: [] })
 
 // The session after an edit produced `next` (no step when the edit changed nothing).
 // With `merge` {key, at}: an edit with the same key within MERGE_MS of the last merged one joins
@@ -335,14 +351,24 @@ export const record = (session, next, merge) => {
   if (next === session.doc) return session
   const m = session.merge
   if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length)
-    return { ...session, doc: next, merge }
-  return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
+    return { ...session, doc: next, future: [], merge }
+  return { doc: next, history: [...session.history, session.doc], future: [], ...(merge ? { merge } : {}) }
 }
 
 export const canUndo = (session) => session.history.length > 0
 
+// Undo pushes the doc it leaves onto `future`; redo puts it back. Any new edit clears `future`.
 export const undo = (session) =>
-  canUndo(session) ? { doc: session.history[session.history.length - 1], history: session.history.slice(0, -1) } : session
+  canUndo(session)
+    ? { doc: session.history[session.history.length - 1], history: session.history.slice(0, -1), future: [...session.future, session.doc] }
+    : session
+
+export const canRedo = (session) => session.future.length > 0
+
+export const redo = (session) =>
+  canRedo(session)
+    ? { doc: session.future[session.future.length - 1], history: [...session.history, session.doc], future: session.future.slice(0, -1) }
+    : session
 
 const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
 

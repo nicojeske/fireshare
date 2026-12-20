@@ -3,6 +3,7 @@ import {
   acceptAll,
   addSpeaker,
   buildTurns,
+  canRedo,
   canUndo,
   currentWordId,
   editWord,
@@ -15,7 +16,9 @@ import {
   moveWords,
   nudgeWord,
   planRetime,
+  idsRange,
   selectedIds,
+  toggleWord,
   setEdge,
   wordRange,
   nextLabel,
@@ -28,6 +31,7 @@ import {
   suggestionFor,
   suggestionsOf,
   toSave,
+  redo,
   undo,
 } from './correctionModel'
 
@@ -234,6 +238,43 @@ describe('session undo', () => {
     const s = startSession(doc)
     expect(record(s, editWord(s.doc, 'w0', 'hello'))).toBe(s)
     expect(canUndo(s)).toBe(false)
+  })
+})
+
+describe('session redo', () => {
+  it('gives back the doc an undo left, step by step', () => {
+    let s = startSession(doc)
+    expect(canRedo(s)).toBe(false)
+    s = record(s, editWord(s.doc, 'w1', 'world'))
+    s = record(s, editWord(s.doc, 'w2', ''))
+    const edited = s.doc
+    s = undo(undo(s))
+    expect(canRedo(s)).toBe(true)
+    s = redo(s)
+    expect(texts(s.doc)).toEqual(['hello', 'world', 'hi'])
+    expect(canUndo(s)).toBe(true)
+    s = redo(s)
+    expect(s.doc).toBe(edited)
+    expect(canRedo(s)).toBe(false)
+    expect(redo(s)).toBe(s)
+  })
+  it('is cleared by a new edit after an undo', () => {
+    let s = record(startSession(doc), editWord(doc, 'w1', 'world'))
+    s = undo(s)
+    s = record(s, editWord(s.doc, 'w0', 'yo'))
+    expect(canRedo(s)).toBe(false)
+  })
+  it('redoes a merged run of nudges as one step', () => {
+    const step = (d) => nudgeWord(d, 'c', 0.01, 10)
+    let s = startSession(retimeDoc())
+    s = record(s, step(s.doc), { key: 'k', at: 1000 })
+    s = record(s, step(s.doc), { key: 'k', at: 1500 })
+    s = record(s, step(s.doc), { key: 'k', at: 2000 })
+    s = undo(s)
+    expect(at(s.doc, 'c').start).toBe(3)
+    s = redo(s)
+    expect(at(s.doc, 'c').start).toBe(3.03)
+    expect(canRedo(s)).toBe(false)
   })
 })
 
@@ -589,5 +630,34 @@ describe('selectedIds', () => {
   })
   it('selects nothing for a word that is gone', () => {
     expect([...selectedIds(words.slice(0, 1), wordRange(words[2]))]).toEqual([])
+  })
+})
+
+describe('selection by ids', () => {
+  const words = [
+    { id: 'a', start: 0, end: 1 },
+    { id: 'b', start: 1, end: 2 },
+    { id: 'c', start: 2, end: 3 },
+  ]
+  it('idsRange selects exactly those words, whatever lies in between', () => {
+    const r = idsRange(words, ['a', 'c'])
+    expect([...selectedIds(words, r)]).toEqual(['a', 'c'])
+    expect(r.a).toBe(0)
+    expect(r.b).toBe(3)
+  })
+  it('an empty list is no selection', () => {
+    expect(idsRange(words, [])).toBeNull()
+  })
+  it('toggleWord adds a word to the selection and removes it again', () => {
+    const one = wordRange(words[0])
+    const two = toggleWord(words, one, words[2])
+    expect([...selectedIds(words, two)]).toEqual(['a', 'c'])
+    const back = toggleWord(words, two, words[0])
+    expect([...selectedIds(words, back)]).toEqual(['c'])
+    expect(toggleWord(words, back, words[2])).toBeNull()
+  })
+  it('toggleWord on a range selection starts from the words in it', () => {
+    const r = toggleWord(words, { a: 0, b: 2 }, words[1])
+    expect([...selectedIds(words, r)]).toEqual(['a'])
   })
 })

@@ -7,14 +7,14 @@ const ZOOM_KEY = 1.5 // one press of + or -
 
 // The editor's keyboard, on window capture so the page under it (its player, its arrow keys)
 // never sees the keys the editor handles: J/K (unsure words), Space, 1-9 / N (move or split
-// the selected words), + / - / 0 (zoom the lane), R, Alt+arrows (nudge the selected word),
-// Ctrl/Cmd+Z, Esc (clear the selection, else close).
+// the selected words), + / - / 0 (zoom the lane), ? (the cheat sheet), R, Alt+arrows (nudge the selected word),
+// Ctrl/Cmd+Z, redo (Ctrl/Cmd+Shift+Z, Ctrl+Y), Esc (clear the selection, else close).
 // Any other key goes on to whoever wants it. The editor leaves every key alone while a text
 // field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
 // included), or the editor is closing.
 // `rootRef` is an element inside the editor's own modal. `s` is the editor's latest state:
 // {setFlash, ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek,
-// toSource, playhead, videoRef, laneRef, retime}.
+// toSource, playhead, videoRef, laneRef, retime, toggleCheatSheet}.
 // `s.setFlash(message)` shows a short message about what a key did (or why it did nothing).
 export const useEditorKeys = (rootRef, s) => {
   const latest = React.useRef(s)
@@ -24,11 +24,16 @@ export const useEditorKeys = (rootRef, s) => {
     // True when the editor took the key.
     const handle = (e) => {
       const { setFlash, ed, words, range, setRange, selected, labels, nameOf } = latest.current
-      const { reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime } = latest.current
+      const { reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime, toggleCheatSheet } = latest.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
         e.preventDefault()
         ed.undo()
+        return true
+      }
+      if (!e.altKey && ((e.ctrlKey || e.metaKey) && e.shiftKey ? k === 'z' : e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'y')) {
+        e.preventDefault()
+        ed.redo()
         return true
       }
       if (e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -84,6 +89,9 @@ export const useEditorKeys = (rootRef, s) => {
         e.preventDefault()
         const lane = laneRef && laneRef.current
         if (lane) e.key === '0' ? lane.fit() : lane.zoomBy(e.key === '-' ? 1 / ZOOM_KEY : ZOOM_KEY)
+      } else if (e.key === '?') {
+        e.preventDefault()
+        toggleCheatSheet()
       } else if (k === 'r') {
         e.preventDefault()
         if (reviewed) setFlash('Already reviewed')
