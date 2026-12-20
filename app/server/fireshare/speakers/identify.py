@@ -3,8 +3,10 @@
 Stateless: the audio goes to a temp file that is deleted before the answer, and nothing
 is written to the database. Matching reuses the Voice Profiles (`service.centroids`,
 `service.suggest`) and the embedder `embed` uses (`embed.ADAPTER.embedder`, one span set
-per excerpt; it pads each span by 0.1 s). Needs an app context.
+per excerpt; it pads each span by 0.1 s). Needs an app context. The match cutoff belongs
+to `service.suggest` (`SUGGEST_CUTOFF`); nothing here repeats it.
 """
+import json
 import tempfile
 import wave
 from pathlib import Path
@@ -14,7 +16,9 @@ from .service import centroids, suggest
 
 MAX_AUDIO_S = 300.0  # a bit above the client's ~3 min of speech
 SAMPLE_RATE = 16000
-MAX_BYTES = int(MAX_AUDIO_S * SAMPLE_RATE * 2) + 1_000_000  # 16-bit mono plus slack for headers
+BYTES_PER_SAMPLE = 2  # 16-bit mono
+UPLOAD_OVERHEAD_BYTES = 1_000_000  # the WAV header and the multipart form around the samples
+MAX_BYTES = int(MAX_AUDIO_S * SAMPLE_RATE * BYTES_PER_SAMPLE) + UPLOAD_OVERHEAD_BYTES
 
 
 class IdentifyError(Exception):
@@ -25,7 +29,6 @@ class IdentifyError(Exception):
 
 def parse_excerpts(raw):
     """[(id, start, end)] from the JSON list `[{id, startS, endS}]`; IdentifyError(400) otherwise."""
-    import json
     try:
         data = json.loads(raw or '')
     except (TypeError, ValueError):
