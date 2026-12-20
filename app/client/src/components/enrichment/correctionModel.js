@@ -124,6 +124,48 @@ export const editWord = (doc, id, text) => {
   return withInserted(doc, i, edited, added, floorAdded(added, shareSpan ? edited.end : w.end))
 }
 
+// Drawing. The span a drag from t0 to t1 draws for Speaker `label`: ordered, then clamped to the
+// free gap of the Speaker's own row around t0 (Crosstalk with other Speakers is fine). null when t0
+// is inside one of the Speaker's words or no room is left.
+export const drawSpan = (words, label, t0, t1, duration) => {
+  const gap = freeGap(words, label, t0, duration)
+  if (!gap) return null
+  const start = ms(Math.max(gap.lo, Math.min(t0, t1)))
+  const end = ms(Math.min(gap.hi, Math.max(t0, t1)))
+  return end - start >= MIN_WORD_S ? { start, end } : null
+}
+
+export const DEFAULT_WORD_S = 0.3 // "Add word here": the length of a word that was not drawn
+
+// The span of a default-length word for Speaker `label` at second `at`: starts at `at` (pulled back
+// when the gap ends sooner), clamped to the Speaker's free gap. null when `at` is inside one of its
+// words or the gap is too small.
+export const defaultSpan = (words, label, at, duration) => {
+  const gap = freeGap(words, label, at, duration)
+  if (!gap) return null
+  const len = Math.min(DEFAULT_WORD_S, gap.hi - gap.lo)
+  if (len < MIN_WORD_S) return null
+  const start = ms(Math.max(gap.lo, Math.min(at, gap.hi - len)))
+  return { start, end: ms(start + len) }
+}
+
+// The id the next added word gets (drawWord's new word, when it runs on `doc`).
+export const nextWordId = (doc) => `n${doc.seq}`
+
+// A word drawn on Speaker `label`'s row over [start, end] (already clamped, see drawSpan), with the
+// typed `text`. Nothing is added for an empty text, so a draw left empty leaves the doc as it was.
+// The first word of the text takes the span; extra words are inserted after it like typed extras.
+// The word carries `added` until it is placed. Draw and text are one op, hence one undo step.
+export const drawWord = (doc, label, start, end, duration, text) => {
+  const parts = (text || '').trim().split(/\s+/).filter(Boolean)
+  const span = drawSpan(doc.words, label, start, end, duration)
+  if (!parts.length || !span) return doc
+  const id = nextWordId(doc)
+  const w = markAdded({ id, text: parts[0], start: span.start, end: span.end, speaker: label, unsure: false, touched: true })
+  const drawn = { ...doc, words: sortByStart([...doc.words, w]), seq: doc.seq + 1 }
+  return parts.length > 1 ? editWord(drawn, id, parts.join(' ')) : drawn
+}
+
 // Added words never get shorter than MIN_WORD_S: each starts no earlier than the word before it ends
 // (`prevEnd` for the first) and is stretched to the minimum if the even split left it shorter.
 const floorAdded = (added, prevEnd) => {

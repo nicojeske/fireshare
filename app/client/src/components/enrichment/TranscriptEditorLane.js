@@ -1,8 +1,9 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
-import { planGroupMove, planRetime, RETIME } from './correctionModel'
-import { dropRowAt, gestureFor, laneLayout, LAUGH_H, RULER_H, ROW_H, WAVE_H, wordsInRect, zoneAt } from './laneLayout'
+import { drawSpan, planGroupMove, planRetime, RETIME } from './correctionModel'
+import { dropRowAt, gestureFor, laneLayout, LAUGH_H, RULER_H, ROW_H, rowAtY, WAVE_H, wordsInRect, zoneAt } from './laneLayout'
+import WordField from './WordField'
 import {
   clampView,
   clampZoom,
@@ -26,6 +27,8 @@ const HANDLE_PX = 6 // a word block's edge handle
 const TEXT_MIN_PX = 28 // a block this wide shows its text
 const LABEL_W = 160
 const NEW_SPEAKER = '\0new' // a label no word has: the target of a drop below the last row
+const DRAW_MIN_S = 0.02 // a drag on empty row space shorter than this is a click
+const FIELD_W = 180 // room kept for the floating field at the track's right end
 
 const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))
@@ -50,8 +53,11 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // a drag in the ruler or waveform selects a time range (onRange({a, b})); Shift+drag selects the
 // blocks a rectangle touches (onSelectIds); Shift+click toggles a word (onToggleWord); a click on a
 // turn background selects it and seeks; clicking elsewhere clears the selection and seeks. A plain
-// drag on empty row space selects a time range for now (the `row-empty` gesture, where drawing a word
-// will go). Dragging the line between two turns of different Speakers calls
+// drag on empty row space (or across a turn's background) draws a word for that row's Speaker:
+// onDraw(label, start, end) with the span clamped to the Speaker's free gap; under 20 ms it is a click.
+// Double-clicking a block calls onEditWord(id). `field` ({kind:'word', id, initial?} or
+// {kind:'draw', label, start, end}) is the floating text field shown over its block, finished with
+// onFieldDone(text | null, step) (WordField's contract). Dragging the line between two turns of different Speakers calls
 // onBoundary(before, after, at).
 // Words are blocks: a click selects one and seeks, dragging its body moves it freely, with the selection it belongs to:
 // sideways in time, up or down to another Speaker's row, below the last row to a new Speaker
@@ -78,6 +84,10 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     onSelectIds,
     onRetime,
     onMoveWords,
+    onDraw,
+    onEditWord,
+    field,
+    onFieldDone,
     playhead,
     toSource,
     duration,
@@ -91,6 +101,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
   const [dragW, setDragW] = React.useState(null) // {id, mode, t}: a word being retimed
   const [dragG, setDragG] = React.useState(null) // {ids, dt, row}: words being moved freely; row null keeps each Speaker
+  const [drawing, setDrawing] = React.useState(null) // {label, start, end}: the span a draw would make
   const [marquee, setMarquee] = React.useState(null) // {a, b, y0, y1}: a Shift+drag selection rectangle
   const [width, setWidth] = React.useState(0) // the visible track, px
   const [zoom, setZoom] = React.useState(null) // px per second; null = the whole Clip fits
@@ -263,12 +274,18 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     return a.speaker !== b.speaker ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
   })
 
+  // The block the floating field sits over: the word being edited, or the span being drawn (text '').
+  const fieldBlock = !field
+    ? null
+    : field.kind === 'word'
+      ? words.find((u) => u.id === field.id) || null
+      : { text: '', start: field.start, end: field.end, speaker: field.label }
+
   const trackY = (clientY) => clientY - trackRef.current.getBoundingClientRect().top
 
   // Pointer gestures, by gestureFor's name. Each takes what the pointer-down hit and returns
   // {move(ev), up(ev, moved)}: `move` runs once the pointer has travelled past the click threshold, `up`
   // on release (ev.type is 'pointercancel' when the browser aborted the drag, which must change nothing).
-  // The `row-empty` gesture is the seam for drawing a word on empty row space: today it selects a time range.
   const selectTimeRange = (t0) => ({
     move: (ev) => onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) }),
     up: (ev, moved) => {
@@ -277,15 +294,36 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
       onSeek(t0)
     },
   })
+  // Drawing a word: a drag from empty row space (or a turn's background) clamps to the row's free gap.
+  // Released under DRAW_MIN_S it is a click: a turn background selects the turn, empty space seeks.
+  const drawGesture = (h) => {
+    const label = labels[rowAtY(layout, h.y0)]
+    const span = (ev) => drawSpan(words, label, h.t0, timeAt(ev.clientX), duration)
+    return {
+      move: (ev) => {
+        const sp = Math.abs(timeAt(ev.clientX) - h.t0) >= DRAW_MIN_S && span(ev)
+        setDrawing(sp ? { label, ...sp } : null)
+      },
+      up: (ev, moved) => {
+        setDrawing(null)
+        if (ev.type !== 'pointerup') return
+        if (moved && Math.abs(timeAt(ev.clientX) - h.t0) >= DRAW_MIN_S) {
+          const sp = span(ev)
+          if (sp) onDraw(label, sp.start, sp.end)
+          return
+        }
+        if (h.turnIdx !== undefined) onSelectTurn(turns[h.turnIdx])
+        else {
+          onRange(null)
+          onSeek(h.t0)
+        }
+      },
+    }
+  }
   const gestures = {
     range: (h) => selectTimeRange(h.t0),
-    'row-empty': (h) => selectTimeRange(h.t0),
-    turn: (h) => ({
-      move: () => {},
-      up: (ev, moved) => {
-        if (!moved && ev.type === 'pointerup') onSelectTurn(turns[h.turnIdx])
-      },
-    }),
+    'row-empty': drawGesture,
+    turn: (h) => drawGesture({ ...h, turnIdx: Number(h.turnIdx) }),
     toggle: (h) => ({
       move: () => {},
       up: (ev, moved) => {
@@ -364,7 +402,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
       handle: e.target.dataset.handle,
       onTurn: turnIdx !== undefined,
     })
-    const g = gestures[kind]({ t0, y0, word, handle: e.target.dataset.handle, bIdx: Number(bIdx), turnIdx: Number(turnIdx) })
+    const g = gestures[kind]({ t0, y0, word, handle: e.target.dataset.handle, bIdx: Number(bIdx), turnIdx })
     target.setPointerCapture(e.pointerId)
     let moved = false
     const move = (ev) => {
@@ -411,6 +449,10 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
         <Box
           ref={trackRef}
           onPointerDown={onPointerDown}
+          onDoubleClick={(e) => {
+            const id = e.target.closest('[data-word]')?.dataset.word
+            if (id !== undefined) onEditWord(id)
+          }}
           sx={{
             position: 'relative',
             // A formatting context of its own: the waveform row's margin-top must not collapse through the
@@ -645,6 +687,47 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                 zIndex: 5,
               }}
             />
+          )}
+          {drawing && (
+            <Box
+              data-testid="editor-draw-preview"
+              sx={{
+                position: 'absolute',
+                left: x(drawing.start),
+                width: `max(2px, ${x(drawing.end - drawing.start)})`,
+                top: layout.rowTop(rowOf(drawing.label)) + BLOCK_INSET,
+                height: ROW_H - 2 * BLOCK_INSET,
+                borderRadius: '2px',
+                bgcolor: `${speakerColour(drawing.label)}99`,
+                outline: '1px dashed #FFB74D',
+                pointerEvents: 'none',
+                zIndex: 4,
+              }}
+            />
+          )}
+          {fieldBlock && (
+            <Box
+              data-testid="editor-word-field"
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              sx={{
+                position: 'absolute',
+                left: `${Math.max(0, Math.min(fieldBlock.start * pps, duration * pps - FIELD_W))}px`,
+                top: Math.max(0, layout.rowTop(rowOf(fieldBlock.speaker)) + BLOCK_INSET - 26),
+                zIndex: 6,
+                cursor: 'text',
+              }}
+            >
+              {/* a new element per target, so Tab onto the next word starts a fresh field */}
+              <WordField
+                key={field.kind === 'word' ? field.id : `draw:${field.label}:${field.start}`}
+                word={fieldBlock}
+                initial={field.initial}
+                onDone={onFieldDone}
+                label="Edit word on the lane"
+                style={{ fontSize: 13, padding: '2px 4px', boxShadow: '0 2px 8px #0008', background: '#1b3a5c' }}
+              />
+            </Box>
           )}
           <Playhead playhead={playhead} toSource={toSource} duration={duration} pxPerSecond={pps} />
         </Box>
