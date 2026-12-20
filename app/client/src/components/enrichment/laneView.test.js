@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitView, MAX_PX_PER_SECOND, panBy, pxToTime, timeToPx, zoomAround } from './laneView'
+import { fitView, followView, MAX_PX_PER_SECOND, panBy, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
 
 // A 100 s Clip on a 1000 px track: fit is 10 px/s.
 const D = 100
@@ -73,5 +73,81 @@ describe('panBy', () => {
   })
   it('cannot pan a fitted view', () => {
     expect(panBy(fitView(D, W), 5, D, W)).toEqual(fitView(D, W))
+  })
+})
+
+describe('tickStep', () => {
+  it('picks the smallest step that keeps ticks at least 80 px apart', () => {
+    expect(tickStep(300)).toBe(0.5) // 150 px; 0.2 s would be 60 px
+    expect(tickStep(100)).toBe(1)
+    expect(tickStep(50)).toBe(2)
+    expect(tickStep(10)).toBe(10)
+    expect(tickStep(1)).toBe(120)
+    expect(tickStep(0.28)).toBe(300)
+  })
+  it('falls back to the largest step when zoomed far out', () => {
+    expect(tickStep(0.01)).toBe(600)
+  })
+})
+
+describe('ticksBetween', () => {
+  it('lists multiples of the step inside the range, clipped to 0..duration', () => {
+    expect(ticksBetween(3, 11, 5, D)).toEqual([5, 10])
+    expect(ticksBetween(-20, 4, 2, D)).toEqual([0, 2, 4])
+    expect(ticksBetween(95, 140, 5, D)).toEqual([95, 100])
+  })
+  it('has no float drift on fractional steps', () => {
+    expect(ticksBetween(0, 1, 0.2, D)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1])
+  })
+})
+
+describe('tickLabel', () => {
+  it('writes seconds, with decimals only for sub-second steps', () => {
+    expect(tickLabel(5, 5)).toBe('5s')
+    expect(tickLabel(2.5, 0.5)).toBe('2.5s')
+    expect(tickLabel(3, 0.5)).toBe('3.0s')
+  })
+  it('writes minutes once past a minute', () => {
+    expect(tickLabel(60, 60)).toBe('1:00')
+    expect(tickLabel(150, 30)).toBe('2:30')
+    expect(tickLabel(3600, 300)).toBe('60:00')
+  })
+})
+
+describe('followView (page flip)', () => {
+  const view = { start: 20, pxPerSecond: 50 } // 20-40
+  it('stays put while the playhead is inside the view', () => {
+    expect(followView(view, 20, D, W)).toBe(view)
+    expect(followView(view, 39.9, D, W)).toBe(view)
+  })
+  it('flips forward by one page when the playhead passes the right edge', () => {
+    expect(followView(view, 40.1, D, W)).toEqual({ start: 40, pxPerSecond: 50 })
+  })
+  it('jumps to the playhead when it is before the left edge', () => {
+    const next = followView(view, 5, D, W)
+    expect(next.pxPerSecond).toBe(50)
+    expect(next.start).toBeLessThanOrEqual(5)
+    expect(next.start).toBeGreaterThan(0)
+  })
+  it('jumps when the playhead is far past the right edge', () => {
+    const next = followView(view, 90, D, W)
+    expect(next.start).toBeLessThanOrEqual(90)
+    expect(next.start + W / 50).toBeGreaterThan(90)
+  })
+  it('does not flip past the end of the Clip', () => {
+    expect(followView({ start: 70, pxPerSecond: 50 }, 100.5, D, W).start).toBe(80)
+  })
+})
+
+describe('revealView', () => {
+  const view = { start: 20, pxPerSecond: 50 }
+  it('leaves a visible time alone', () => {
+    expect(revealView(view, 30, D, W)).toBe(view)
+  })
+  it('pans the least that brings an earlier time to the left edge', () => {
+    expect(revealView(view, 12, D, W).start).toBe(12)
+  })
+  it('pans the least that brings a later time to the right edge', () => {
+    expect(revealView(view, 47, D, W).start).toBe(27)
   })
 })
