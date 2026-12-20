@@ -444,3 +444,27 @@ describe('planRetime', () => {
     expect(planRetime(retimeDoc().words, 'c', 'move', 3, 10)).toEqual([])
   })
 })
+
+describe('record with a merge key', () => {
+  const step = (d, dt) => nudgeWord(d, 'c', dt, 10)
+  it('merges edits with the same key within a second into one undo step', () => {
+    let s = startSession(retimeDoc())
+    s = record(s, step(s.doc, 0.01), { key: 'k', at: 1000 })
+    s = record(s, step(s.doc, 0.01), { key: 'k', at: 1800 })
+    s = record(s, step(s.doc, 0.01), { key: 'k', at: 2700 }) // within 1 s of the last one
+    expect(at(s.doc, 'c').start).toBe(3.03)
+    expect(s.history).toHaveLength(1)
+    expect(at(undo(s).doc, 'c').start).toBe(3)
+  })
+  it('starts a new step after a pause, for another key, or after a plain edit', () => {
+    let s = record(startSession(retimeDoc()), step(retimeDoc(), 0.01), { key: 'k', at: 1000 })
+    expect(record(s, step(s.doc, 0.01), { key: 'k', at: 2500 }).history).toHaveLength(2)
+    expect(record(s, step(s.doc, 0.01), { key: 'j', at: 1100 }).history).toHaveLength(2)
+    const plain = record(s, step(s.doc, 0.01))
+    expect(record(plain, step(plain.doc, 0.01), { key: 'k', at: 1200 }).history).toHaveLength(3)
+  })
+  it('keeps no step for a nudge that changes nothing', () => {
+    const s = startSession(retimeDoc())
+    expect(record(s, s.doc, { key: 'k', at: 1 })).toBe(s)
+  })
+})

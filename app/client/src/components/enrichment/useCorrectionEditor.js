@@ -140,11 +140,12 @@ export const useCorrectionEditor = (videoId) => {
     saver.edit(toSave(next.doc))
   }
 
-  // apply(op): op(doc) -> next doc, run on the latest doc; recorded for undo and autosaved.
-  const apply = React.useCallback((op) => {
+  // apply(op, mergeKey?): op(doc) -> next doc, run on the latest doc; recorded for undo and
+  // autosaved. Edits with the same mergeKey within ~1 s share one undo step.
+  const apply = React.useCallback((op, mergeKey) => {
     const s = sessionRef.current
     if (!s) return
-    const next = record(s, op(s.doc))
+    const next = record(s, op(s.doc), mergeKey ? { key: mergeKey, at: Date.now() } : undefined)
     if (next !== s) commit(next, s.doc)
   }, [])
 

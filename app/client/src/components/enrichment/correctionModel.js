@@ -279,7 +279,15 @@ export const buildTurns = (words) => {
 export const startSession = (doc) => ({ doc, history: [] })
 
 // The session after an edit produced `next` (no step when the edit changed nothing).
-export const record = (session, next) => (next === session.doc ? session : { doc: next, history: [...session.history, session.doc] })
+// With `merge` {key, at}: an edit with the same key within MERGE_MS of the last merged one joins
+// that undo step instead of starting another (a run of quick nudges undoes as one).
+const MERGE_MS = 1000
+export const record = (session, next, merge) => {
+  if (next === session.doc) return session
+  const m = session.merge
+  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length) return { ...session, doc: next, merge }
+  return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
+}
 
 export const canUndo = (session) => session.history.length > 0
 
