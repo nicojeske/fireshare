@@ -1,20 +1,26 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
+import { clampView, followView, MAX_PX_PER_SECOND, pxToTime, revealView, spanOf, tickLabel, ticksBetween, tickStep, zoomAround, fitView } from './laneView'
 
 const RULER = 18
 const ROW = 30
 const TICKS = 18
 const LAUGH = 14
+const PAD = 4
 const LABEL_W = 160
-const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 
+// Every row's top edge and the lane's height, from the row heights above, in one place.
+const geometry = (rowCount) => {
+  const ticksY = RULER + rowCount * ROW // the Words row
+  return { ticksY, laughY: ticksY + TICKS, height: ticksY + TICKS + LAUGH + PAD }
+}
 
-const Playhead = ({ playhead, toSource, duration }) => {
+const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))
   return (
     <Box
-      sx={{ position: 'absolute', left: `${(Math.min(Math.max(t, 0), duration) / duration) * 100}%`, top: 0, bottom: 0, borderLeft: '2px solid #F44336', pointerEvents: 'none', zIndex: 3 }}
+      sx={{ position: 'absolute', left: `${Math.min(Math.max(t, 0), duration) * pxPerSecond}px`, top: 0, bottom: 0, borderLeft: '2px solid #F44336', pointerEvents: 'none', zIndex: 3 }}
     />
   )
 }
@@ -23,19 +29,144 @@ const Playhead = ({ playhead, toSource, duration }) => {
 // unsure words marked, laughter read-only. Dragging selects a range (onRange({a, b})); clicking a
 // turn selects it and seeks; clicking elsewhere clears the selection and seeks. Dragging the line
 // between two turns of different Speakers calls onBoundary(before, after, at).
-const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, playhead, toSource, duration, laughter }) => {
-  const trackRef = React.useRef(null)
+// The track zooms and scrolls (see laneView.js): Ctrl/Cmd+wheel and pinch zoom around the pointer,
+// Shift+wheel, a sideways swipe and the scrollbar pan. While the video plays the view follows the
+// playhead a page at a time; a manual pan or zoom pauses that until the next play or seek, and a
+// seek out of view brings the time into view. The ref offers {zoomBy(factor), fit()} for the keys.
+const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, playhead, toSource, duration, laughter, videoRef }, ref) => {
+  const scrollerRef = React.useRef(null)
+  const trackRef = React.useRef(null) // the full-length track inside the scroller
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
-  const pct = (s) => `${(s / duration) * 100}%`
+  const [width, setWidth] = React.useState(0) // the visible track, px
+  const [zoom, setZoom] = React.useState(null) // px per second; null = the whole Clip fits
+  const [page, setPage] = React.useState(0) // which screenful the view is on (ruler ticks render around it)
+  const minPps = width ? width / duration : 0
+  const pps = zoom == null || zoom <= minPps ? minPps : Math.min(zoom, MAX_PX_PER_SECOND)
+  const fitted = pps === minPps
+  const x = (s) => `${s * pps}px`
   const rowOf = (l) => labels.indexOf(l)
-  const ticksY = RULER + labels.length * ROW
-  const height = ticksY + TICKS + LAUGH + 4
-  const step = TICK_STEPS.find((s) => duration / s <= 20) || TICK_STEPS[TICK_STEPS.length - 1]
-  const rulerTicks = Array.from({ length: Math.floor(duration / step) + 1 }, (_, k) => k * step)
+  const { ticksY, laughY, height } = geometry(labels.length)
 
-  const timeAt = (x) => {
+  // The view as last set; its start follows the scroller's scrollLeft.
+  const viewRef = React.useRef({ start: 0, pxPerSecond: 0 })
+  const pendingStart = React.useRef(null) // a start to scroll to once a new zoom has rendered
+  const followRef = React.useRef(true)
+  const latest = React.useRef({})
+  latest.current = { duration, width, toSource, playhead, videoRef }
+
+  React.useLayoutEffect(() => {
+    const el = scrollerRef.current
+    setWidth(el.clientWidth)
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  React.useLayoutEffect(() => {
+    const el = scrollerRef.current
+    if (!pps) return
+    const start = pendingStart.current ?? viewRef.current.start
+    pendingStart.current = null
+    el.scrollLeft = start * pps
+    viewRef.current = { start: el.scrollLeft / pps, pxPerSecond: pps }
+    setPage(Math.floor(viewRef.current.start / (width / pps)))
+  }, [pps, width])
+
+  const applyView = React.useCallback((next, manual) => {
+    if (manual) followRef.current = false
+    const el = scrollerRef.current
+    const { width: w } = latest.current
+    next = clampView(next, latest.current.duration, w)
+    if (Math.abs(next.pxPerSecond - viewRef.current.pxPerSecond) > 1e-9) {
+      pendingStart.current = next.start
+      viewRef.current = next
+      setZoom(next.pxPerSecond)
+    } else {
+      viewRef.current = next
+      el.scrollLeft = next.start * next.pxPerSecond
+      setPage(Math.floor(next.start / (w / next.pxPerSecond)))
+    }
+  }, [])
+
+  const onScroll = () => {
+    const el = scrollerRef.current
+    const v = viewRef.current
+    if (!v.pxPerSecond || Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return // our own scroll
+    followRef.current = false
+    viewRef.current = { ...v, start: el.scrollLeft / v.pxPerSecond }
+    setPage(Math.floor(viewRef.current.start / (width / v.pxPerSecond)))
+  }
+
+  React.useImperativeHandle(ref, () => ({
+    zoomBy: (factor) => {
+      const { duration: d, width: w, toSource: ts, playhead: ph } = latest.current
+      const v = viewRef.current
+      if (!v.pxPerSecond) return
+      const t = ts(ph.get())
+      const anchor = t >= v.start && t <= v.start + spanOf(v, w) ? t : v.start + spanOf(v, w) / 2
+      applyView(zoomAround(v, factor, anchor, d, w), true)
+    },
+    fit: () => applyView(fitView(latest.current.duration, latest.current.width), true),
+  }), [applyView])
+
+  // Ctrl/Cmd+wheel (and a trackpad pinch, which arrives as one) zooms around the pointer; Shift+wheel pans.
+  React.useEffect(() => {
+    const el = scrollerRef.current
+    const onWheel = (e) => {
+      const { duration: d, width: w } = latest.current
+      const v = viewRef.current
+      if (!v.pxPerSecond) return
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const dy = Math.max(-50, Math.min(50, e.deltaY))
+        const anchor = pxToTime(v, e.clientX - el.getBoundingClientRect().left)
+        applyView(zoomAround(v, Math.exp(-dy * 0.01), anchor, d, w), true)
+      } else if (e.shiftKey) {
+        e.preventDefault()
+        el.scrollLeft += (e.deltaX || e.deltaY) * (e.deltaMode === 1 ? 16 : 1)
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [applyView])
+
+  // Follow the playhead while playing; bring a seek's target into view. A seek or a play resumes following.
+  React.useEffect(() => {
+    const sync = () => {
+      if (!followRef.current) return
+      const { duration: d, width: w, toSource: ts, playhead: ph, videoRef: vr } = latest.current
+      const v = viewRef.current
+      if (!v.pxPerSecond) return
+      const playing = vr && vr.current && !vr.current.paused
+      const next = (playing ? followView : revealView)(v, ts(ph.get()), d, w)
+      if (next !== v) applyView(next, false)
+    }
+    const resume = () => {
+      followRef.current = true
+      sync()
+    }
+    const video = videoRef && videoRef.current
+    const unsub = playhead.subscribe(sync)
+    if (video) {
+      video.addEventListener('play', resume)
+      video.addEventListener('seeking', resume)
+    }
+    return () => {
+      unsub()
+      if (video) {
+        video.removeEventListener('play', resume)
+        video.removeEventListener('seeking', resume)
+      }
+    }
+  }, [playhead, videoRef, applyView])
+
+  const span = pps ? width / pps : 0
+  const step = tickStep(pps)
+  const rulerTicks = pps ? ticksBetween((page - 1) * span, (page + 2) * span, step, duration) : []
+
+  const timeAt = (clientX) => {
     const r = trackRef.current.getBoundingClientRect()
-    return Math.min(duration, Math.max(0, ((x - r.left) / r.width) * duration))
+    return Math.min(duration, Math.max(0, (clientX - r.left) / pps))
   }
   const boundaries = turns.slice(0, -1).flatMap((a, i) => {
     const b = turns[i + 1]
@@ -80,7 +211,7 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, o
   }
 
   return (
-    <Box sx={{ display: 'flex', userSelect: 'none' }} data-testid="editor-speakers-lane">
+    <Box sx={{ display: 'flex', alignItems: 'flex-start', userSelect: 'none' }} data-testid="editor-speakers-lane">
       <Box sx={{ width: LABEL_W, flex: 'none', height, fontSize: 12 }}>
         <Box sx={{ height: RULER }} />
         {labels.map((l, i) => (
@@ -99,10 +230,11 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, o
         <Box sx={{ height: TICKS, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Words</Box>
         <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>Laughter</Box>
       </Box>
-      <Box ref={trackRef} onPointerDown={onPointerDown} sx={{ position: 'relative', flex: 1, height, cursor: 'crosshair', bgcolor: '#FFFFFF05', borderRadius: 1, touchAction: 'none' }}>
+      <Box ref={scrollerRef} onScroll={onScroll} sx={{ flex: 1, minWidth: 0, overflowX: 'auto', overflowY: 'hidden' }}>
+      <Box ref={trackRef} onPointerDown={onPointerDown} sx={{ position: 'relative', width: fitted ? '100%' : `${duration * pps}px`, height, cursor: 'crosshair', bgcolor: '#FFFFFF05', borderRadius: 1, touchAction: 'none' }}>
         {rulerTicks.map((s) => (
-          <Box key={s} sx={{ position: 'absolute', left: pct(s), top: 0, height, borderLeft: '1px solid #FFFFFF12', pointerEvents: 'none' }}>
-            <Typography sx={{ fontSize: 10, color: '#FFFFFF66', pl: 0.5, lineHeight: `${RULER}px` }}>{`${s}s`}</Typography>
+          <Box key={s} sx={{ position: 'absolute', left: x(s), top: 0, height, borderLeft: '1px solid #FFFFFF12', pointerEvents: 'none' }}>
+            <Typography sx={{ fontSize: 10, color: '#FFFFFF66', pl: 0.5, lineHeight: `${RULER}px`, whiteSpace: 'nowrap' }}>{tickLabel(s, step)}</Typography>
           </Box>
         ))}
         {labels.map((l, i) => (
@@ -111,16 +243,16 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, o
         {turns.map((tu, k) => {
           const w = Math.max(0.12, tu.end - tu.start)
           return (
-            <Tooltip key={k} title={`${nameOf(tu.speaker)} · ${tu.words.map((x) => x.text).join(' ')}`} disableInteractive>
+            <Tooltip key={k} title={`${nameOf(tu.speaker)} · ${tu.words.map((u) => u.text).join(' ')}`} disableInteractive>
               <Box
                 data-turn={k}
                 sx={{
-                  position: 'absolute', left: pct(tu.start), width: pct(w), top: RULER + rowOf(tu.speaker) * ROW + 5, height: ROW - 10,
+                  position: 'absolute', left: x(tu.start), width: x(w), top: RULER + rowOf(tu.speaker) * ROW + 5, height: ROW - 10,
                   bgcolor: speakerColour(tu.speaker), opacity: 0.85, borderRadius: '3px', cursor: 'pointer', '&:hover': { opacity: 1 },
                 }}
               >
-                {tu.words.filter((x) => x.unsure).map((x) => (
-                  <Box key={x.id} sx={{ position: 'absolute', left: `${((x.start - tu.start) / w) * 100}%`, top: -3, width: 6, height: 6, borderRadius: '50%', bgcolor: '#FFD54F', border: '1px solid #000', pointerEvents: 'none' }} />
+                {tu.words.filter((u) => u.unsure).map((u) => (
+                  <Box key={u.id} sx={{ position: 'absolute', left: `${((u.start - tu.start) / w) * 100}%`, top: -3, width: 6, height: 6, borderRadius: '50%', bgcolor: '#FFD54F', border: '1px solid #000', pointerEvents: 'none' }} />
                 ))}
               </Box>
             </Tooltip>
@@ -131,14 +263,14 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, o
             key={w.id}
             title={`${w.text} (${w.start.toFixed(2)}–${w.end.toFixed(2)} s)${w.unsure ? ' · unsure' : ''}`}
             sx={{
-              position: 'absolute', left: pct(w.start), width: `max(2px, ${pct(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '1px',
+              position: 'absolute', left: x(w.start), width: `max(2px, ${x(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '1px',
               bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker),
               outline: selected.has(w.id) ? '2px solid #fff' : w.touched ? '1px solid #FFB74D' : 'none',
             }}
           />
         ))}
         {laughter.map((l, k) => (
-          <Box key={k} title="Laughter (not editable)" sx={{ position: 'absolute', left: pct(l.start), width: `max(2px, ${pct(l.end - l.start)})`, top: ticksY + TICKS + 2, height: LAUGH - 4, bgcolor: '#FFFFFF33', borderRadius: '2px' }} />
+          <Box key={k} title="Laughter (not editable)" sx={{ position: 'absolute', left: x(l.start), width: `max(2px, ${x(l.end - l.start)})`, top: laughY + 2, height: LAUGH - 4, bgcolor: '#FFFFFF33', borderRadius: '2px' }} />
         ))}
         {boundaries.map(({ i, a, b, at }) => {
           const ra = rowOf(a.speaker)
@@ -150,19 +282,20 @@ const TranscriptEditorLane = ({ words, turns, labels, nameOf, selected, range, o
               data-boundary={i}
               title="Drag to move words across this turn boundary"
               sx={{
-                position: 'absolute', left: pct(dragging ? dragB.t : at), ml: '-3px', width: 6, top: RULER + Math.min(ra, rb) * ROW + 3, height: (Math.abs(ra - rb) + 1) * ROW - 6,
+                position: 'absolute', left: x(dragging ? dragB.t : at), ml: '-3px', width: 6, top: RULER + Math.min(ra, rb) * ROW + 3, height: (Math.abs(ra - rb) + 1) * ROW - 6,
                 cursor: 'ew-resize', zIndex: 2, borderLeft: '2px solid', borderColor: dragging ? '#fff' : '#FFFFFF55', '&:hover': { borderColor: '#fff' },
               }}
             />
           )
         })}
         {range && (
-          <Box sx={{ position: 'absolute', left: pct(range.a), width: pct(range.b - range.a), top: RULER, height: height - RULER, bgcolor: '#3399FF33', border: '1px solid #3399FF', pointerEvents: 'none' }} />
+          <Box sx={{ position: 'absolute', left: x(range.a), width: x(range.b - range.a), top: RULER, height: height - RULER, bgcolor: '#3399FF33', border: '1px solid #3399FF', pointerEvents: 'none' }} />
         )}
-        <Playhead playhead={playhead} toSource={toSource} duration={duration} />
+        <Playhead playhead={playhead} toSource={toSource} duration={duration} pxPerSecond={pps} />
+      </Box>
       </Box>
     </Box>
   )
-}
+})
 
 export default TranscriptEditorLane
