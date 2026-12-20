@@ -6,6 +6,7 @@ import {
   laneLayout,
   loadLaneHeight,
   ROW_H,
+  dropRowAt,
   rowAtY,
   saveLaneHeight,
   wordsInRect,
@@ -39,6 +40,13 @@ describe('zoneAt', () => {
   it('rowAtY gives the row index or -1', () => {
     expect(rowAtY(l, 70)).toBe(1)
     expect(rowAtY(l, 3)).toBe(-1)
+  })
+  it('dropRowAt: the row a drag is over; above the rows the first, below the last a new Speaker', () => {
+    expect(dropRowAt(l, 3)).toBe(0)
+    expect(dropRowAt(l, 70)).toBe(1)
+    expect(dropRowAt(l, l.waveY - 1)).toBe(1)
+    expect(dropRowAt(l, l.waveY + 1)).toBe(2)
+    expect(dropRowAt(l, l.laughY + 5)).toBe(2)
   })
 })
 

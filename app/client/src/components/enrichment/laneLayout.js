@@ -41,6 +41,13 @@ export const rowAtY = (layout, y) => {
   return z.zone === 'row' ? z.row : -1
 }
 
+// The row a dragged word is dropped on: the row under y, the first row above them, and rowCount
+// (a new Speaker) anywhere below the last row.
+export const dropRowAt = (layout, y) => {
+  if (y < RULER_H) return 0
+  return y >= layout.waveY ? layout.rowCount : rowAtY(layout, y)
+}
+
 // The lane card's height when the user has not dragged the splitter: every row fits, up to 60% of the editor.
 export const defaultLaneHeight = (rowCount, editorHeight) =>
   Math.min(laneLayout(rowCount).height + LANE_CHROME, Math.floor(editorHeight * DEFAULT_LANE_SHARE))
