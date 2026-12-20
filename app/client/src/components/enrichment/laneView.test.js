@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitView, followView, MAX_PX_PER_SECOND, panBy, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
+import { fitView, followView, isSilent, MAX_PX_PER_SECOND, panBy, peakColumns, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
 
 // A 100 s Clip on a 1000 px track: fit is 10 px/s.
 const D = 100
@@ -149,5 +149,54 @@ describe('revealView', () => {
   })
   it('pans the least that brings a later time to the right edge', () => {
     expect(revealView(view, 47, D, W).start).toBe(27)
+  })
+})
+
+describe('peakColumns', () => {
+  // 10 samples/s: a 2 s clip of 20 samples
+  const ramp = Float32Array.from({ length: 20 }, (_, i) => (i - 10) / 10) // -1 .. 0.9
+  const view = (start, pxPerSecond) => ({ start, pxPerSecond })
+
+  it('gives one min/max pair per pixel column', () => {
+    const cols = peakColumns(ramp, 10, view(0, 5), 10) // 2 s over 10 columns: 2 samples each
+    expect(cols).toHaveLength(10)
+    expect(cols[0].min).toBeCloseTo(-1)
+    expect(cols[0].max).toBeCloseTo(-0.9)
+    expect(cols[9].max).toBeCloseTo(0.9)
+    expect(cols[9].min).toBeCloseTo(0.8)
+  })
+
+  it('takes the extremes of a column that holds several samples', () => {
+    const s = Float32Array.from([0, 0.5, -0.25, 0.1, 0, 0, 0, 0])
+    expect(peakColumns(s, 4, view(0, 1), 2)).toEqual([{ min: -0.25, max: 0.5 }, { min: 0, max: 0 }])
+  })
+
+  it('reads the window a pan puts on screen', () => {
+    const cols = peakColumns(ramp, 10, view(1, 10), 10) // 1 s from t=1: samples 10..19
+    expect(cols.map((c) => c.max.toFixed(1))).toEqual(['0.0', '0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'])
+  })
+
+  it('shows a zoomed-in column from the sample under it', () => {
+    const cols = peakColumns(ramp, 10, view(0.5, 100), 4) // 10 ms columns, all inside sample 5
+    expect(cols.every((c) => c.min === ramp[5] && c.max === ramp[5])).toBe(true)
+  })
+
+  it('leaves columns past the audio empty', () => {
+    const cols = peakColumns(ramp, 10, view(1.5, 10), 10) // t 1.5..2.5, audio ends at 2
+    expect(cols.slice(0, 5).every((c) => c !== null)).toBe(true)
+    expect(cols.slice(5).every((c) => c === null)).toBe(true)
+  })
+
+  it('has nothing before 0 or without audio', () => {
+    expect(peakColumns(ramp, 10, view(-0.2, 10), 4).slice(0, 2)).toEqual([null, null])
+    expect(peakColumns(new Float32Array(0), 10, view(0, 10), 3)).toEqual([null, null, null])
+  })
+})
+
+describe('isSilent', () => {
+  it('is true for zeros and near-zero noise, false for sound', () => {
+    expect(isSilent(new Float32Array(100))).toBe(true)
+    expect(isSilent(Float32Array.from([0, 0.0005, -0.0005]))).toBe(true)
+    expect(isSilent(Float32Array.from([0, 0, 0.01]))).toBe(false)
   })
 })

@@ -14,6 +14,7 @@ import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWord
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
 import { useEditorKeys } from './useEditorKeys'
 import { useCorrectionEditor } from './useCorrectionEditor'
+import { useWaveformAudio } from './useWaveformAudio'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
@@ -72,6 +73,7 @@ const StageVideo = ({ src, videoRef, playhead }) => {
 
 const EditorBody = ({ videoId, details, onClose }) => {
   const ed = useCorrectionEditor(videoId)
+  const waveform = useWaveformAudio(videoId)
   const videoRef = React.useRef(null)
   const laneRef = React.useRef(null) // the Speakers lane's {zoomBy, fit}, for the zoom keys
   const playhead = React.useMemo(() => createPlayhead(), [])
@@ -302,6 +304,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
               toSource={toSource}
               duration={duration}
               laughter={laughter}
+              waveform={waveform}
+              trim={trim}
             />
           </Box>
         </>
