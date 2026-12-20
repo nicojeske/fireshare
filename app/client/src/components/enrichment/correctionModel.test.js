@@ -1,5 +1,35 @@
 import { describe, expect, it } from 'vitest'
-import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWord, moveWords, nudgeWord, planRetime, selectedIds, setEdge, wordRange, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
+import {
+  acceptAll,
+  addSpeaker,
+  buildTurns,
+  canUndo,
+  currentWordId,
+  editWord,
+  fromTranscript,
+  isAddedInEditor,
+  laughterOf,
+  mergeSpeakers,
+  moveBoundary,
+  moveWord,
+  moveWords,
+  nudgeWord,
+  planRetime,
+  selectedIds,
+  setEdge,
+  wordRange,
+  nextLabel,
+  record,
+  saveRoute,
+  setPerson,
+  speakerLabels,
+  splitWords,
+  startSession,
+  suggestionFor,
+  suggestionsOf,
+  toSave,
+  undo,
+} from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -71,28 +101,56 @@ describe('editWord', () => {
     expect(toSave(d).words[0]).toEqual({ text: 'hello', start: 0, end: 0.5, speaker: 'speaker_0', logprob: -0.1 })
     expect(toSave(d).words[1]).toEqual({ text: 'there', start: 0.5, end: 0.6, speaker: 'speaker_0' })
   })
-  it('shares the edited word\'s own span when no real gap follows it', () => {
-    const tight = fromTranscript({ ...transcript, words: [
-      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
-      { text: 'b', start: 1.05, end: 2, speaker: 'speaker_0' },
-    ] })
+  it("shares the edited word's own span when no real gap follows it", () => {
+    const tight = fromTranscript({
+      ...transcript,
+      words: [
+        { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+        { text: 'b', start: 1.05, end: 2, speaker: 'speaker_0' },
+      ],
+    })
     const d = editWord(tight, 'w0', 'x y z')
     expect(toSave(d).words.map((w) => [w.text, w.start, w.end])).toEqual([
-      ['x', 0, 0.333], ['y', 0.333, 0.667], ['z', 0.667, 1], ['b', 1.05, 2],
+      ['x', 0, 0.333],
+      ['y', 0.333, 0.667],
+      ['z', 0.667, 1],
+      ['b', 1.05, 2],
     ])
   })
   it('shares the span when the next word starts before the edited one ends', () => {
-    const overlap = fromTranscript({ ...transcript, words: [
-      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
-      { text: 'b', start: 0.9, end: 2, speaker: 'speaker_0' },
-    ] })
+    const overlap = fromTranscript({
+      ...transcript,
+      words: [
+        { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+        { text: 'b', start: 0.9, end: 2, speaker: 'speaker_0' },
+      ],
+    })
     const d = editWord(overlap, 'w0', 'x y')
-    expect(toSave(d).words.slice(0, 2).map((w) => [w.text, w.start, w.end])).toEqual([['x', 0, 0.5], ['y', 0.5, 1]])
+    expect(
+      toSave(d)
+        .words.slice(0, 2)
+        .map((w) => [w.text, w.start, w.end]),
+    ).toEqual([
+      ['x', 0, 0.5],
+      ['y', 0.5, 1],
+    ])
   })
   it('never makes an added word zero-length', () => {
     const cases = [
-      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1, end: 2, speaker: 'speaker_0' }] }),
-      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1.02, end: 2, speaker: 'speaker_0' }] }),
+      fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+          { text: 'b', start: 1, end: 2, speaker: 'speaker_0' },
+        ],
+      }),
+      fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+          { text: 'b', start: 1.02, end: 2, speaker: 'speaker_0' },
+        ],
+      }),
       doc,
     ]
     for (const d0 of cases) {
@@ -101,12 +159,20 @@ describe('editWord', () => {
       for (const w of d.words) expect(w.end).toBeGreaterThan(w.start)
     }
   })
-  it('floors every added word at 20 ms when the edited word is zero-length or tiny, never overlapping or reordering', () => {
-    for (const [end, nextStart] of [[0, 0], [0.01, 0.01], [0.03, 0.03], [0, 5]]) {
-      const tiny = fromTranscript({ ...transcript, words: [
-        { text: 'a', start: 0, end, speaker: 'speaker_0' },
-        { text: 'b', start: nextStart, end: nextStart + 1, speaker: 'speaker_0' },
-      ] })
+  it('floors added words at 20 ms next to a zero-length or tiny word, without overlap or reordering', () => {
+    for (const [end, nextStart] of [
+      [0, 0],
+      [0.01, 0.01],
+      [0.03, 0.03],
+      [0, 5],
+    ]) {
+      const tiny = fromTranscript({
+        ...transcript,
+        words: [
+          { text: 'a', start: 0, end, speaker: 'speaker_0' },
+          { text: 'b', start: nextStart, end: nextStart + 1, speaker: 'speaker_0' },
+        ],
+      })
       const d = editWord(tiny, 'w0', 'x y z')
       const added = d.words.filter((w) => w.added)
       expect(added).toHaveLength(2)
@@ -116,7 +182,11 @@ describe('editWord', () => {
     }
   })
   it('flags the words it creates as added, in every insert case', () => {
-    for (const [id, text] of [['w0', 'hello there'], ['w1', 'world and more'], ['w2', 'hi there']]) {
+    for (const [id, text] of [
+      ['w0', 'hello there'],
+      ['w1', 'world and more'],
+      ['w2', 'hi there'],
+    ]) {
       const d = editWord(doc, id, text)
       const added = d.words.filter((w) => w.added)
       expect(added.map((w) => w.text)).toEqual(text.split(' ').slice(1))
@@ -462,7 +532,10 @@ describe('nudgeWord', () => {
 
 describe('planRetime', () => {
   it('lists the changed words only', () => {
-    expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([{ id: 'b', start: 0.5, end: 2 }, { id: 'a', start: 0, end: 0.5 }])
+    expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([
+      { id: 'b', start: 0.5, end: 2 },
+      { id: 'a', start: 0, end: 0.5 },
+    ])
     expect(planRetime(retimeDoc().words, 'c', 'move', 3, 10)).toEqual([])
   })
 })

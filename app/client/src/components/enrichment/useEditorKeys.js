@@ -7,7 +7,8 @@ const ZOOM_KEY = 1.5 // one press of + or -
 
 // The editor's keyboard, on window capture so the page under it (its player, its arrow keys)
 // never sees the keys the editor handles: J/K (unsure words), Space, 1-9 / N (move or split
-// the selected words), + / - / 0 (zoom the lane), R, Alt+arrows (nudge the selected word), Ctrl/Cmd+Z, Esc (clear the selection, else close).
+// the selected words), + / - / 0 (zoom the lane), R, Alt+arrows (nudge the selected word),
+// Ctrl/Cmd+Z, Esc (clear the selection, else close).
 // Any other key goes on to whoever wants it. The editor leaves every key alone while a text
 // field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
 // included), or the editor is closing.

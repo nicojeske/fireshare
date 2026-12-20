@@ -73,15 +73,17 @@ export const editWord = (doc, id, text) => {
   const step = (to - from) / (extra.length + (shareSpan ? 1 : 0) || 1)
   const offset = shareSpan ? 1 : 0
   if (shareSpan) edited = { ...edited, end: ms(from + step) }
-  const added = extra.map((t, k) => markAdded({
-    id: `n${doc.seq + k}`,
-    text: t,
-    start: ms(from + (k + offset) * step),
-    end: ms(from + (k + offset + 1) * step),
-    speaker: w.speaker,
-    unsure: false,
-    touched: true,
-  }))
+  const added = extra.map((t, k) =>
+    markAdded({
+      id: `n${doc.seq + k}`,
+      text: t,
+      start: ms(from + (k + offset) * step),
+      end: ms(from + (k + offset + 1) * step),
+      speaker: w.speaker,
+      unsure: false,
+      touched: true,
+    }),
+  )
   return withInserted(doc, i, edited, added, floorAdded(added, shareSpan ? edited.end : w.end))
 }
 
@@ -174,7 +176,8 @@ const applyPlan = (doc, id, plan) => {
 }
 
 // Move word `id` so it starts at `start`, keeping its length.
-export const moveWord = (doc, id, start, duration) => applyPlan(doc, id, planRetime(doc.words, id, RETIME.MOVE, start, duration))
+export const moveWord = (doc, id, start, duration) =>
+  applyPlan(doc, id, planRetime(doc.words, id, RETIME.MOVE, start, duration))
 
 // Set one edge ('start' | 'end') of word `id` to `t`.
 export const setEdge = (doc, id, edge, t, duration) => applyPlan(doc, id, planRetime(doc.words, id, edge, t, duration))
@@ -183,7 +186,9 @@ export const setEdge = (doc, id, edge, t, duration) => applyPlan(doc, id, planRe
 export const nudgeWord = (doc, id, delta, duration, edge) => {
   const w = doc.words.find((u) => u.id === id)
   if (!w) return doc
-  return edge === RETIME.END ? setEdge(doc, id, RETIME.END, w.end + delta, duration) : moveWord(doc, id, w.start + delta, duration)
+  return edge === RETIME.END
+    ? setEdge(doc, id, RETIME.END, w.end + delta, duration)
+    : moveWord(doc, id, w.start + delta, duration)
 }
 
 export const deleteWord = (doc, id) => {
@@ -328,7 +333,8 @@ const MERGE_MS = 1000
 export const record = (session, next, merge) => {
   if (next === session.doc) return session
   const m = session.merge
-  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length) return { ...session, doc: next, merge }
+  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length)
+    return { ...session, doc: next, merge }
   return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
 }
 

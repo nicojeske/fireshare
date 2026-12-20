@@ -10,7 +10,20 @@ import { getVideoSources } from '../../common/utils'
 import { editorSource } from './editorSource'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
-import { buildTurns, editWord, moveBoundary, moveWord, moveWords, planRetime, RETIME, selectedIds, setEdge, speakerLabels, splitWords, wordRange } from './correctionModel'
+import {
+  buildTurns,
+  editWord,
+  moveBoundary,
+  moveWord,
+  moveWords,
+  planRetime,
+  RETIME,
+  selectedIds,
+  setEdge,
+  speakerLabels,
+  splitWords,
+  wordRange,
+} from './correctionModel'
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
 import { useAudition } from './useAudition'
 import { useEditorKeys } from './useEditorKeys'
@@ -157,7 +170,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
         if (word && opts.audition) onSelectWord(word)
         return
       }
-      apply((doc) => (mode === RETIME.MOVE ? moveWord(doc, id, t, duration) : setEdge(doc, id, mode, t, duration)), opts.mergeKey)
+      apply(
+        (doc) => (mode === RETIME.MOVE ? moveWord(doc, id, t, duration) : setEdge(doc, id, mode, t, duration)),
+        opts.mergeKey,
+      )
       setRange(wordRange({ id, start: change.start, end: change.end }))
       if (opts.audition) audition(change.start, change.end)
     },
@@ -181,7 +197,25 @@ const EditorBody = ({ videoId, details, onClose }) => {
     ed.revert()
   }
 
-  useEditorKeys(rootRef, { setFlash, ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef, retime })
+  useEditorKeys(rootRef, {
+    setFlash,
+    ed,
+    words,
+    range,
+    setRange,
+    selected,
+    labels,
+    nameOf,
+    reviewed,
+    closing,
+    close,
+    seek,
+    toSource,
+    playhead,
+    videoRef,
+    laneRef,
+    retime,
+  })
 
   const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
@@ -314,7 +348,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onNew={() => onSplit([...selected])}
               />
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan · Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>
+                drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary ·
+                click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan ·
+                Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · R mark reviewed · Esc clear /
+                close
+              </Typography>
             </Box>
             <TranscriptEditorLane
               ref={laneRef}

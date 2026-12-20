@@ -28,7 +28,8 @@ export const clampView = (view, duration, width) => {
   return { start, pxPerSecond }
 }
 
-export const panBy = (view, seconds, duration, width) => clampView({ ...view, start: view.start + seconds }, duration, width)
+export const panBy = (view, seconds, duration, width) =>
+  clampView({ ...view, start: view.start + seconds }, duration, width)
 
 // Zooms by `factor` (>1 in) so that `anchor` stays under the same pixel.
 export const zoomAround = (view, factor, anchor, duration, width) => {
@@ -45,7 +46,8 @@ export const tickStep = (pxPerSecond) =>
 // Multiples of `step` in [from, to], inside the Clip.
 export const ticksBetween = (from, to, step, duration) => {
   const out = []
-  for (let k = Math.max(0, Math.ceil(from / step - 1e-9)); k * step <= Math.min(to, duration) + 1e-9; k++) out.push(Math.round(k * step * 1000) / 1000)
+  for (let k = Math.max(0, Math.ceil(from / step - 1e-9)); k * step <= Math.min(to, duration) + 1e-9; k++)
+    out.push(Math.round(k * step * 1000) / 1000)
   return out
 }
 
