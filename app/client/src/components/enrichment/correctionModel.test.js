@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   acceptAll,
@@ -14,6 +15,7 @@ import {
   moveBoundary,
   moveWord,
   moveWords,
+  overlapIndexes,
   nudgeWord,
   planRetime,
   idsRange,
@@ -214,6 +216,12 @@ describe('buildTurns', () => {
       ['s0', 5.6, 6, 'c'],
       ['s1', 6, 7, 'd'],
     ])
+  })
+  // The server's group_turns runs the same cases, so editor and Clip Context agree.
+  const cases = JSON.parse(readFileSync(new URL('../../../../server/tests/fixtures/turn_cases.json', import.meta.url), 'utf8'))
+  it.each(cases.map((c) => [c.name, c]))('turn fixture: %s', (_name, c) => {
+    const words = c.words.map((x, i) => ({ id: `f${i}`, ...x }))
+    expect(buildTurns(words).map((t) => ({ speaker: t.speaker, start: t.start, end: t.end, text: t.words.map((x) => x.text).join(' ') }))).toEqual(c.turns)
   })
   it('rebuilds turns after an edit, so a deleted turn disappears', () => {
     const d = editWord(doc, 'w2', '')
@@ -659,5 +667,16 @@ describe('selection by ids', () => {
   it('toggleWord on a range selection starts from the words in it', () => {
     const r = toggleWord(words, { a: 0, b: 2 }, words[1])
     expect([...selectedIds(words, r)]).toEqual(['a'])
+  })
+})
+
+describe('overlapIndexes', () => {
+  it('points each turn at the closest earlier turn it overlaps', () => {
+    const t = (speaker, start, end) => ({ speaker, start, end, words: [] })
+    expect(overlapIndexes([t('A', 0, 3), t('B', 1, 2), t('C', 1.5, 4), t('A', 5, 6)])).toEqual([-1, 0, 1, -1])
+  })
+  it('does not count turns that only touch', () => {
+    const t = (speaker, start, end) => ({ speaker, start, end, words: [] })
+    expect(overlapIndexes([t('A', 0, 1), t('B', 1, 2)])).toEqual([-1, -1])
   })
 })

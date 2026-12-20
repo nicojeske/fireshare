@@ -326,18 +326,36 @@ export const splitWords = (doc, ids) => {
 
 const TURN_GAP_S = 2.0 // the server's scribe.TURN_GAP_S: a longer pause within one Speaker starts a turn
 
-// Turns rebuilt from the words: {speaker, start, end, words}.
+// Turns rebuilt from the words: {speaker, start, end, words}, ordered by start, and they may overlap
+// (Crosstalk). Same rule as the server's group_turns (shared fixture turn_cases.json): a word joins its
+// Speaker's latest turn when the pause is at most TURN_GAP_S and no other Speaker's word lies wholly
+// in that pause; another Speaker talking over the turn does not end it.
 export const buildTurns = (words) => {
   const turns = []
-  for (const w of words) {
-    const last = turns[turns.length - 1]
-    if (last && last.speaker === w.speaker && w.start - last.end <= TURN_GAP_S) {
-      last.words.push(w)
-      last.end = Math.max(last.end, w.end)
-    } else turns.push({ speaker: w.speaker, start: w.start, end: w.end, words: [w] })
+  const latest = new Map() // speaker -> its latest turn
+  const sorted = [...words].sort((a, b) => a.start - b.start)
+  for (const w of sorted) {
+    const t = latest.get(w.speaker)
+    const split = t && sorted.some((u) => u.speaker !== w.speaker && u.start >= t.end && u.end <= w.start)
+    if (t && !split && w.start - t.end <= TURN_GAP_S) {
+      t.words.push(w)
+      t.end = Math.max(t.end, w.end)
+    } else {
+      const nt = { speaker: w.speaker, start: w.start, end: w.end, words: [w] }
+      turns.push(nt)
+      latest.set(w.speaker, nt)
+    }
   }
   return turns
 }
+
+// For each turn (from buildTurns), the index of the closest earlier turn it overlaps in time, or -1.
+// The panel indents such a line and labels it "over <name>".
+export const overlapIndexes = (turns) =>
+  turns.map((tu, k) => {
+    for (let j = k - 1; j >= 0; j--) if (turns[j].end > tu.start) return j
+    return -1
+  })
 
 // Session undo: the docs before each edit made since the editor opened. Nothing is kept
 // server-side; an undo is saved like any other edit.
