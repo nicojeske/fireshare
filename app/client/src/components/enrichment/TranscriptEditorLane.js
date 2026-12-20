@@ -265,7 +265,7 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
             sx={{
               position: 'absolute', left: x(w.start), width: `max(2px, ${x(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '1px',
               bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker),
-              outline: selected.has(w.id) ? '2px solid #fff' : w.touched ? '1px solid #FFB74D' : 'none',
+              outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none', // added: typed in this session, not yet placed
             }}
           />
         ))}

@@ -45,9 +45,16 @@ const touch = (w, patch) => {
 const INSERT_S = 0.3 // length of an inserted word when there is no next word to fill up to
 const ms = (t) => Math.round(t * 1000) / 1000
 
-// Edit word `id` to `text`. The edited word keeps its timing; an empty text deletes it; extra
-// words are inserted after it, sharing the gap up to the next word. An unsure word saved
-// unchanged counts as checked: touched, so never unsure again.
+const MIN_GAP_S = 0.1 // a gap under this is no room: the edited word's own span is shared instead
+
+// Words a text edit creates carry `added` (session only: toSave and fromTranscript never copy it)
+// so the lane can highlight them until a person places them. Any op that retimes a word clears it.
+const markAdded = (w) => ({ ...w, added: true })
+
+// Edit word `id` to `text`. An empty text deletes it; extra words are inserted after it. With a
+// real gap up to the next word the extras share that gap; with none (under 0.1 s) the edited
+// word's own span is split evenly, it keeping the first share. Extras after the last word get
+// 0.3 s each. An unsure word saved unchanged counts as checked: touched, so never unsure again.
 export const editWord = (doc, id, text) => {
   const parts = (text || '').trim().split(/\s+/).filter(Boolean)
   const i = doc.words.findIndex((w) => w.id === id)
@@ -56,15 +63,21 @@ export const editWord = (doc, id, text) => {
   const w = doc.words[i]
   const [first, ...extra] = parts
   if (w.text === first && !w.unsure && !extra.length) return doc
-  const edited = w.text === first && !w.unsure ? w : touch(w, { text: first })
+  let edited = w.text === first && !w.unsure ? w : touch(w, { text: first })
   const next = doc.words[i + 1]
   const gapEnd = next ? Math.max(w.end, next.start) : w.end + INSERT_S * extra.length
-  const step = (gapEnd - w.end) / Math.max(1, extra.length)
-  const added = extra.map((t, k) => ({
+  const shareSpan = extra.length > 0 && ms(gapEnd - w.end) < MIN_GAP_S
+  // [from, to] is what the first share starts and the extras fill, split into equal steps
+  const from = shareSpan ? w.start : w.end
+  const to = shareSpan ? w.end : gapEnd
+  const step = (to - from) / (extra.length + (shareSpan ? 1 : 0) || 1)
+  const offset = shareSpan ? 1 : 0
+  if (shareSpan) edited = { ...edited, end: ms(from + step) }
+  const added = extra.map((t, k) => markAdded({
     id: `n${doc.seq + k}`,
     text: t,
-    start: ms(w.end + k * step),
-    end: ms(w.end + (k + 1) * step),
+    start: ms(from + (k + offset) * step),
+    end: ms(from + (k + offset + 1) * step),
     speaker: w.speaker,
     unsure: false,
     touched: true,
