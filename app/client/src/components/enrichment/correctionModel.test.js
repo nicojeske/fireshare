@@ -30,6 +30,8 @@ describe('fromTranscript / toSave', () => {
 const doc = fromTranscript(transcript)
 const texts = (d) => d.words.map((w) => w.text)
 
+const ms = (t) => Math.round(t * 1000) / 1000
+
 describe('editWord', () => {
   it('changes the text, keeps the timing and drops logprob, so the word is no longer unsure', () => {
     const d = editWord(doc, 'w1', 'world')
@@ -97,6 +99,20 @@ describe('editWord', () => {
       const d = editWord(d0, 'w0', 'p q r s')
       expect(d.words.filter((w) => w.added).length).toBe(3)
       for (const w of d.words) expect(w.end).toBeGreaterThan(w.start)
+    }
+  })
+  it('floors every added word at 20 ms when the edited word is zero-length or tiny, never overlapping or reordering', () => {
+    for (const [end, nextStart] of [[0, 0], [0.01, 0.01], [0.03, 0.03], [0, 5]]) {
+      const tiny = fromTranscript({ ...transcript, words: [
+        { text: 'a', start: 0, end, speaker: 'speaker_0' },
+        { text: 'b', start: nextStart, end: nextStart + 1, speaker: 'speaker_0' },
+      ] })
+      const d = editWord(tiny, 'w0', 'x y z')
+      const added = d.words.filter((w) => w.added)
+      expect(added).toHaveLength(2)
+      for (const w of added) expect(ms(w.end - w.start)).toBeGreaterThanOrEqual(0.02)
+      expect(texts(d).slice(0, 3)).toEqual(['x', 'y', 'z'])
+      for (let i = 1; i < d.words.length; i++) expect(d.words[i].start).toBeGreaterThanOrEqual(d.words[i - 1].end)
     }
   })
   it('flags the words it creates as added, in every insert case', () => {
@@ -401,13 +417,19 @@ describe('setEdge', () => {
   it('moves a touching neighbour edge along, never below the minimum', () => {
     const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
     expect(at(d, 'b').start).toBe(0.5)
-    expect(at(d, 'a')).toMatchObject({ start: 0, end: 0.5, touched: true })
+    expect(at(d, 'a')).toMatchObject({ start: 0, end: 0.5 })
     const e = setEdge(retimeDoc(), 'b', 'start', -3, 10)
     expect(at(e, 'b').start).toBe(0.02)
     expect(at(e, 'a')).toMatchObject({ start: 0, end: 0.02 })
     const g = setEdge(retimeDoc(), 'a', 'end', 1.5, 10)
     expect(at(g, 'a').end).toBe(1.5)
     expect(at(g, 'b').start).toBe(1.5)
+  })
+  it('moves the neighbour edge only: the neighbour keeps its unsure, logprob and added', () => {
+    const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
+    expect(at(d, 'a')).toEqual({ ...at(retimeDoc(), 'a'), end: 0.5 })
+    const e = setEdge(retimeDoc(), 'a', 'end', 1.5, 10)
+    expect(at(e, 'b')).toEqual({ ...at(retimeDoc(), 'b'), start: 1.5 })
   })
   it('only clamps at a neighbour that does not touch', () => {
     const d = setEdge(retimeDoc(), 'b', 'end', 9, 10)
