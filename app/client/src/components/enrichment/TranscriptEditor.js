@@ -14,13 +14,14 @@ import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './cl
 import { speakerName } from './clipTranscript'
 import {
   buildTurns,
+  deleteWords,
   editWord,
+  insertLine,
+  nextLabel,
   idsRange,
   clashMessage,
-  deleteWords,
   moveBoundary,
   moveGroup,
-  moveWord,
   nextLabel,
   moveWords,
   planRetime,
@@ -199,6 +200,21 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids, onClash)), [apply, onClash])
   const outsideTrim = React.useCallback(() => setFlash('That word is outside the trimmed Clip'), [setFlash])
   const audition = useAudition({ rootRef, videoRef, playhead, toSource, trim, onOutside: outsideTrim })
+  // A new line: label null means a new Speaker. The words are added, so the lane highlights them.
+  const onInsertLine = React.useCallback(
+    (label, text, from, to) => {
+      apply((doc) => insertLine(doc, label === null ? nextLabel(doc) : label, text, from, to))
+      seek(from)
+    },
+    [apply, seek],
+  )
+  const onDeleteLine = React.useCallback(
+    (ids) => {
+      apply((doc) => deleteWords(doc, ids))
+      setFlash(`Deleted ${ids.length} word${ids.length === 1 ? '' : 's'}`)
+    },
+    [apply, setFlash],
+  )
 
   const onToggleWord = React.useCallback((w) => setRange((r) => toggleWord(words, r, w)), [words])
   const onSelectIds = React.useCallback((ids) => setRange(idsRange(words, ids)), [words])
@@ -426,6 +442,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onEdit={onEdit}
                 onMove={onMove}
                 onSplit={onSplit}
+                onInsertLine={onInsertLine}
+                onDeleteLine={onDeleteLine}
+                onPlay={audition}
+                clipStart={trim ? trim.start : 0}
+                clipEnd={trim && trim.end != null ? trim.end : duration}
                 playhead={playhead}
                 toSource={toSource}
               />

@@ -183,3 +183,14 @@ def test_renormalise_skips_clips_without_a_raw_reply(app, admin_client, upload_c
     with app.app_context():
         storage.delete_raw(vid)
         assert admin.renormalise_scribe() == 0
+
+
+def _turn_cases():
+    import json
+    from pathlib import Path
+    return json.loads((Path(__file__).parent / "fixtures" / "turn_cases.json").read_text())
+
+
+@pytest.mark.parametrize("case", _turn_cases(), ids=lambda c: c["name"])
+def test_group_turns_follows_the_shared_turn_fixture(case):
+    assert scribe.group_turns(case["words"]) == case["turns"]

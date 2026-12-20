@@ -150,6 +150,15 @@ def test_the_gemini_prompt_reads_the_corrected_words(app, enriched, admin_client
     assert "speaker_1: Drei vier" in gemini_client.calls[-1]["prompt"]
 
 
+def test_embed_spans_leave_out_crosstalk(app, enriched, admin_client, embedder):
+    vid = enriched("a", TWO, {})
+    save(admin_client, vid, [word("eins", 0.0, 4.0, "speaker_0"), word("hm", 1.0, 2.0, "speaker_1"),
+                             word("oh", 3.0, 5.0, "speaker_2"), word("ja", 3.5, 4.5, "speaker_3")])
+    rerun(app, admin_client, vid, "embed")
+    # speaker_1 talks only over speaker_0, speaker_3 only over speaker_2 and speaker_0: no voice
+    assert embedder.calls[-1]["spans"] == {"speaker_0": [(0.0, 1.0), (2.0, 3.0)], "speaker_2": [(4.5, 5.0)]}
+
+
 def test_embed_takes_spans_per_label_from_the_corrected_words(app, enriched, admin_client, embedder):
     vid = enriched("a", TWO, {})
     moved = [word("eins", 0.0, 1.0, "speaker_0"), word("zwei", 1.0, 2.0, "speaker_0"),
@@ -208,6 +217,23 @@ def test_malformed_saves_are_refused(enriched, admin_client, person):
         assert admin_client.put(url, json=body).status_code == 400, body
     assert transcript(admin_client, vid)["correction"] is None
     assert save(admin_client, vid, FIXED, persons={"speaker_0": ana["id"], "speaker_1": None}).status_code == 201
+
+
+def test_a_speaker_whose_own_words_overlap_is_refused_naming_speaker_and_time(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    clash = [word("eins", 0.0, 2.0, "speaker_0"), word("zwei", 1.5, 3.0, "speaker_0")]
+    resp = save(admin_client, vid, clash)
+    assert resp.status_code == 400
+    assert "speaker_0" in resp.get_json()["error"] and "1.5" in resp.get_json()["error"]
+    assert transcript(admin_client, vid)["correction"] is None
+
+
+def test_crosstalk_touching_and_zero_length_words_are_accepted(enriched, admin_client):
+    vid = enriched("a", TWO, {})
+    words = [word("eins", 0.0, 2.0, "speaker_0"), word("hm", 1.0, 1.5, "speaker_1"),  # Crosstalk
+             word("zwei", 2.0, 3.0, "speaker_0"),  # touching its Speaker's previous word
+             word("oh", 3.0, 3.0, "speaker_0"), word("ah", 3.0, 3.0, "speaker_0")]  # zero-length
+    assert save(admin_client, vid, words).status_code == 201
 
 
 def test_clip_context_lists_the_corrections_speakers(enriched, admin_client):
