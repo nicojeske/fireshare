@@ -222,7 +222,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
-    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
+    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
@@ -331,10 +331,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
           </Box>
           <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
-              <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3' }}>SPEAKERS LANE</Typography>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
+              <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3', whiteSpace: 'nowrap' }}>SPEAKERS LANE</Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
               {selected.size > 0 && (
-                <Button size="small" color="inherit" endIcon={<ArrowDropDownIcon />} onClick={(e) => setMoveAnchor(e.currentTarget)} data-testid="editor-move-to-speaker" sx={{ py: 0, fontSize: 12 }}>
+                <Button size="small" color="inherit" endIcon={<ArrowDropDownIcon />} onClick={(e) => setMoveAnchor(e.currentTarget)} data-testid="editor-move-to-speaker" sx={{ py: 0, fontSize: 12, whiteSpace: 'nowrap', flex: 'none' }}>
                   Move to Speaker
                 </Button>
               )}
