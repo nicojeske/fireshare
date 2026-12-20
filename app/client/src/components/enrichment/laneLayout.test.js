@@ -52,7 +52,7 @@ describe('zoneAt', () => {
 
 describe('defaultLaneHeight', () => {
   it('fits every row when the editor is tall', () => {
-    expect(defaultLaneHeight(2, 2000)).toBe(laneLayout(2).height + 40)
+    expect(defaultLaneHeight(2, 2000)).toBe(laneLayout(2).height + 64)
   })
   it('is capped at 60% of the editor', () => {
     expect(defaultLaneHeight(14, 1000)).toBe(600)

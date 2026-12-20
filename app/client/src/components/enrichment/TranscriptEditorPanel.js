@@ -40,9 +40,15 @@ const AddLineRow = ({ labels, nameOf, onDone, onCancel }) => {
           onBlur={() => !switching.current && cancel()}
           onKeyDown={(e) => {
             stop(e)
+            // a picked key must not also type into the text field the pick opens
             if (e.key === 'Escape') cancel()
-            else if (/^[1-9]$/.test(e.key) && labels[Number(e.key) - 1]) setLabel(labels[Number(e.key) - 1])
-            else if (e.key === 'n' || e.key === 'N') setLabel(null)
+            else if (/^[1-9]$/.test(e.key) && labels[Number(e.key) - 1]) {
+              e.preventDefault()
+              setLabel(labels[Number(e.key) - 1])
+            } else if (e.key === 'n' || e.key === 'N') {
+              e.preventDefault()
+              setLabel(null)
+            }
           }}
           sx={{ outline: 'none', display: 'flex', alignItems: 'center', fontSize: 12, color: '#FFFFFFB3' }}
         >

@@ -26,6 +26,22 @@ describe('groupTurns', () => {
     expect(t.map((x) => x.words.map((w) => w.text))).toEqual([['a', 'b'], ['c', 'd'], ['e']])
     expect(t[1].speaker).toBe('speaker_1')
   })
+  it('puts a word in a turn of its own Speaker when turns overlap (Crosstalk)', () => {
+    const t = groupTurns({
+      turns: [
+        { speaker: 'speaker_2', start: 5, end: 7 },
+        { speaker: 'speaker_0', start: 5.4, end: 6.3 },
+      ],
+      words: [
+        { text: 'nein', start: 5, end: 5.4, speaker: 'speaker_2' },
+        { text: 'doch', start: 5.4, end: 5.8, speaker: 'speaker_0' },
+        { text: 'warte', start: 5.5, end: 6, speaker: 'speaker_2' },
+        { text: 'genau', start: 5.8, end: 6.3, speaker: 'speaker_0' },
+        { text: 'kurz', start: 6.4, end: 7, speaker: 'speaker_2' },
+      ],
+    })
+    expect(t.map((x) => x.words.map((w) => w.text))).toEqual([['nein', 'warte', 'kurz'], ['doch', 'genau']])
+  })
   it('keeps the unsure flag on words', () => {
     const t = groupTurns({
       ...transcript,

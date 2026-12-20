@@ -146,6 +146,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const duration = Math.max(1, details.info?.duration || 0, ...words.map((w) => w.end), ...laughter.map((l) => l.end))
   const selected = React.useMemo(() => selectedIds(words, range), [words, range])
   const unsure = words.filter((w) => w.unsure).length
+  // A selection of words whose words are gone (an undo, a delete) leaves no shading behind; a plain time range may be empty.
+  React.useEffect(() => {
+    if (range && (range.id !== undefined || range.ids) && !selected.size) setRange(null)
+  }, [range, selected])
 
   React.useLayoutEffect(() => {
     const el = rootRef.current
@@ -365,21 +369,32 @@ const EditorBody = ({ videoId, details, onClose }) => {
     [words, selected, onSelectWord],
   )
   const menuEntries = menu ? contextMenuEntries({ target: menu.target, count: menu.ids.length, labels, nameOf }) : []
+  // What a menu entry does once the menu is gone: the closing menu keeps a focus trap until its exit
+  // transition ends and would pull focus off a text field opened meanwhile (which then closes at once).
+  const afterMenu = React.useRef(null)
+  const runAfterMenu = (fn) => {
+    afterMenu.current = fn
+  }
+  const onMenuExited = () => {
+    const fn = afterMenu.current
+    afterMenu.current = null
+    if (fn) fn()
+  }
   const runMenu = (id, item) => {
     const m = menu
     if (id !== 'move') closeMenu()
-    if (id === 'edit') openField({ kind: 'word', id: m.ids[0] })
+    if (id === 'edit') runAfterMenu(() => openField({ kind: 'word', id: m.ids[0] }))
     else if (id === 'delete') deleteSelection(m.ids)
     else if (id === 'insert') {
       const after = words.find((u) => u.id === m.ids[0])
-      openField({ kind: 'draw', label: after.speaker, ...insertAfterSpan(ed.doc, after.id), after: after.id })
+      runAfterMenu(() => openField({ kind: 'draw', label: after.speaker, ...insertAfterSpan(ed.doc, after.id), after: after.id }))
     }
     else if (id === 'play') {
       const picked = words.filter((u) => m.ids.includes(u.id))
       audition(Math.min(...picked.map((u) => u.start)), Math.max(...picked.map((u) => u.end)))
     } else if (id === 'add') {
       const sp = defaultSpan(words, m.label, m.t, duration)
-      if (sp) openField({ kind: 'draw', label: m.label, ...sp })
+      if (sp) runAfterMenu(() => openField({ kind: 'draw', label: m.label, ...sp }))
       else setFlash('No room there for a word')
     } else if (id === 'move') {
       closeMenu()
@@ -626,10 +641,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
       <Menu
         open={Boolean(menu)}
         onClose={closeMenu}
-        disableRestoreFocus // the menu's return of focus would blur the floating field a menu entry opens
+        disableRestoreFocus
+        slotProps={{ list: { dense: true, 'data-testid': 'editor-context-menu' } }}
+        TransitionProps={{ onExited: onMenuExited }}
         anchorReference="anchorPosition"
         anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
-        slotProps={{ list: { dense: true, 'data-testid': 'editor-context-menu' } }}
         onContextMenu={(e) => e.preventDefault()}
       >
         {menuEntries.map((en) => (
