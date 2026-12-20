@@ -64,6 +64,14 @@ _Avoid_: Analysis, processing, tagging
 The time-coded speech in a clip, split into turns by speaker.
 _Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
 
+**Turn**:
+A stretch of a Transcript one Speaker says without a long pause. Another Speaker ends it only by speaking in one of its pauses; Crosstalk over it does not. Turns follow from the words and their Speakers and are never kept on their own: a word added between two turns of the same Speaker joins them into one. Shown as a line in the editor's Transcript panel.
+_Avoid_: Line (only the panel's look), utterance, segment
+
+**Crosstalk**:
+Two Speakers talking at once: words of different Speakers that overlap in time. One Speaker's own words never overlap. Speech recognition never produces Crosstalk; only a Correction can.
+_Avoid_: Overlap (too generic), interruption
+
 **Speaker**:
 A distinct voice in one clip's transcript, named as a person once a human confirms who it is, and anonymous otherwise. The same person in two clips is two Speakers.
 _Avoid_: Player, participant
