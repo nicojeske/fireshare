@@ -2,6 +2,7 @@ import React from 'react'
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
+import RedoIcon from '@mui/icons-material/Redo'
 import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
@@ -310,6 +311,13 @@ const EditorBody = ({ videoId, details, onClose }) => {
                     </IconButton>
                   </span>
                 </Tooltip>
+                <Tooltip title="Redo (Ctrl+Shift+Z)">
+                  <span>
+                    <IconButton size="small" disabled={!ed.canRedo} onClick={ed.redo} aria-label="Redo" sx={{ color: '#fff' }}>
+                      <RedoIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
               </Box>
               <TranscriptEditorPanel
                 words={words}
@@ -351,7 +359,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
               <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>
                 drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary ·
                 click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan ·
-                Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · R mark reviewed · Esc clear /
+                Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · Ctrl+Shift+Z redo · R mark reviewed · Esc clear /
                 close
               </Typography>
             </Box>
