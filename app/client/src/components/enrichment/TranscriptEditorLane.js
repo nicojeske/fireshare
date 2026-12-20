@@ -2,10 +2,11 @@ import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
 import { planRetime } from './correctionModel'
-import { clampView, followView, MAX_PX_PER_SECOND, pxToTime, revealView, spanOf, tickLabel, ticksBetween, tickStep, zoomAround, fitView } from './laneView'
+import { peakColumns, clampView, followView, MAX_PX_PER_SECOND, pxToTime, revealView, spanOf, tickLabel, ticksBetween, tickStep, zoomAround, fitView } from './laneView'
 
 const RULER = 18
 const ROW = 30
+const WAVE = 48 // the waveform row, above Words
 const TICKS = 34 // the Words row: a word track of blocks
 const LAUGH = 14
 const PAD = 4
@@ -15,8 +16,9 @@ const LABEL_W = 160
 
 // Every row's top edge and the lane's height, from the row heights above, in one place.
 const geometry = (rowCount) => {
-  const ticksY = RULER + rowCount * ROW // the Words row
-  return { ticksY, laughY: ticksY + TICKS, height: ticksY + TICKS + LAUGH + PAD }
+  const waveY = RULER + rowCount * ROW // the waveform row
+  const ticksY = waveY + WAVE // the Words row
+  return { waveY, ticksY, laughY: ticksY + TICKS, height: ticksY + TICKS + LAUGH + PAD }
 }
 
 const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
@@ -38,7 +40,7 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // Shift+wheel, a sideways swipe and the scrollbar pan. While the video plays the view follows the
 // playhead a page at a time; a manual pan or zoom pauses that until the next play or seek, and a
 // seek out of view brings the time into view. The ref offers {zoomBy(factor), fit()} for the keys.
-const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, onSelectWord, onRetime, playhead, toSource, duration, laughter, videoRef }, ref) => {
+const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, onSelectWord, onRetime, playhead, toSource, duration, laughter, videoRef, waveform, trim }, ref) => {
   const scrollerRef = React.useRef(null)
   const trackRef = React.useRef(null) // the full-length track inside the scroller
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
@@ -53,7 +55,7 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const rowOf = (l) => labels.indexOf(l)
   const live = {} // word id -> {start, end} while a retime is dragged
   if (dragW) for (const c of planRetime(words, dragW.id, dragW.mode, dragW.t, duration)) live[c.id] = c
-  const { ticksY, laughY, height } = geometry(labels.length)
+  const { waveY, ticksY, laughY, height } = geometry(labels.length)
 
   // The view as last set; its start follows the scroller's scrollLeft.
   const viewRef = React.useRef({ start: 0, pxPerSecond: 0 })
@@ -61,6 +63,38 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const followRef = React.useRef(true)
   const latest = React.useRef({})
   latest.current = { duration, width, toSource, playhead, videoRef }
+
+  // The waveform: a canvas the width of the visible track, sticky at the scroller's left edge,
+  // redrawn from the view's current start on every zoom, pan and resize.
+  const waveRef = React.useRef(null)
+  const wave = React.useRef({})
+  wave.current = { waveform, trim, width }
+  const drawWave = React.useCallback(() => {
+    const canvas = waveRef.current
+    const { waveform: wf, trim: tr, width: w } = wave.current
+    const v = viewRef.current
+    if (!canvas || !w || !v.pxPerSecond) return
+    const dpr = window.devicePixelRatio || 1
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(WAVE * dpr)) {
+      canvas.width = Math.round(w * dpr)
+      canvas.height = Math.round(WAVE * dpr)
+    }
+    const g = canvas.getContext('2d')
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, w, WAVE)
+    if (!wf || wf.status !== 'ready') return
+    const cols = peakColumns(wf.samples, wf.sampleRate, v, w)
+    const mid = WAVE / 2
+    cols.forEach((c, i) => {
+      if (!c) return
+      const t = v.start + (i + 0.5) / v.pxPerSecond
+      const cut = tr && (t < tr.start || (tr.end != null && t > tr.end)) // the Clip's trim cuts this out
+      g.fillStyle = cut ? '#FFFFFF2E' : '#7FB4FF'
+      const y0 = mid - Math.min(1, c.max) * mid
+      g.fillRect(i, y0, 1, Math.max(1, mid - Math.max(-1, c.min) * mid - y0))
+    })
+  }, [])
+  React.useLayoutEffect(drawWave, [drawWave, waveform, trim, width, pps])
 
   React.useLayoutEffect(() => {
     const el = scrollerRef.current
@@ -78,7 +112,8 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
     el.scrollLeft = start * pps
     viewRef.current = { start: el.scrollLeft / pps, pxPerSecond: pps }
     setPage(Math.floor(viewRef.current.start / (width / pps)))
-  }, [pps, width])
+    drawWave()
+  }, [pps, width, drawWave])
 
   const applyView = React.useCallback((next, manual) => {
     if (manual) followRef.current = false
@@ -99,10 +134,12 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const onScroll = () => {
     const el = scrollerRef.current
     const v = viewRef.current
+    if (v.pxPerSecond && Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return drawWave() // our own scroll: draw only
     if (!v.pxPerSecond || Math.abs(el.scrollLeft - v.start * v.pxPerSecond) < 1.5) return // our own scroll
     followRef.current = false
     viewRef.current = { ...v, start: el.scrollLeft / v.pxPerSecond }
     setPage(Math.floor(viewRef.current.start / (width / v.pxPerSecond)))
+    drawWave()
   }
 
   React.useImperativeHandle(ref, () => ({
@@ -249,6 +286,7 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
             </Typography>
           </Box>
         ))}
+        <Box sx={{ height: WAVE, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Waveform</Box>
         <Box sx={{ height: TICKS, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>Words</Box>
         <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>Laughter</Box>
       </Box>
@@ -262,6 +300,14 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
         {labels.map((l, i) => (
           <Box key={l} sx={{ position: 'absolute', left: 0, right: 0, top: RULER + i * ROW, height: ROW, borderTop: '1px solid #FFFFFF0D', pointerEvents: 'none' }} />
         ))}
+        <Box sx={{ position: 'sticky', left: 0, mt: `${waveY}px`, width: width ? `${width}px` : '100%', height: WAVE, pointerEvents: 'none', borderTop: '1px solid #FFFFFF0D' }}>
+          <canvas ref={waveRef} style={{ display: 'block', width: '100%', height: WAVE }} />
+          {waveform && waveform.status !== 'ready' && (
+            <Typography sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#FFFFFF73' }}>
+              {{ loading: 'Loading audio…', silent: 'No audio track', error: 'Unable to load the audio waveform' }[waveform.status]}
+            </Typography>
+          )}
+        </Box>
         {turns.map((tu, k) => {
           const w = Math.max(0.12, tu.end - tu.start)
           return (

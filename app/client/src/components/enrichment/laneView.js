@@ -69,3 +69,39 @@ export const followView = (view, t, duration, width) => {
   if (t > view.start && inView(page, t, width)) return page
   return clampView({ ...view, start: t - span * LEAD }, duration, width)
 }
+
+// ---- Waveform ----
+// Decoded mono `samples` at `sampleRate` Hz start at source second 0.
+
+const SILENCE = 0.001 // peak below this is no signal at all (a Clip without an audio track decodes to zeros)
+
+export const isSilent = (samples) => {
+  for (let i = 0; i < samples.length; i++) if (Math.abs(samples[i]) > SILENCE) return false
+  return true
+}
+
+// One {min, max} per pixel column of the `width`-px window starting at view.start; null where the
+// column lies outside the audio (before 0 or past its end).
+export const peakColumns = (samples, sampleRate, view, width) => {
+  const EPS = 1e-9
+  const cols = new Array(width)
+  for (let i = 0; i < width; i++) {
+    const t0 = view.start + i / view.pxPerSecond
+    const t1 = view.start + (i + 1) / view.pxPerSecond
+    const a = Math.max(0, Math.floor(t0 * sampleRate + EPS))
+    if (t1 <= 0 || a >= samples.length) {
+      cols[i] = null
+      continue
+    }
+    const b = Math.min(samples.length, Math.max(a + 1, Math.ceil(t1 * sampleRate - EPS)))
+    let min = samples[a]
+    let max = min
+    for (let k = a + 1; k < b; k++) {
+      const v = samples[k]
+      if (v < min) min = v
+      else if (v > max) max = v
+    }
+    cols[i] = { min, max }
+  }
+  return cols
+}
