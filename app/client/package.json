@@ -1,6 +1,6 @@
 {
   "name": "fireshare",
-  "version": "1.17.3",
+  "version": "1.18.0",
   "private": true,
   "dependencies": {
     "@emotion/react": "^11.9.0",
