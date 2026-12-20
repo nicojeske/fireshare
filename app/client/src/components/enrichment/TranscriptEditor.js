@@ -1,7 +1,9 @@
 import React from 'react'
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
+import RedoIcon from '@mui/icons-material/Redo'
 import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
@@ -12,8 +14,19 @@ import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './cl
 import { speakerName } from './clipTranscript'
 import {
   buildTurns,
+  deleteWords,
+  drawWord,
   editWord,
+  insertAfter,
+  insertAfterSpan,
+  insertLine,
+  nextLabel,
+  nextWordId,
+  idsRange,
+  clashMessage,
+  defaultSpan,
   moveBoundary,
+  moveGroup,
   moveWord,
   moveWords,
   planRetime,
@@ -22,6 +35,7 @@ import {
   setEdge,
   speakerLabels,
   splitWords,
+  toggleWord,
   wordRange,
 } from './correctionModel'
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
@@ -30,6 +44,9 @@ import { useEditorKeys } from './useEditorKeys'
 import { useFlash } from './useFlash'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import { useWaveformAudio } from './useWaveformAudio'
+import CheatSheet from './CheatSheet'
+import { contextMenuEntries } from './contextMenu'
+import { clampLaneHeight, defaultLaneHeight, loadLaneHeight, saveLaneHeight } from './laneLayout'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
@@ -99,6 +116,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const rootRef = React.useRef(null)
   const [confirmRevert, setConfirmRevert] = React.useState(false)
   const [moveAnchor, setMoveAnchor] = React.useState(null) // the lane's "Move to Speaker" picker
+  const [cheatAnchor, setCheatAnchor] = React.useState(null) // the cheat sheet popover's anchor
+  const cheatButtonRef = React.useRef(null)
+  const toggleCheatSheet = React.useCallback(() => setCheatAnchor((a) => (a ? null : cheatButtonRef.current)), [])
+  // The lane card's height: the user's splitter size (remembered), else every row up to 60% of the editor.
+  const [dragLaneH, setDragLaneH] = React.useState(() => loadLaneHeight(window.localStorage))
+  const [editorH, setEditorH] = React.useState(0)
 
   const src = React.useMemo(
     () => editorSource(getVideoSources(videoId, details.info, details.extension || '.mp4')),
@@ -123,6 +146,44 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const duration = Math.max(1, details.info?.duration || 0, ...words.map((w) => w.end), ...laughter.map((l) => l.end))
   const selected = React.useMemo(() => selectedIds(words, range), [words, range])
   const unsure = words.filter((w) => w.unsure).length
+  // A selection of words whose words are gone (an undo, a delete) leaves no shading behind; a plain time range may be empty.
+  React.useEffect(() => {
+    if (range && (range.id !== undefined || range.ids) && !selected.size) setRange(null)
+  }, [range, selected])
+
+  React.useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return undefined
+    const measure = () => setEditorH(el.clientHeight)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const laneH = editorH
+    ? dragLaneH != null
+      ? clampLaneHeight(dragLaneH, editorH)
+      : defaultLaneHeight(labels.length, editorH)
+    : undefined
+  const startSplit = (e) => {
+    e.preventDefault()
+    const y0 = e.clientY
+    const h0 = laneH
+    let h = h0
+    let moved = false
+    const move = (ev) => {
+      moved = true
+      h = clampLaneHeight(h0 + (y0 - ev.clientY), editorH)
+      setDragLaneH(h)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (moved) saveLaneHeight(window.localStorage, h) // a click without a drag keeps the lane fitting its rows
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   const toSource = React.useCallback((playerTime) => playheadToSource(playerTime, trim), [trim])
   const seek = React.useCallback(
@@ -137,21 +198,45 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const selectTurn = React.useCallback(
     (tu) => {
-      setRange({ a: tu.start, b: tu.end })
+      setRange(idsRange(words, tu.words.map((w) => w.id))) // the turn's own words, never another Speaker's Crosstalk
       seek(tu.start)
     },
-    [seek],
+    [words, seek],
   )
   const { apply } = ed
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
-  const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at)), [apply])
-  const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label)), [apply])
-  const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids)), [apply])
-
   const [flash, setFlash] = useFlash()
+  // Applies op(doc, {onClash, onNoRoom}) as one edit; a refusal flashes why (a clash: which Speaker and
+  // when; no room: `noRoom`) and changes nothing. True when the edit was not refused.
+  const applyRefusable = React.useCallback(
+    (op, { mergeKey, noRoom = 'No room there' } = {}) => {
+      let refused = false
+      const refuse = (message) => {
+        refused = true
+        setFlash(message)
+      }
+      apply((doc) => op(doc, { onClash: (c) => refuse(clashMessage(c, nameOf)), onNoRoom: () => refuse(noRoom) }), mergeKey)
+      return !refused
+    },
+    [apply, setFlash, nameOf],
+  )
+  const onClash = React.useCallback((c) => setFlash(clashMessage(c, nameOf)), [setFlash, nameOf])
+  const onBoundary = React.useCallback((before, after, at) => applyRefusable((doc, r) => moveBoundary(doc, before, after, at, r.onClash)), [applyRefusable])
+  const onMove = React.useCallback((ids, label) => applyRefusable((doc, r) => moveWords(doc, ids, label, r.onClash)), [applyRefusable])
+  const onSplit = React.useCallback((ids) => applyRefusable((doc, r) => splitWords(doc, ids, r.onClash)), [applyRefusable])
   const outsideTrim = React.useCallback(() => setFlash('That word is outside the trimmed Clip'), [setFlash])
   const audition = useAudition({ rootRef, videoRef, playhead, toSource, trim, onOutside: outsideTrim })
+  // A new line: label null means a new Speaker. The words are added, so the lane highlights them.
+  const onInsertLine = React.useCallback(
+    (label, text, from, to) => {
+      apply((doc) => insertLine(doc, label === null ? nextLabel(doc) : label, text, from, to))
+      seek(from)
+    },
+    [apply, seek],
+  )
 
+  const onToggleWord = React.useCallback((w) => setRange((r) => toggleWord(words, r, w)), [words])
+  const onSelectIds = React.useCallback((ids) => setRange(idsRange(words, ids)), [words])
   const onSelectWord = React.useCallback(
     (w) => {
       setRange(wordRange(w))
@@ -181,6 +266,143 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const onRetime = React.useCallback((id, mode, t) => retime(id, mode, t, { audition: true }), [retime])
 
+  // Move words `ids` by `dt` seconds, and to the Speaker row `row` (null: each keeps its own; a row past
+  // the last is a new Speaker). One undo step; refused drops flash why. A drop (opts.audition) plays the
+  // moved span and, for one word, selects and seeks to it like a click; a nudge (opts.mergeKey) neither.
+  const moveSelection = React.useCallback(
+    (ids, dt, row, opts = {}) => {
+      const doc = ed.doc
+      const label = row === null || row === undefined ? null : row >= labels.length ? nextLabel(doc) : labels[row]
+      const noRoom = `No room there for ${ids.length === 1 ? 'that word' : 'those words'}`
+      const applied = applyRefusable((d, r) => moveGroup(d, ids, dt, label, duration, r), { mergeKey: opts.mergeKey, noRoom })
+      const next = moveGroup(doc, ids, dt, label, duration)
+      if (next === doc) {
+        const one = ids.length === 1 && words.find((u) => u.id === ids[0])
+        if (applied && one && opts.audition) onSelectWord(one)
+        return
+      }
+      const moved = next.words.filter((u) => ids.includes(u.id))
+      setRange(ids.length === 1 ? wordRange(moved[0]) : idsRange(next.words, ids))
+      if (label && moved.some((u) => doc.words.find((o) => o.id === u.id).speaker !== label))
+        setFlash(`${ids.length} word(s) → ${nameOf(label)}`)
+      if (opts.audition) audition(Math.min(...moved.map((u) => u.start)), Math.max(...moved.map((u) => u.end)))
+    },
+    [ed.doc, labels, words, duration, applyRefusable, audition, onSelectWord, nameOf, setFlash],
+  )
+  const onMoveWords = React.useCallback((ids, dt, row) => moveSelection(ids, dt, row, { audition: true }), [moveSelection])
+  // Delete words (the selection, a line, a menu entry) as one edit; Ctrl+Z restores them.
+  const deleteWordsAndFlash = React.useCallback(
+    (ids) => {
+      apply((doc) => deleteWords(doc, ids))
+      setFlash(`${ids.length} word(s) deleted`)
+    },
+    [apply, setFlash],
+  )
+  const deleteSelection = React.useCallback(
+    (ids) => {
+      deleteWordsAndFlash(ids)
+      setRange(null)
+    },
+    [deleteWordsAndFlash],
+  )
+
+  // 1-9 / N and the right-click menu share these: move words to a Speaker, or split them into a new one.
+  // A refusal (Crosstalk clash) flashes why and changes nothing.
+  const moveToSpeaker = React.useCallback(
+    (ids, label) => {
+      const moving = words.filter((w) => ids.includes(w.id) && w.speaker !== label).length
+      if (!moving) return setFlash(`Already ${nameOf(label)}`)
+      if (onMove(ids, label)) setFlash(`${moving} word(s) → ${nameOf(label)}`)
+    },
+    [words, onMove, nameOf, setFlash],
+  )
+  const splitToNew = React.useCallback(
+    (ids) => {
+      if (onSplit(ids)) setFlash(`Split ${ids.length} word(s) into a new Speaker`)
+    },
+    [onSplit, setFlash],
+  )
+
+  // The floating text field on the lane. `field` is {kind: 'word', id} (edit that word) or {kind: 'draw',
+  // label, start, end, after?} (a word being drawn, or with `after` (a word id) the one "Insert word
+  // after" adds: it only enters the doc when the typed text is saved, so one left empty changes nothing
+  // and draw / insert + typing are one undo step). openField is the entry point for double-click, Enter
+  // and the right-click menu.
+  const [field, setField] = React.useState(null)
+  const openField = React.useCallback((f) => setField(f), [])
+  const onDraw = React.useCallback((label, start, end) => setField({ kind: 'draw', label, start, end }), [])
+  const onEditWord = React.useCallback((id) => setField({ kind: 'word', id }), [])
+  const onFieldDone = React.useCallback(
+    (text, step) => {
+      const f = field
+      setField(null)
+      if (!f) return
+      const at = f.kind === 'word' ? (words.find((u) => u.id === f.id) || {}).start : f.start
+      // The neighbour is picked before the edit, so words a save inserts are skipped.
+      const to = step && at !== undefined ? (step > 0 ? words.find((u) => u.start > at && u.id !== f.id) : [...words].reverse().find((u) => u.start < at && u.id !== f.id)) : null
+      if (text !== null) {
+        if (f.kind === 'word') apply((doc) => editWord(doc, f.id, text))
+        else {
+          const id = ed.doc ? nextWordId(ed.doc) : null
+          apply((doc) => (f.after ? insertAfter(doc, f.after, text) : drawWord(doc, f.label, f.start, f.end, duration, text)))
+          if (id && text.trim()) setRange(wordRange({ id, start: f.start, end: f.end }))
+        }
+      }
+      if (to) {
+        setField({ kind: 'word', id: to.id })
+        seek(to.start)
+      }
+    },
+    [field, words, apply, ed.doc, duration, seek],
+  )
+
+  // The lane's right-click menu: {x, y, target, ids, wordId, label, t, moveAnchor}. Right-clicking an unselected
+  // word selects it first; every entry calls what its key or gesture calls.
+  const [menu, setMenu] = React.useState(null)
+  const closeMenu = React.useCallback(() => setMenu(null), [])
+  const onContextMenu = React.useCallback(
+    (m) => {
+      const word = m.wordId !== undefined ? words.find((u) => u.id === m.wordId) : null
+      if (word && !selected.has(word.id)) onSelectWord(word)
+      setMenu({ ...m, ids: word ? (selected.has(word.id) ? [...selected] : [word.id]) : [], moveAnchor: null })
+    },
+    [words, selected, onSelectWord],
+  )
+  const menuEntries = menu ? contextMenuEntries({ target: menu.target, count: menu.ids.length, labels, nameOf }) : []
+  // What a menu entry does once the menu is gone: the closing menu keeps a focus trap until its exit
+  // transition ends and would pull focus off a text field opened meanwhile (which then closes at once).
+  const afterMenu = React.useRef(null)
+  const runAfterMenu = (fn) => {
+    afterMenu.current = fn
+  }
+  const onMenuExited = () => {
+    const fn = afterMenu.current
+    afterMenu.current = null
+    if (fn) fn()
+  }
+  const runMenu = (id, item) => {
+    const m = menu
+    if (id !== 'move') closeMenu()
+    if (id === 'edit') runAfterMenu(() => openField({ kind: 'word', id: m.ids[0] }))
+    else if (id === 'delete') deleteSelection(m.ids)
+    else if (id === 'insert') {
+      const after = words.find((u) => u.id === m.ids[0])
+      runAfterMenu(() => openField({ kind: 'draw', label: after.speaker, ...insertAfterSpan(ed.doc, after.id), after: after.id }))
+    }
+    else if (id === 'play') {
+      const picked = words.filter((u) => m.ids.includes(u.id))
+      audition(Math.min(...picked.map((u) => u.start)), Math.max(...picked.map((u) => u.end)))
+    } else if (id === 'add') {
+      const sp = defaultSpan(words, m.label, m.t, duration)
+      if (sp) runAfterMenu(() => openField({ kind: 'draw', label: m.label, ...sp }))
+      else setFlash('No room there for a word')
+    } else if (id === 'move') {
+      closeMenu()
+      if (item.speaker === null) splitToNew(m.ids)
+      else moveToSpeaker(m.ids, item.speaker)
+    }
+  }
+
   // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
     if (closingRef.current) return
@@ -198,7 +420,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
   }
 
   useEditorKeys(rootRef, {
+    openField,
     setFlash,
+    moveToSpeaker,
+    splitToNew,
     ed,
     words,
     range,
@@ -215,6 +440,9 @@ const EditorBody = ({ videoId, details, onClose }) => {
     videoRef,
     laneRef,
     retime,
+    moveSelection,
+    deleteSelection,
+    toggleCheatSheet,
   })
 
   const title = details.info?.title || 'Clip'
@@ -222,7 +450,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
-    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
+    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
@@ -310,6 +538,13 @@ const EditorBody = ({ videoId, details, onClose }) => {
                     </IconButton>
                   </span>
                 </Tooltip>
+                <Tooltip title="Redo (Ctrl+Shift+Z)">
+                  <span>
+                    <IconButton size="small" disabled={!ed.canRedo} onClick={ed.redo} aria-label="Redo" sx={{ color: '#fff' }}>
+                      <RedoIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
               </Box>
               <TranscriptEditorPanel
                 words={words}
@@ -318,21 +553,34 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 nameOf={nameOf}
                 selected={selected}
                 onSelectTurn={selectTurn}
-                onSelectRange={setRange}
+                onSelectIds={onSelectIds}
                 onSeek={seek}
                 onEdit={onEdit}
                 onMove={onMove}
                 onSplit={onSplit}
+                onInsertLine={onInsertLine}
+                onDeleteLine={deleteWordsAndFlash}
+                onPlay={audition}
+                clipStart={trim ? trim.start : 0}
+                clipEnd={trim && trim.end != null ? trim.end : duration}
                 playhead={playhead}
                 toSource={toSource}
               />
-              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} />
+              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} onClash={onClash} />
             </Box>
           </Box>
-          <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
+          <Box
+            onPointerDown={startSplit}
+            title="Drag to resize the lane"
+            data-testid="editor-lane-splitter"
+            sx={{ height: 10, my: -0.5, cursor: 'row-resize', touchAction: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', '&:hover > div': { bgcolor: '#FFFFFF66' } }}
+          >
+            <Box sx={{ width: 48, height: 4, borderRadius: 2, bgcolor: '#FFFFFF33' }} />
+          </Box>
+          <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1, height: laneH, boxSizing: 'border-box', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
               <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3', whiteSpace: 'nowrap' }}>SPEAKERS LANE</Typography>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>{selected.size ? `${selected.size} word(s) selected` : 'Nothing selected'}</Typography>
               {selected.size > 0 && (
                 <Button size="small" color="inherit" endIcon={<ArrowDropDownIcon />} onClick={(e) => setMoveAnchor(e.currentTarget)} data-testid="editor-move-to-speaker" sx={{ py: 0, fontSize: 12, whiteSpace: 'nowrap', flex: 'none' }}>
                   Move to Speaker
@@ -348,13 +596,14 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onNew={() => onSplit([...selected])}
               />
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>
-                drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary ·
-                click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan ·
-                Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · R mark reviewed · Esc clear /
-                close
-              </Typography>
+              <Tooltip title="Keys and gestures (?)">
+                <IconButton ref={cheatButtonRef} size="small" onClick={toggleCheatSheet} aria-label="Show the cheat sheet" data-testid="editor-cheat-sheet-button" sx={{ color: '#FFFFFFB3', p: 0.25 }}>
+                  <HelpOutlineIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <CheatSheet anchorEl={cheatAnchor} onClose={() => setCheatAnchor(null)} />
             </Box>
+            <Box sx={{ flex: 1, minHeight: 0 }}>
             <TranscriptEditorLane
               ref={laneRef}
               videoRef={videoRef}
@@ -369,7 +618,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onSeek={seek}
               onBoundary={onBoundary}
               onSelectWord={onSelectWord}
+              onToggleWord={onToggleWord}
+              onSelectIds={onSelectIds}
               onRetime={onRetime}
+              onMoveWords={onMoveWords}
+              onDraw={onDraw}
+              onEditWord={onEditWord}
+              onContextMenu={onContextMenu}
+              field={field}
+              onFieldDone={onFieldDone}
               playhead={playhead}
               toSource={toSource}
               duration={duration}
@@ -377,9 +634,47 @@ const EditorBody = ({ videoId, details, onClose }) => {
               waveform={waveform}
               trim={trim}
             />
+            </Box>
           </Box>
         </>
       )}
+      <Menu
+        open={Boolean(menu)}
+        onClose={closeMenu}
+        disableRestoreFocus
+        slotProps={{ list: { dense: true, 'data-testid': 'editor-context-menu' } }}
+        TransitionProps={{ onExited: onMenuExited }}
+        anchorReference="anchorPosition"
+        anchorPosition={menu ? { top: menu.y, left: menu.x } : undefined}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {menuEntries.map((en) => (
+          <MenuItem
+            key={en.id}
+            data-testid={`editor-menu-${en.id}`}
+            onClick={(e) => (en.submenu ? setMenu((m) => ({ ...m, moveAnchor: e.currentTarget })) : runMenu(en.id))}
+            sx={{ gap: 3, justifyContent: 'space-between', minWidth: 200 }}
+          >
+            <span>{en.label}{en.submenu ? ' ▸' : ''}</span>
+            {en.key && <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #00000033', borderRadius: 0.5 }}>{en.key}</Box>}
+          </MenuItem>
+        ))}
+      </Menu>
+      <Menu
+        open={Boolean(menu && menu.moveAnchor)}
+        anchorEl={menu ? menu.moveAnchor : null}
+        onClose={closeMenu}
+        disableRestoreFocus
+        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ list: { dense: true, 'data-testid': 'editor-move-menu' } }}
+      >
+        {(menuEntries.find((en) => en.submenu) || { submenu: [] }).submenu.map((it) => (
+          <MenuItem key={it.id} data-testid={`editor-menu-move-${it.id}`} onClick={() => runMenu('move', it)} sx={{ gap: 3, justifyContent: 'space-between', minWidth: 160 }}>
+            <span>{it.label}</span>
+            {it.key && <Box component="kbd" sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #00000033', borderRadius: 0.5 }}>{it.key}</Box>}
+          </MenuItem>
+        ))}
+      </Menu>
       <Dialog open={confirmRevert} onClose={() => setConfirmRevert(false)} data-testid="editor-revert-confirm">
         <DialogTitle>Revert to Scribe?</DialogTitle>
         <DialogContent>

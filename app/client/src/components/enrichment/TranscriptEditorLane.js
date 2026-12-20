@@ -1,7 +1,10 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
-import { planRetime, RETIME } from './correctionModel'
+import { drawSpan, planGroupMove, planRetime, RETIME, turnBoundaries } from './correctionModel'
+import { contextMenuTarget } from './contextMenu'
+import { dropRowAt, gestureFor, laneLayout, LAUGH_H, RULER_H, ROW_H, rowAtY, WAVE_H, wordsInRect, zoneAt } from './laneLayout'
+import WordField from './WordField'
 import {
   clampView,
   clampZoom,
@@ -17,22 +20,16 @@ import {
 } from './laneView'
 import { useWaveformCanvas } from './useWaveformCanvas'
 
-const RULER = 18
-const ROW = 30
-const WAVE = 48 // the waveform row, above Words
-const WORDS_H = 34 // the Words row: a word track of blocks
-const LAUGH = 14
-const PAD = 4
+const RULER = RULER_H
+const WAVE = WAVE_H
+const LAUGH = LAUGH_H
+const BLOCK_INSET = 6 // a word block sits this far in from its row's top and bottom
 const HANDLE_PX = 6 // a word block's edge handle
 const TEXT_MIN_PX = 28 // a block this wide shows its text
 const LABEL_W = 160
-
-// Every row's top edge and the lane's height, from the row heights above, in one place.
-const geometry = (rowCount) => {
-  const waveY = RULER + rowCount * ROW // the waveform row
-  const ticksY = waveY + WAVE // the Words row
-  return { waveY, ticksY, laughY: ticksY + WORDS_H, height: ticksY + WORDS_H + LAUGH + PAD }
-}
+const NEW_SPEAKER = '\0new' // a label no word has: the target of a drop below the last row
+const DRAW_MIN_S = 0.02 // a drag on empty row space shorter than this is a click
+const FIELD_W = 180 // room kept for the floating field at the track's right end
 
 const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
   const t = toSource(React.useSyncExternalStore(playhead.subscribe, playhead.get))
@@ -51,12 +48,23 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
   )
 }
 
-// Speakers lane: a row per Speaker (numbered for the 1–9 keys) with turn bars over word ticks,
-// unsure words marked, laughter read-only. Dragging selects a range (onRange({a, b})); clicking a
-// turn selects it and seeks; clicking elsewhere clears the selection and seeks. Dragging the line
-// between two turns of different Speakers calls onBoundary(before, after, at).
-// Words are blocks: a click selects one and seeks, dragging its body moves it, dragging an edge handle
-// resizes it (onRetime(id, RETIME mode, t) once, on drop; the block shows the live result).
+// Speakers lane: a row per Speaker (numbered for the 1–9 keys) holding that Speaker's word blocks over
+// its turns as a faint background; unsure words are yellow, added ones dashed, laughter is read-only.
+// Row layout and pointer routing are pure (laneLayout.js); see onPointerDown for the gestures:
+// a drag in the ruler or waveform selects a time range (onRange({a, b})); Shift+drag selects the
+// blocks a rectangle touches (onSelectIds); Shift+click toggles a word (onToggleWord); a click on a
+// turn background selects it and seeks; clicking elsewhere clears the selection and seeks. A plain
+// drag on empty row space (or across a turn's background) draws a word for that row's Speaker:
+// onDraw(label, start, end) with the span clamped to the Speaker's free gap; under 20 ms it is a click.
+// Double-clicking a block calls onEditWord(id). Right-click calls onContextMenu({x, y, target: 'word' | 'empty', wordId, label, t})
+// (client coordinates; label = the row's Speaker, t = the time) and the browser's own menu never opens in the lane. `field` ({kind:'word', id} or
+// {kind:'draw', label, start, end, after?}) is the floating text field shown over its block, finished with
+// onFieldDone(text | null, step) (WordField's contract). Dragging the line between two turns of different Speakers calls
+// onBoundary(before, after, at).
+// Words are blocks: a click selects one and seeks, dragging its body moves it freely, with the selection it belongs to:
+// sideways in time, up or down to another Speaker's row, below the last row to a new Speaker
+// (onMoveWords(ids, dt, row | null) once, on drop; the blocks show the clamped live result in the row
+// under the pointer). Dragging an edge handle resizes the word (onRetime(id, RETIME mode, t) once, on drop).
 // The track zooms and scrolls (see laneView.js): Ctrl/Cmd+wheel and pinch zoom around the pointer,
 // Shift+wheel, a sideways swipe and the scrollbar pan. While the video plays the view follows the
 // playhead a page at a time; a manual pan or zoom pauses that until the next play or seek, and a
@@ -74,7 +82,15 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     onSeek,
     onBoundary,
     onSelectWord,
+    onToggleWord,
+    onSelectIds,
     onRetime,
+    onMoveWords,
+    onDraw,
+    onEditWord,
+    onContextMenu,
+    field,
+    onFieldDone,
     playhead,
     toSource,
     duration,
@@ -87,6 +103,9 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
   const trackRef = React.useRef(null) // the full-length track inside the scroller
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
   const [dragW, setDragW] = React.useState(null) // {id, mode, t}: a word being retimed
+  const [dragG, setDragG] = React.useState(null) // {ids, dt, row}: words being moved freely; row null keeps each Speaker
+  const [drawing, setDrawing] = React.useState(null) // {label, start, end}: the span a draw would make
+  const [marquee, setMarquee] = React.useState(null) // {a, b, y0, y1}: a Shift+drag selection rectangle
   const [width, setWidth] = React.useState(0) // the visible track, px
   const [zoom, setZoom] = React.useState(null) // px per second; null = the whole Clip fits
   const [page, setPage] = React.useState(0) // which screenful the view is on (ruler ticks render around it)
@@ -97,7 +116,22 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
   const rowOf = (l) => labels.indexOf(l)
   const live = {} // word id -> {start, end} while a retime is dragged
   if (dragW) for (const c of planRetime(words, dragW.id, dragW.mode, dragW.t, duration)) live[c.id] = c
-  const { waveY, ticksY, laughY, height } = geometry(labels.length)
+  const layout = laneLayout(labels.length)
+  // A free move's live preview: the whole group at the clamped shift, in the row under the pointer
+  // (a row past the last is a new Speaker, drawn below the rows). `blocked`: no room, shown unmoved.
+  const liveRow = {} // word id -> row while a free move is dragged
+  let blocked = false
+  if (dragG) {
+    const label = dragG.row === null ? null : labels[dragG.row] || NEW_SPEAKER
+    const shift = planGroupMove(words, dragG.ids, dragG.dt, label, duration)
+    blocked = shift === null
+    for (const u of words)
+      if (dragG.ids.includes(u.id)) {
+        if (!blocked) live[u.id] = { start: u.start + shift, end: u.end + shift }
+        if (dragG.row !== null) liveRow[u.id] = dragG.row
+      }
+  }
+  const { waveY, laughY, height } = layout
 
   // The view as last set; its start follows the scroller's scrollLeft.
   const viewRef = React.useRef({ start: 0, pxPerSecond: 0 })
@@ -238,69 +272,168 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     const r = trackRef.current.getBoundingClientRect()
     return Math.min(duration, Math.max(0, (clientX - r.left) / pps))
   }
-  const boundaries = turns.slice(0, -1).flatMap((a, i) => {
-    const b = turns[i + 1]
-    return a.speaker !== b.speaker ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
+  const boundaries = turnBoundaries(turns)
+
+  // The block the floating field sits over: the word being edited, or the span being drawn (text '').
+  const fieldBlock = !field
+    ? null
+    : field.kind === 'word'
+      ? words.find((u) => u.id === field.id) || null
+      : { text: '', start: field.start, end: field.end, speaker: field.label }
+
+  const trackY = (clientY) => clientY - trackRef.current.getBoundingClientRect().top
+
+  // Pointer gestures, by gestureFor's name. Each takes what the pointer-down hit and returns
+  // {move(ev), up(ev, moved)}: `move` runs once the pointer has travelled past the click threshold, `up`
+  // on release (ev.type is 'pointercancel' when the browser aborted the drag, which must change nothing).
+  const selectTimeRange = (t0) => ({
+    move: (ev) => onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) }),
+    up: (ev, moved) => {
+      if (moved || ev.type !== 'pointerup') return
+      onRange(null)
+      onSeek(t0)
+    },
   })
+  // Drawing a word: a drag from empty row space (or a turn's background) clamps to the row's free gap.
+  // Released under DRAW_MIN_S it is a click: a turn background selects the turn, empty space seeks.
+  const drawGesture = (h) => {
+    const label = labels[rowAtY(layout, h.y0)]
+    const span = (ev) => drawSpan(words, label, h.t0, timeAt(ev.clientX), duration)
+    return {
+      move: (ev) => {
+        const sp = Math.abs(timeAt(ev.clientX) - h.t0) >= DRAW_MIN_S && span(ev)
+        setDrawing(sp ? { label, ...sp } : null)
+      },
+      up: (ev, moved) => {
+        setDrawing(null)
+        if (ev.type !== 'pointerup') return
+        if (moved && Math.abs(timeAt(ev.clientX) - h.t0) >= DRAW_MIN_S) {
+          const sp = span(ev)
+          if (sp) onDraw(label, sp.start, sp.end)
+          return
+        }
+        if (h.turnIdx !== undefined) onSelectTurn(turns[h.turnIdx])
+        else {
+          onRange(null)
+          onSeek(h.t0)
+        }
+      },
+    }
+  }
+  const gestures = {
+    range: (h) => selectTimeRange(h.t0),
+    'row-empty': drawGesture,
+    turn: (h) => drawGesture({ ...h, turnIdx: Number(h.turnIdx) }),
+    toggle: (h) => ({
+      move: () => {},
+      up: (ev, moved) => {
+        if (!moved && ev.type === 'pointerup') onToggleWord(h.word)
+      },
+    }),
+    marquee: (h) => {
+      const rect = (ev) => ({ a: h.t0, b: timeAt(ev.clientX), y0: h.y0, y1: trackY(ev.clientY) })
+      return {
+        move: (ev) => setMarquee(rect(ev)),
+        up: (ev, moved) => {
+          setMarquee(null)
+          if (moved && ev.type === 'pointerup') onSelectIds(wordsInRect(words, labels, layout, rect(ev)))
+        },
+      }
+    },
+    boundary: (h) => ({
+      move: (ev) => setDragB({ i: h.bIdx, t: timeAt(ev.clientX) }),
+      up: (ev, moved) => {
+        setDragB(null)
+        if (moved && ev.type === 'pointerup') onBoundary(turns[h.bIdx], turns[h.bIdx + 1], timeAt(ev.clientX))
+      },
+    }),
+    // A word block: its body moves it (a selection it belongs to moves along) in time and between
+    // rows; an edge handle (data-handle) retimes one edge. A click selects the word.
+    word: (h) => {
+      if (!h.handle) {
+        const ids = selected.has(h.word.id) && selected.size > 1 ? [...selected] : [h.word.id]
+        const at = (ev) => {
+          const row = dropRowAt(layout, trackY(ev.clientY))
+          return { ids, dt: timeAt(ev.clientX) - h.t0, row: row === rowOf(h.word.speaker) ? null : row }
+        }
+        return {
+          move: (ev) => setDragG(at(ev)),
+          up: (ev, moved) => {
+            setDragG(null)
+            if (ev.type !== 'pointerup') return
+            if (moved) {
+              const d = at(ev)
+              onMoveWords(d.ids, d.dt, d.row)
+            } else onSelectWord(h.word)
+          },
+        }
+      }
+      const mode = h.handle
+      const from = mode === RETIME.END ? h.word.end : h.word.start
+      const dropAt = (ev) => from + timeAt(ev.clientX) - h.t0 // the dragged word's new edge
+      return {
+        move: (ev) => setDragW({ id: h.word.id, mode, t: dropAt(ev) }),
+        up: (ev, moved) => {
+          setDragW(null)
+          if (ev.type !== 'pointerup') return
+          if (moved) onRetime(h.word.id, mode, dropAt(ev))
+          else onSelectWord(h.word)
+        },
+      }
+    },
+  }
+  gestures.handle = gestures.word
 
   const onPointerDown = (e) => {
     if (e.button !== 0) return
     const target = e.currentTarget
     const x0 = e.clientX
     const t0 = timeAt(x0)
-    const bIdx = e.target.dataset.boundary
-    const wordEl = e.target.closest('[data-word]')
-    const wordId = wordEl?.dataset.word
-    const handle = e.target.dataset.handle // 'start' | 'end' on a word's edge
-    const turnIdx = e.target.closest('[data-turn]')?.dataset.turn
-    target.setPointerCapture(e.pointerId)
+    const y0 = trackY(e.clientY)
+    const wordId = e.target.closest('[data-word]')?.dataset.word
     const word = wordId !== undefined ? words.find((u) => u.id === wordId) : null
-    const mode = handle || RETIME.MOVE
-    const from = word ? (mode === RETIME.END ? word.end : word.start) : 0
-    const dropAt = (ev) => from + timeAt(ev.clientX) - t0 // the dragged word's new edge or start
+    const bIdx = e.target.dataset.boundary
+    const turnIdx = e.target.closest('[data-turn]')?.dataset.turn
+    const kind = gestureFor({
+      zone: zoneAt(layout, y0).zone,
+      shift: e.shiftKey,
+      boundary: bIdx !== undefined,
+      onWord: Boolean(word),
+      handle: e.target.dataset.handle,
+      onTurn: turnIdx !== undefined,
+    })
+    const g = gestures[kind]({ t0, y0, word, handle: e.target.dataset.handle, bIdx: Number(bIdx), turnIdx })
+    target.setPointerCapture(e.pointerId)
     let moved = false
     const move = (ev) => {
-      if (Math.abs(ev.clientX - x0) > 3) moved = true
-      if (!moved) return
-      if (word) setDragW({ id: word.id, mode, t: dropAt(ev) })
-      else if (bIdx !== undefined) setDragB({ i: Number(bIdx), t: timeAt(ev.clientX) })
-      else onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) })
+      if (Math.abs(ev.clientX - x0) > 3 || Math.abs(ev.clientY - e.clientY) > 3) moved = true
+      if (moved) g.move(ev)
     }
     const up = (ev) => {
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
       target.removeEventListener('pointercancel', up)
-      if (word) {
-        setDragW(null)
-        if (ev.type !== 'pointerup') return
-        if (moved) onRetime(word.id, mode, dropAt(ev))
-        else onSelectWord(word)
-        return
-      }
-      if (bIdx !== undefined) {
-        setDragB(null)
-        const i = Number(bIdx)
-        if (moved && ev.type === 'pointerup') onBoundary(turns[i], turns[i + 1], timeAt(ev.clientX))
-        return
-      }
-      if (moved || ev.type !== 'pointerup') return
-      if (turnIdx !== undefined) onSelectTurn(turns[Number(turnIdx)])
-      else {
-        onRange(null)
-        onSeek(t0)
-      }
+      g.up(ev, moved)
     }
     target.addEventListener('pointermove', move)
     target.addEventListener('pointerup', up)
     target.addEventListener('pointercancel', up)
   }
 
+  const onContextMenuAt = (e) => {
+    const y = trackY(e.clientY)
+    const wordId = e.target.closest('[data-word]')?.dataset.word
+    const target = contextMenuTarget({ zone: zoneAt(layout, y).zone, onWord: wordId !== undefined })
+    if (target) onContextMenu({ x: e.clientX, y: e.clientY, target, wordId, label: labels[rowAtY(layout, y)], t: timeAt(e.clientX) })
+  }
+
   return (
+    <Box onContextMenu={(e) => e.preventDefault()} sx={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}>
     <Box sx={{ display: 'flex', alignItems: 'flex-start', userSelect: 'none' }} data-testid="editor-speakers-lane">
       <Box sx={{ width: LABEL_W, flex: 'none', height, fontSize: 12 }}>
         <Box sx={{ height: RULER }} />
         {labels.map((l, i) => (
-          <Box key={l} sx={{ height: ROW, display: 'flex', alignItems: 'center', gap: 0.75, pr: 1, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+          <Box key={l} sx={{ height: ROW_H, display: 'flex', alignItems: 'center', gap: 0.75, pr: 1, overflow: 'hidden', whiteSpace: 'nowrap' }}>
             {i < 9 && (
               <Box component="kbd" title={`Press ${i + 1} to move the selected words to this Speaker`} sx={{ fontFamily: 'monospace', fontSize: 11, px: 0.5, border: '1px solid #FFFFFF33', borderRadius: 0.5, color: '#FFFFFFB3', flex: 'none' }}>
                 {i + 1}
@@ -315,9 +448,6 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
         <Box sx={{ height: WAVE, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>
           Waveform
         </Box>
-        <Box sx={{ height: WORDS_H, color: '#FFFFFF66', fontSize: 11, display: 'flex', alignItems: 'center' }}>
-          Words
-        </Box>
         <Box sx={{ height: LAUGH, color: '#FFFFFF66', fontSize: 10.5, display: 'flex', alignItems: 'center' }}>
           Laughter
         </Box>
@@ -326,6 +456,11 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
         <Box
           ref={trackRef}
           onPointerDown={onPointerDown}
+          onContextMenu={onContextMenuAt}
+          onDoubleClick={(e) => {
+            const id = e.target.closest('[data-word]')?.dataset.word
+            if (id !== undefined) onEditWord(id)
+          }}
           sx={{
             position: 'relative',
             // A formatting context of its own: the waveform row's margin-top must not collapse through the
@@ -365,8 +500,8 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                 position: 'absolute',
                 left: 0,
                 right: 0,
-                top: RULER + i * ROW,
-                height: ROW,
+                top: layout.rowTop(i),
+                height: ROW_H,
                 borderTop: '1px solid #FFFFFF0D',
                 pointerEvents: 'none',
               }}
@@ -418,41 +553,23 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                     position: 'absolute',
                     left: x(tu.start),
                     width: x(w),
-                    top: RULER + rowOf(tu.speaker) * ROW + 5,
-                    height: ROW - 10,
+                    top: layout.rowTop(rowOf(tu.speaker)) + 2,
+                    height: ROW_H - 4,
                     bgcolor: speakerColour(tu.speaker),
-                    opacity: 0.85,
-                    borderRadius: '3px',
+                    opacity: 0.18,
+                    borderRadius: '4px',
                     cursor: 'pointer',
-                    '&:hover': { opacity: 1 },
+                    '&:hover': { opacity: 0.3 },
                   }}
-                >
-                  {tu.words
-                    .filter((u) => u.unsure)
-                    .map((u) => (
-                      <Box
-                        key={u.id}
-                        sx={{
-                          position: 'absolute',
-                          left: `${((u.start - tu.start) / w) * 100}%`,
-                          top: -3,
-                          width: 6,
-                          height: 6,
-                          borderRadius: '50%',
-                          bgcolor: '#FFD54F',
-                          border: '1px solid #000',
-                          pointerEvents: 'none',
-                        }}
-                      />
-                    ))}
-                </Box>
+                />
               </Tooltip>
             )
           })}
           {words.map((raw) => {
             const w = live[raw.id] ? { ...raw, ...live[raw.id] } : raw
             const px = (w.end - w.start) * pps
-            const dragging = dragW && dragW.id === w.id
+            const dragging = (dragW && dragW.id === w.id) || Boolean(dragG && dragG.ids.includes(w.id))
+            const row = liveRow[w.id] !== undefined ? liveRow[w.id] : rowOf(w.speaker)
             const hw = Math.min(HANDLE_PX, px / 3)
             const handleSx = {
               position: 'absolute',
@@ -475,16 +592,16 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                   position: 'absolute',
                   left: x(w.start),
                   width: `max(2px, ${x(w.end - w.start)})`,
-                  top: ticksY + 3,
-                  height: WORDS_H - 6,
+                  top: layout.rowTop(row) + BLOCK_INSET,
+                  height: ROW_H - 2 * BLOCK_INSET,
                   borderRadius: '2px',
                   boxSizing: 'border-box',
-                  bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker),
+                  bgcolor: w.unsure ? '#FFD54F' : row >= labels.length ? '#B0BEC5' : speakerColour(labels[row]),
                   cursor: 'grab',
                   overflow: 'hidden',
                   zIndex: dragging ? 4 : 1,
                   // added: typed in this session, not yet placed
-                  outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none',
+                  outline: dragging && blocked ? '2px solid #F44336' : selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none',
                 }}
               >
                 <Box data-handle={RETIME.START} data-word={w.id} sx={{ ...handleSx, left: 0 }} />
@@ -496,7 +613,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                       display: 'block',
                       px: `${hw}px`,
                       fontSize: 11,
-                      lineHeight: `${WORDS_H - 6}px`,
+                      lineHeight: `${ROW_H - 2 * BLOCK_INSET}px`,
                       color: '#111',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -504,7 +621,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                       pointerEvents: 'none',
                     }}
                   >
-                    {dragging ? `${w.start.toFixed(2)}–${w.end.toFixed(2)}` : w.text}
+                    {dragW && dragW.id === w.id ? `${w.start.toFixed(2)}–${w.end.toFixed(2)}` : w.text}
                   </Typography>
                 )}
               </Box>
@@ -539,8 +656,8 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
                   left: x(dragging ? dragB.t : at),
                   ml: '-3px',
                   width: 6,
-                  top: RULER + Math.min(ra, rb) * ROW + 3,
-                  height: (Math.abs(ra - rb) + 1) * ROW - 6,
+                  top: layout.rowTop(Math.min(ra, rb)) + 3,
+                  height: (Math.abs(ra - rb) + 1) * ROW_H - 6,
                   cursor: 'ew-resize',
                   zIndex: 2,
                   borderLeft: '2px solid',
@@ -550,7 +667,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
               />
             )
           })}
-          {range && (
+          {range && !range.ids && (
             <Box
               sx={{
                 position: 'absolute',
@@ -564,9 +681,66 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
               }}
             />
           )}
+          {marquee && (
+            <Box
+              sx={{
+                position: 'absolute',
+                left: x(Math.min(marquee.a, marquee.b)),
+                width: x(Math.abs(marquee.b - marquee.a)),
+                top: Math.min(marquee.y0, marquee.y1),
+                height: Math.abs(marquee.y1 - marquee.y0),
+                bgcolor: '#3399FF22',
+                border: '1px dashed #3399FF',
+                pointerEvents: 'none',
+                zIndex: 5,
+              }}
+            />
+          )}
+          {drawing && (
+            <Box
+              data-testid="editor-draw-preview"
+              sx={{
+                position: 'absolute',
+                left: x(drawing.start),
+                width: `max(2px, ${x(drawing.end - drawing.start)})`,
+                top: layout.rowTop(rowOf(drawing.label)) + BLOCK_INSET,
+                height: ROW_H - 2 * BLOCK_INSET,
+                borderRadius: '2px',
+                bgcolor: `${speakerColour(drawing.label)}99`,
+                outline: '1px dashed #FFB74D',
+                pointerEvents: 'none',
+                zIndex: 4,
+              }}
+            />
+          )}
+          {fieldBlock && (
+            <Box
+              data-testid="editor-word-field"
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.stopPropagation()}
+              sx={{
+                position: 'absolute',
+                left: `${Math.max(0, Math.min(fieldBlock.start * pps, duration * pps - FIELD_W))}px`,
+                top: Math.max(0, layout.rowTop(rowOf(fieldBlock.speaker)) + BLOCK_INSET - 26),
+                zIndex: 6,
+                cursor: 'text',
+              }}
+            >
+              {/* a new element per target, so Tab onto the next word starts a fresh field */}
+              <WordField
+                key={field.kind === 'word' ? field.id : `draw:${field.label}:${field.start}`}
+                word={fieldBlock}
+                onDone={onFieldDone}
+                label="Edit word on the lane"
+                style={{ fontSize: 13, padding: '2px 4px', minWidth: '12ch', boxShadow: '0 2px 8px #0008', background: '#1b3a5c' }}
+              />
+            </Box>
+          )}
           <Playhead playhead={playhead} toSource={toSource} duration={duration} pxPerSecond={pps} />
         </Box>
       </Box>
+    </Box>
     </Box>
   )
 })

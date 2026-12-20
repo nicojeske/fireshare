@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 import requests
@@ -50,16 +51,25 @@ def is_unsure(word):
 
 
 def group_turns(words, word_text=lambda w: w['text']):
-    """Time-sorted words -> turns: a new turn on a Speaker change or a pause over TURN_GAP_S.
+    """Words -> turns, ordered by start (turns may overlap: Crosstalk). Word `w` of Speaker S
+    joins S's latest turn when the pause since its end is at most TURN_GAP_S and no word of
+    another Speaker lies wholly in that pause; otherwise it starts a new turn. Another
+    Speaker ends a turn only by speaking in one of its pauses, not by talking over it.
     `word_text` renders each word into the turn's text."""
-    turns = []
+    words = sorted(words, key=lambda w: w['start'])
+    starts = [u['start'] for u in words]
+    turns, latest = [], {}
     for w in words:
-        last = turns[-1] if turns else None
-        if last and last['speaker'] == w['speaker'] and w['start'] - last['end'] <= TURN_GAP_S:
-            last['end'] = max(last['end'], w['end'])
-            last['text'] += ' ' + word_text(w)
+        t = latest.get(w['speaker'])
+        if t and w['start'] - t['end'] <= TURN_GAP_S and not any(
+                u['speaker'] != w['speaker'] and u['end'] <= w['start']
+                for u in words[bisect_left(starts, t['end']):bisect_right(starts, w['start'])]):
+            t['end'] = max(t['end'], w['end'])
+            t['text'] += ' ' + word_text(w)
         else:
-            turns.append({'speaker': w['speaker'], 'start': w['start'], 'end': w['end'], 'text': word_text(w)})
+            t = {'speaker': w['speaker'], 'start': w['start'], 'end': w['end'], 'text': word_text(w)}
+            turns.append(t)
+            latest[w['speaker']] = t
     return turns
 
 

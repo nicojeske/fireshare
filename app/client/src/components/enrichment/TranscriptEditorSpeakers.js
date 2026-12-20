@@ -31,7 +31,7 @@ const Suggestion = ({ label, suggestion, isAddedInEditor, onAccept }) => {
   )
 }
 
-const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, suggestion, isAddedInEditor, apply }) => {
+const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, suggestion, isAddedInEditor, apply, onClash }) => {
   const [into, setInto] = React.useState(null)
   const [keep, setKeep] = React.useState('')
   const count = doc.words.filter((w) => w.speaker === label).length
@@ -112,7 +112,7 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
             size="small"
             variant="contained"
             onClick={() => {
-              apply((d) => mergeSpeakers(d, label, into, keep === '' ? null : keep))
+              apply((d) => mergeSpeakers(d, label, into, keep === '' ? null : keep, onClash))
               setInto(null)
             }}
           >
@@ -130,7 +130,7 @@ const SpeakerRow = ({ doc, label, index, labels, persons, personName, nameOf, su
 // Compact Speaker list: a Person picker per Speaker, Fireshare's suggestions with Accept and
 // Accept all, Merge… (asks which Person stays) and Add Speaker. Every change goes through
 // apply(op) like any other edit. isAddedInEditor(label): the Speaker was split off or added in the editor (no voice to suggest from).
-const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isAddedInEditor, nameOf, apply }) => {
+const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isAddedInEditor, nameOf, apply, onClash }) => {
   const personName = React.useCallback((id) => (persons.find((p) => p.id === id) || {}).name, [persons])
   const pending = labels.filter((l) => suggestionFor(doc, suggestions, l)).length
   return (
@@ -157,6 +157,7 @@ const TranscriptEditorSpeakers = ({ doc, labels, persons, suggestions, isAddedIn
           suggestion={suggestionFor(doc, suggestions, l)}
           isAddedInEditor={isAddedInEditor(l)}
           apply={apply}
+          onClash={onClash}
         />
       ))}
     </Box>
