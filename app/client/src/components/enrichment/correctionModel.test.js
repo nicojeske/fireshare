@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWords, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
+import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWord, moveWords, nudgeWord, planRetime, setEdge, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -351,5 +351,96 @@ describe('laughterOf', () => {
     const ctx = { audio_cues: [{ t: 1, end: 2, source: 'scribe', kind: 'laughter' }, { t: 3, end: 4, source: 'ebur128', kind: 'laughter' }, { t: 5, end: 6, source: 'scribe', kind: 'music' }] }
     expect(laughterOf(ctx)).toEqual([{ start: 1, end: 2 }])
     expect(laughterOf(null)).toEqual([])
+  })
+})
+
+// Retiming: words a (0-1), b (1.005-2, touches a), c (3-4)
+const retimeDoc = () => ({
+  words: [
+    { id: 'a', text: 'a', start: 0, end: 1, speaker: 's', unsure: true, logprob: -2, added: true },
+    { id: 'b', text: 'b', start: 1.005, end: 2, speaker: 's', unsure: false, logprob: -1 },
+    { id: 'c', text: 'c', start: 3, end: 4, speaker: 's', unsure: false },
+  ],
+  persons: {},
+  known: ['s'],
+  seq: 3,
+})
+const at = (d, id) => d.words.find((w) => w.id === id)
+
+describe('moveWord', () => {
+  it('moves a word keeping its length, touched, without logprob, unsure or added', () => {
+    const d = moveWord(retimeDoc(), 'c', 3.3, 10)
+    expect(at(d, 'c')).toMatchObject({ start: 3.3, end: 4.3, touched: true, unsure: false })
+    expect(at(d, 'c').logprob).toBeUndefined()
+    const m = moveWord(retimeDoc(), 'a', 0, 10) // a no-op does not touch
+    expect(m).toEqual(retimeDoc())
+    expect(at(moveWord(retimeDoc(), 'a', 0.001, 10), 'a')).not.toHaveProperty('added')
+  })
+  it('clamps at both neighbours, at 0 and at the duration, and never pushes', () => {
+    expect(at(moveWord(retimeDoc(), 'c', 0, 10), 'c')).toMatchObject({ start: 2, end: 3 })
+    expect(at(moveWord(retimeDoc(), 'c', 9, 10), 'c')).toMatchObject({ start: 9, end: 10 })
+    expect(at(moveWord(retimeDoc(), 'a', -5, 10), 'a')).toMatchObject({ start: 0, end: 1 })
+    const d = moveWord(retimeDoc(), 'b', 0, 10)
+    expect(at(d, 'b')).toMatchObject({ start: 1, end: 1.995 })
+    expect(at(d, 'a')).toMatchObject({ start: 0, end: 1 })
+    expect(at(moveWord(retimeDoc(), 'b', 2.5, 10), 'b')).toMatchObject({ start: 2.005, end: 3 })
+  })
+  it('rounds to the ms and returns the same doc for no change', () => {
+    expect(at(moveWord(retimeDoc(), 'c', 3.12349, 10), 'c').start).toBe(3.123)
+    const d = retimeDoc()
+    expect(moveWord(d, 'c', 3, 10)).toBe(d)
+    expect(moveWord(d, 'zzz', 3, 10)).toBe(d)
+  })
+})
+
+describe('setEdge', () => {
+  it('holds the minimum length', () => {
+    expect(at(setEdge(retimeDoc(), 'c', 'end', 3, 10), 'c')).toMatchObject({ start: 3, end: 3.02 })
+    expect(at(setEdge(retimeDoc(), 'c', 'start', 9, 10), 'c')).toMatchObject({ start: 3.98, end: 4 })
+  })
+  it('moves a touching neighbour edge along, never below the minimum', () => {
+    const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
+    expect(at(d, 'b').start).toBe(0.5)
+    expect(at(d, 'a')).toMatchObject({ start: 0, end: 0.5, touched: true })
+    const e = setEdge(retimeDoc(), 'b', 'start', -3, 10)
+    expect(at(e, 'b').start).toBe(0.02)
+    expect(at(e, 'a')).toMatchObject({ start: 0, end: 0.02 })
+    const g = setEdge(retimeDoc(), 'a', 'end', 1.5, 10)
+    expect(at(g, 'a').end).toBe(1.5)
+    expect(at(g, 'b').start).toBe(1.5)
+  })
+  it('only clamps at a neighbour that does not touch', () => {
+    const d = setEdge(retimeDoc(), 'b', 'end', 9, 10)
+    expect(at(d, 'b').end).toBe(3)
+    expect(at(d, 'c')).toEqual(at(retimeDoc(), 'c'))
+    expect(at(setEdge(retimeDoc(), 'c', 'end', 99, 10), 'c').end).toBe(10)
+    expect(at(setEdge(retimeDoc(), 'a', 'start', -1, 10), 'a').start).toBe(0)
+  })
+  it('touches the word and clears added; no change returns the same doc', () => {
+    const d = setEdge(retimeDoc(), 'a', 'end', 0.9, 10)
+    expect(at(d, 'a')).toMatchObject({ unsure: false, touched: true })
+    expect(at(d, 'a')).not.toHaveProperty('added')
+    expect(at(d, 'a').logprob).toBeUndefined()
+    const s = retimeDoc()
+    expect(setEdge(s, 'c', 'end', 4, 10)).toBe(s)
+  })
+})
+
+describe('nudgeWord', () => {
+  it('moves the whole word, or only its end edge, with the same clamping', () => {
+    expect(at(nudgeWord(retimeDoc(), 'c', 0.01, 10), 'c')).toMatchObject({ start: 3.01, end: 4.01 })
+    expect(at(nudgeWord(retimeDoc(), 'c', -0.05, 10), 'c')).toMatchObject({ start: 2.95, end: 3.95 })
+    expect(at(nudgeWord(retimeDoc(), 'c', 0.05, 10, 'end'), 'c')).toMatchObject({ start: 3, end: 4.05 })
+    expect(at(nudgeWord(retimeDoc(), 'c', -5, 10, 'end'), 'c')).toMatchObject({ start: 3, end: 3.02 })
+    expect(at(nudgeWord(retimeDoc(), 'a', -0.01, 10), 'a')).toMatchObject({ start: 0, end: 1 })
+    const d = retimeDoc()
+    expect(nudgeWord(d, 'a', -0.01, 10)).toBe(d)
+  })
+})
+
+describe('planRetime', () => {
+  it('lists the changed words only', () => {
+    expect(planRetime(retimeDoc().words, 'b', 'start', 0.5, 10)).toEqual([{ id: 'b', start: 0.5, end: 2 }, { id: 'a', start: 0, end: 0.5 }])
+    expect(planRetime(retimeDoc().words, 'c', 'move', 3, 10)).toEqual([])
   })
 })
