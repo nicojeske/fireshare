@@ -16,6 +16,7 @@ import {
   buildTurns,
   editWord,
   idsRange,
+  clashMessage,
   moveBoundary,
   moveWord,
   moveWords,
@@ -188,11 +189,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const { apply } = ed
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
-  const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at)), [apply])
-  const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label)), [apply])
-  const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids)), [apply])
-
   const [flash, setFlash] = useFlash()
+  const onClash = React.useCallback((c) => setFlash(clashMessage(c, nameOf)), [setFlash, nameOf])
+  const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at, onClash)), [apply, onClash])
+  const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label, onClash)), [apply, onClash])
+  const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids, onClash)), [apply, onClash])
   const outsideTrim = React.useCallback(() => setFlash('That word is outside the trimmed Clip'), [setFlash])
   const audition = useAudition({ rootRef, videoRef, playhead, toSource, trim, onOutside: outsideTrim })
 
@@ -380,7 +381,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 playhead={playhead}
                 toSource={toSource}
               />
-              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} />
+              <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} onClash={onClash} />
             </Box>
           </Box>
           <Box

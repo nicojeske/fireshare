@@ -1,5 +1,5 @@
 import React from 'react'
-import { moveWords, RETIME, splitWords, wordRange } from './correctionModel'
+import { clashMessage, moveWords, RETIME, splitWords, wordRange } from './correctionModel'
 import { isTyping, overlayOpen } from './keyGuards'
 
 const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
@@ -63,15 +63,17 @@ export const useEditorKeys = (rootRef, s) => {
           const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
           if (!moving) setFlash(`Already ${nameOf(label)}`)
           else {
-            ed.apply((doc) => moveWords(doc, [...selected], label))
-            setFlash(`${moving} word(s) → ${nameOf(label)}`)
+            let refused = false
+            ed.apply((doc) => moveWords(doc, [...selected], label, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
+            if (!refused) setFlash(`${moving} word(s) → ${nameOf(label)}`)
           }
         }
       } else if (k === 'n') {
         if (!selected.size) setFlash('Select words on the Speakers lane first')
         else {
-          ed.apply((doc) => splitWords(doc, [...selected]))
-          setFlash(`Split ${selected.size} word(s) into a new Speaker`)
+          let refused = false
+          ed.apply((doc) => splitWords(doc, [...selected], (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
+          if (!refused) setFlash(`Split ${selected.size} word(s) into a new Speaker`)
         }
       } else if (k === 'j' || k === 'k') {
         // Step from the selected word, not the playhead: J/K seek to just before the word.
