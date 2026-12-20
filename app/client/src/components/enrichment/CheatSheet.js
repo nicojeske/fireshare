@@ -1,6 +1,6 @@
 import React from 'react'
 import { Box, Popover, Typography } from '@mui/material'
-import { CHEAT_SHEET } from './cheatSheet'
+import { CHEAT_SHEET } from './cheatSheetEntries'
 
 // The cheat-sheet popover: every key and gesture of the editor, from cheatSheet.js.
 const CheatSheet = ({ anchorEl, onClose }) => (

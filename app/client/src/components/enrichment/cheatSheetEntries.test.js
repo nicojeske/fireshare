@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHEAT_SHEET } from './cheatSheet'
+import { CHEAT_SHEET } from './cheatSheetEntries'
 
 describe('CHEAT_SHEET', () => {
   it('lists every entry as keys or a gesture plus what it does', () => {
