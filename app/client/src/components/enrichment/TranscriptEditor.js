@@ -2,6 +2,7 @@ import React from 'react'
 import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Tooltip, Typography } from '@mui/material'
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
 import RedoIcon from '@mui/icons-material/Redo'
 import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
@@ -14,6 +15,7 @@ import { speakerName } from './clipTranscript'
 import {
   buildTurns,
   editWord,
+  idsRange,
   moveBoundary,
   moveWord,
   moveWords,
@@ -23,6 +25,7 @@ import {
   setEdge,
   speakerLabels,
   splitWords,
+  toggleWord,
   wordRange,
 } from './correctionModel'
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
@@ -31,6 +34,8 @@ import { useEditorKeys } from './useEditorKeys'
 import { useFlash } from './useFlash'
 import { useCorrectionEditor } from './useCorrectionEditor'
 import { useWaveformAudio } from './useWaveformAudio'
+import CheatSheet from './CheatSheet'
+import { clampLaneHeight, defaultLaneHeight, loadLaneHeight, saveLaneHeight } from './laneLayout'
 import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
@@ -100,6 +105,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const rootRef = React.useRef(null)
   const [confirmRevert, setConfirmRevert] = React.useState(false)
   const [moveAnchor, setMoveAnchor] = React.useState(null) // the lane's "Move to Speaker" picker
+  const [cheatAnchor, setCheatAnchor] = React.useState(null) // the cheat sheet popover's anchor
+  const cheatButtonRef = React.useRef(null)
+  const toggleCheatSheet = React.useCallback(() => setCheatAnchor((a) => (a ? null : cheatButtonRef.current)), [])
+  // The lane card's height: the user's splitter size (remembered), else every row up to 60% of the editor.
+  const [dragLaneH, setDragLaneH] = React.useState(() => loadLaneHeight(window.localStorage))
+  const [editorH, setEditorH] = React.useState(0)
 
   const src = React.useMemo(
     () => editorSource(getVideoSources(videoId, details.info, details.extension || '.mp4')),
@@ -124,6 +135,38 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const duration = Math.max(1, details.info?.duration || 0, ...words.map((w) => w.end), ...laughter.map((l) => l.end))
   const selected = React.useMemo(() => selectedIds(words, range), [words, range])
   const unsure = words.filter((w) => w.unsure).length
+
+  React.useLayoutEffect(() => {
+    const el = rootRef.current
+    if (!el) return undefined
+    const measure = () => setEditorH(el.clientHeight)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const laneH = editorH
+    ? dragLaneH != null
+      ? clampLaneHeight(dragLaneH, editorH)
+      : defaultLaneHeight(labels.length, editorH)
+    : undefined
+  const startSplit = (e) => {
+    e.preventDefault()
+    const y0 = e.clientY
+    const h0 = laneH
+    let h = h0
+    const move = (ev) => {
+      h = clampLaneHeight(h0 + (y0 - ev.clientY), editorH)
+      setDragLaneH(h)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      saveLaneHeight(window.localStorage, h)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   const toSource = React.useCallback((playerTime) => playheadToSource(playerTime, trim), [trim])
   const seek = React.useCallback(
@@ -153,6 +196,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const outsideTrim = React.useCallback(() => setFlash('That word is outside the trimmed Clip'), [setFlash])
   const audition = useAudition({ rootRef, videoRef, playhead, toSource, trim, onOutside: outsideTrim })
 
+  const onToggleWord = React.useCallback((w) => setRange((r) => toggleWord(words, r, w)), [words])
+  const onSelectIds = React.useCallback((ids) => setRange(idsRange(words, ids)), [words])
   const onSelectWord = React.useCallback(
     (w) => {
       setRange(wordRange(w))
@@ -216,6 +261,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
     videoRef,
     laneRef,
     retime,
+    toggleCheatSheet,
   })
 
   const title = details.info?.title || 'Clip'
@@ -223,7 +269,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
-    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
+    <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
@@ -337,10 +383,18 @@ const EditorBody = ({ videoId, details, onClose }) => {
               <TranscriptEditorSpeakers doc={ed.doc} labels={labels} persons={ed.persons} suggestions={ed.suggestions} isAddedInEditor={ed.isAddedInEditor} nameOf={nameOf} apply={apply} />
             </Box>
           </Box>
-          <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1 }}>
+          <Box
+            onPointerDown={startSplit}
+            title="Drag to resize the lane"
+            data-testid="editor-lane-splitter"
+            sx={{ height: 10, my: -0.5, cursor: 'row-resize', touchAction: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', '&:hover > div': { bgcolor: '#FFFFFF66' } }}
+          >
+            <Box sx={{ width: 48, height: 4, borderRadius: 2, bgcolor: '#FFFFFF33' }} />
+          </Box>
+          <Box sx={{ border: '1px solid #FFFFFF14', borderRadius: 2, bgcolor: '#0B132B66', p: 1, height: laneH, boxSizing: 'border-box', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 0.5 }}>
               <Typography sx={{ fontSize: 12, fontWeight: 700, color: '#FFFFFFB3', whiteSpace: 'nowrap' }}>SPEAKERS LANE</Typography>
-              <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>{selected.size ? `${selected.size} word(s) selected` : 'Drag to select words'}</Typography>
+              <Typography sx={{ fontSize: 12, color: '#FFFFFF80', whiteSpace: 'nowrap' }}>{selected.size ? `${selected.size} word(s) selected` : 'Nothing selected'}</Typography>
               {selected.size > 0 && (
                 <Button size="small" color="inherit" endIcon={<ArrowDropDownIcon />} onClick={(e) => setMoveAnchor(e.currentTarget)} data-testid="editor-move-to-speaker" sx={{ py: 0, fontSize: 12, whiteSpace: 'nowrap', flex: 'none' }}>
                   Move to Speaker
@@ -356,13 +410,14 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onNew={() => onSplit([...selected])}
               />
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>
-                drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary ·
-                click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan ·
-                Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · Ctrl+Shift+Z redo · R mark reviewed · Esc clear /
-                close
-              </Typography>
+              <Tooltip title="Keys and gestures (?)">
+                <IconButton ref={cheatButtonRef} size="small" onClick={toggleCheatSheet} aria-label="Show the cheat sheet" data-testid="editor-cheat-sheet-button" sx={{ color: '#FFFFFFB3', p: 0.25 }}>
+                  <HelpOutlineIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              <CheatSheet anchorEl={cheatAnchor} onClose={() => setCheatAnchor(null)} />
             </Box>
+            <Box sx={{ flex: 1, minHeight: 0 }}>
             <TranscriptEditorLane
               ref={laneRef}
               videoRef={videoRef}
@@ -377,6 +432,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onSeek={seek}
               onBoundary={onBoundary}
               onSelectWord={onSelectWord}
+              onToggleWord={onToggleWord}
+              onSelectIds={onSelectIds}
               onRetime={onRetime}
               playhead={playhead}
               toSource={toSource}
@@ -385,6 +442,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
               waveform={waveform}
               trim={trim}
             />
+            </Box>
           </Box>
         </>
       )}

@@ -118,10 +118,6 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
 
   return (
     <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <Typography sx={{ fontSize: 11, color: '#FFFFFF73', mb: 0.5 }}>
-        Click a word to edit it. Enter (or clicking away) saves, Tab / Shift+Tab save and edit the next / previous word, an empty word is deleted, extra words are inserted after it. Esc cancels.
-        To change who said some words, drag across them or Shift+click; click a Speaker name for the whole turn.
-      </Typography>
       <Box
         ref={boxRef}
         data-testid="editor-transcript"
