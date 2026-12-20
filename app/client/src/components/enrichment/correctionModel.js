@@ -576,6 +576,14 @@ export const buildTurns = (words) => {
   return turns
 }
 
+// The draggable lines between turns (from buildTurns): {i, a, b, at} for each pair of consecutive turns
+// of different Speakers that do not overlap, `at` the middle of the pause between them.
+export const turnBoundaries = (turns) =>
+  turns.slice(0, -1).flatMap((a, i) => {
+    const b = turns[i + 1]
+    return a.speaker !== b.speaker && a.end <= b.start ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
+  })
+
 // For each turn (from buildTurns), the index of the closest earlier turn it overlaps in time, or -1.
 // The panel indents such a line and labels it "over <name>".
 export const overlapIndexes = (turns) =>

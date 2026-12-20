@@ -5,10 +5,18 @@ import { isInteractive, isTyping, overlayOpen } from './keyGuards'
 const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
 const ZOOM_KEY = 1.5 // one press of + or -
 
+// Ctrl/Cmd+Shift+Z or Ctrl+Y.
+const isRedo = (e) => {
+  if (e.altKey) return false
+  const k = e.key.toLowerCase()
+  if (e.ctrlKey || e.metaKey) return e.shiftKey ? k === 'z' : e.ctrlKey && !e.metaKey && k === 'y'
+  return false
+}
+
 // The editor's keyboard, on window capture so the page under it (its player, its arrow keys)
 // never sees the keys the editor handles: J/K (unsure words), Space, 1-9 / N (move or split
-// the selected words), Enter (edit the one selected word), + / - / 0 (zoom the lane), ? (the cheat sheet), R, Alt+arrows (nudge the selection), Delete/Backspace (delete the selection),
-// Ctrl/Cmd+Z, redo (Ctrl/Cmd+Shift+Z, Ctrl+Y), Esc (clear the selection, else close).
+// the selected words), Enter (edit the one selected word), + / - / 0 (zoom the lane), ? (the cheat sheet), R,
+// Alt+arrows (nudge the selection), Delete/Backspace (delete the selection), Ctrl/Cmd+Z, redo (Ctrl/Cmd+Shift+Z, Ctrl+Y), Esc (clear the selection, else close).
 // Any other key goes on to whoever wants it. The editor leaves every key alone while a text
 // field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
 // included), or the editor is closing.
@@ -32,7 +40,7 @@ export const useEditorKeys = (rootRef, s) => {
         ed.undo()
         return true
       }
-      if (!e.altKey && ((e.ctrlKey || e.metaKey) && e.shiftKey ? k === 'z' : e.ctrlKey && !e.metaKey && !e.shiftKey && k === 'y')) {
+      if (isRedo(e)) {
         e.preventDefault()
         ed.redo()
         return true

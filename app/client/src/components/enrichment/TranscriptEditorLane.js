@@ -1,7 +1,7 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
-import { drawSpan, planGroupMove, planRetime, RETIME } from './correctionModel'
+import { drawSpan, planGroupMove, planRetime, RETIME, turnBoundaries } from './correctionModel'
 import { contextMenuTarget } from './contextMenu'
 import { dropRowAt, gestureFor, laneLayout, LAUGH_H, RULER_H, ROW_H, rowAtY, WAVE_H, wordsInRect, zoneAt } from './laneLayout'
 import WordField from './WordField'
@@ -57,8 +57,8 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // drag on empty row space (or across a turn's background) draws a word for that row's Speaker:
 // onDraw(label, start, end) with the span clamped to the Speaker's free gap; under 20 ms it is a click.
 // Double-clicking a block calls onEditWord(id). Right-click calls onContextMenu({x, y, target: 'word' | 'empty', wordId, label, t})
-// (client coordinates; label = the row's Speaker, t = the time) and the browser's own menu never opens in the lane. `field` ({kind:'word', id, initial?} or
-// {kind:'draw', label, start, end}) is the floating text field shown over its block, finished with
+// (client coordinates; label = the row's Speaker, t = the time) and the browser's own menu never opens in the lane. `field` ({kind:'word', id} or
+// {kind:'draw', label, start, end, after?}) is the floating text field shown over its block, finished with
 // onFieldDone(text | null, step) (WordField's contract). Dragging the line between two turns of different Speakers calls
 // onBoundary(before, after, at).
 // Words are blocks: a click selects one and seeks, dragging its body moves it freely, with the selection it belongs to:
@@ -272,10 +272,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     const r = trackRef.current.getBoundingClientRect()
     return Math.min(duration, Math.max(0, (clientX - r.left) / pps))
   }
-  const boundaries = turns.slice(0, -1).flatMap((a, i) => {
-    const b = turns[i + 1]
-    return a.speaker !== b.speaker ? [{ i, a, b, at: (a.end + b.start) / 2 }] : []
-  })
+  const boundaries = turnBoundaries(turns)
 
   // The block the floating field sits over: the word being edited, or the span being drawn (text '').
   const fieldBlock = !field
@@ -734,10 +731,9 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
               <WordField
                 key={field.kind === 'word' ? field.id : `draw:${field.label}:${field.start}`}
                 word={fieldBlock}
-                initial={field.initial}
                 onDone={onFieldDone}
                 label="Edit word on the lane"
-                style={{ fontSize: 13, padding: '2px 4px', boxShadow: '0 2px 8px #0008', background: '#1b3a5c' }}
+                style={{ fontSize: 13, padding: '2px 4px', minWidth: '12ch', boxShadow: '0 2px 8px #0008', background: '#1b3a5c' }}
               />
             </Box>
           )}

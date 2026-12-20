@@ -2,7 +2,7 @@ import React from 'react'
 import { Box, Button, Menu, MenuItem, Typography } from '@mui/material'
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
-import { currentWordIds, overlapIndexes } from './correctionModel'
+import { currentWordIds, overlapIndexes, speakerSpan } from './correctionModel'
 import { speakerColour } from './speakerStyle'
 import WordField from './WordField'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
@@ -108,8 +108,8 @@ const AddLineBar = ({ onClick }) => (
 // The Speaker picker (onMove(ids, label) / onSplit(ids)) opens for a whole turn from its Speaker
 // name (which also selects the turn and seeks), or for part of one: drag across words, or
 // Shift+click a word to select from the word last clicked to edit (just that word if none). Those
-// select the words (onSelectRange({a, b})) and seek to the first.
-const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectRange, onSeek, onEdit, onMove, onSplit, onInsertLine, onDeleteLine, onPlay, clipStart, clipEnd, playhead, toSource }) => {
+// select the words (onSelectIds(ids)) and seek to the first.
+const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelectTurn, onSelectIds, onSeek, onEdit, onMove, onSplit, onInsertLine, onDeleteLine, onPlay, clipStart, clipEnd, playhead, toSource }) => {
   // Every word spoken at the playhead (Crosstalk has several). The store snapshot is a string so an
   // unchanged set does not re-render; the panel follows the earliest.
   const currentKey = React.useSyncExternalStore(playhead.subscribe, () => currentWordIds(words, toSource(playhead.get())).join('\n'))
@@ -127,12 +127,11 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
   const anchorRef = React.useRef(null) // the word index a Shift+click selects from
   const swallowClick = React.useRef(false) // a drag or Shift+click ended on a word: that click must not edit it
 
-  const span = (i, j) => words.slice(Math.min(i, j), Math.max(i, j) + 1)
-  const rangeOf = (ws) => ({ a: ws[0].start, b: ws[ws.length - 1].end })
+  const span = (i, j) => speakerSpan(words, i, j) // the Speaker the drag started on, never another's Crosstalk
   const pickWords = (i, j, el) => {
     const ws = span(i, j)
     anchorRef.current = null // the next Shift+click starts a new selection
-    onSelectRange(rangeOf(ws))
+    onSelectIds(ws.map((w) => w.id))
     onSeek(ws[0].start)
     setPicking({ anchor: el, ids: ws.map((w) => w.id), current: commonSpeaker(ws) })
   }
@@ -163,7 +162,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
     if (!d || i === d.to) return
     d.to = i
     d.moved = true
-    onSelectRange(rangeOf(span(d.from, i)))
+    onSelectIds(span(d.from, i).map((w) => w.id))
   }
 
   const scrollTo = (id) => {

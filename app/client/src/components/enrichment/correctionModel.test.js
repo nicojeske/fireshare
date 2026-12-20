@@ -20,6 +20,7 @@ import {
   insertAfterSpan,
   speakerSpan,
   trimSelfOverlaps,
+  turnBoundaries,
   fromTranscript,
   isAddedInEditor,
   laughterOf,
@@ -1024,5 +1025,18 @@ describe('trimSelfOverlaps (a legacy Clip whose Speaker overlaps itself)', () =>
   it('returns the same doc when nothing overlaps', () => {
     const d = talkingOver()
     expect(trimSelfOverlaps(d)).toBe(d)
+  })
+})
+
+describe('turnBoundaries', () => {
+  it('lies between consecutive turns of different Speakers that do not overlap, at the middle of the pause', () => {
+    const t = buildTurns([cw('a', 'speaker_0', 0, 1), cw('b', 'speaker_1', 1.5, 2), cw('c', 'speaker_1', 2.5, 3), cw('d', 'speaker_0', 3, 4)])
+    expect(turnBoundaries(t).map((x) => x.at)).toEqual([1.25, 3])
+  })
+  it('has none where a turn is run over by Crosstalk, or between turns of one Speaker', () => {
+    const run = buildTurns([cw('a', 'speaker_0', 0, 1), cw('a2', 'speaker_0', 1, 3), cw('b', 'speaker_1', 1.2, 1.5)])
+    expect(turnBoundaries(run)).toEqual([])
+    const same = buildTurns([cw('a', 'speaker_0', 0, 1), cw('a2', 'speaker_0', 5, 6)])
+    expect(turnBoundaries(same)).toEqual([])
   })
 })

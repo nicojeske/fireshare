@@ -1,5 +1,5 @@
-// What the lane's right-click menu offers, as data (the editor renders it). Every entry names the key or
-// gesture it mirrors; the editor runs the same functions those call, so refusals, flashes and undo agree.
+// What the lane's right-click menu offers, as data (the editor renders it). Every entry that has a key or
+// gesture names it (Play and Insert have none); the editor runs the same functions those call, so refusals, flashes and undo agree.
 
 // Where the right-click landed: 'word' (on a block), 'empty' (on a Speaker row), else null (no menu).
 export const contextMenuTarget = ({ zone, onWord }) => (zone !== 'row' ? null : onWord ? 'word' : 'empty')
@@ -14,8 +14,8 @@ export const contextMenuEntries = ({ target, count, labels, nameOf }) => {
   return [
     one && { id: 'edit', label: 'Edit text', key: 'Enter' },
     { id: 'delete', label: 'Delete', key: 'Del' },
-    { id: 'move', label: 'Move to Speaker', key: '', submenu: [...speakers, { id: 'new', label: 'New Speaker', key: 'N', speaker: null }] },
+    { id: 'move', label: 'Move to Speaker', key: '1–9 / N', submenu: [...speakers, { id: 'new', label: 'New Speaker', key: 'N', speaker: null }] },
     one && { id: 'insert', label: 'Insert word after', key: '' },
-    { id: 'play', label: 'Play these words', key: 'Space' },
+    { id: 'play', label: 'Play these words', key: '' },
   ].filter(Boolean)
 }

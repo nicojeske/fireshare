@@ -93,7 +93,7 @@ export const wordsInRect = (words, labels, layout, rect) => {
 //   boundary   drag a turn boundary          handle   retime a word's edge
 //   word       click selects, drag moves     toggle   Shift+click adds or removes the word
 //   turn       click selects the turn        marquee  Shift+drag selection rectangle
-//   row-empty  drag on empty row space (selects a time range for now; drawing a word later)
+//   row-empty  drag on empty row space (a drag draws a word; a click seeks)
 //   range      drag in the ruler, waveform or Laughter row selects a time range
 export const gestureFor = ({ zone, shift, boundary, onWord, handle, onTurn }) => {
   if (boundary) return 'boundary'

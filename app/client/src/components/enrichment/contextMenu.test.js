@@ -10,9 +10,9 @@ describe('contextMenuEntries', () => {
     expect(e.map((x) => [x.id, x.label, x.key])).toEqual([
       ['edit', 'Edit text', 'Enter'],
       ['delete', 'Delete', 'Del'],
-      ['move', 'Move to Speaker', ''],
+      ['move', 'Move to Speaker', '1–9 / N'],
       ['insert', 'Insert word after', ''],
-      ['play', 'Play these words', 'Space'],
+      ['play', 'Play these words', ''],
     ])
   })
   it('drops the one-word-only entries for a selection of several', () => {

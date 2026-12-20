@@ -17,6 +17,8 @@ import {
   deleteWords,
   drawWord,
   editWord,
+  insertAfter,
+  insertAfterSpan,
   insertLine,
   nextLabel,
   nextWordId,
@@ -164,14 +166,16 @@ const EditorBody = ({ videoId, details, onClose }) => {
     const y0 = e.clientY
     const h0 = laneH
     let h = h0
+    let moved = false
     const move = (ev) => {
+      moved = true
       h = clampLaneHeight(h0 + (y0 - ev.clientY), editorH)
       setDragLaneH(h)
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
-      saveLaneHeight(window.localStorage, h)
+      if (moved) saveLaneHeight(window.localStorage, h) // a click without a drag keeps the lane fitting its rows
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -190,18 +194,32 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const selectTurn = React.useCallback(
     (tu) => {
-      setRange({ a: tu.start, b: tu.end })
+      setRange(idsRange(words, tu.words.map((w) => w.id))) // the turn's own words, never another Speaker's Crosstalk
       seek(tu.start)
     },
-    [seek],
+    [words, seek],
   )
   const { apply } = ed
   const onEdit = React.useCallback((id, text) => apply((doc) => editWord(doc, id, text)), [apply])
   const [flash, setFlash] = useFlash()
+  // Applies op(doc, {onClash, onNoRoom}) as one edit; a refusal flashes why (a clash: which Speaker and
+  // when; no room: `noRoom`) and changes nothing. True when the edit was not refused.
+  const applyRefusable = React.useCallback(
+    (op, { mergeKey, noRoom = 'No room there' } = {}) => {
+      let refused = false
+      const refuse = (message) => {
+        refused = true
+        setFlash(message)
+      }
+      apply((doc) => op(doc, { onClash: (c) => refuse(clashMessage(c, nameOf)), onNoRoom: () => refuse(noRoom) }), mergeKey)
+      return !refused
+    },
+    [apply, setFlash, nameOf],
+  )
   const onClash = React.useCallback((c) => setFlash(clashMessage(c, nameOf)), [setFlash, nameOf])
-  const onBoundary = React.useCallback((before, after, at) => apply((doc) => moveBoundary(doc, before, after, at, onClash)), [apply, onClash])
-  const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label, onClash)), [apply, onClash])
-  const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids, onClash)), [apply, onClash])
+  const onBoundary = React.useCallback((before, after, at) => applyRefusable((doc, r) => moveBoundary(doc, before, after, at, r.onClash)), [applyRefusable])
+  const onMove = React.useCallback((ids, label) => applyRefusable((doc, r) => moveWords(doc, ids, label, r.onClash)), [applyRefusable])
+  const onSplit = React.useCallback((ids) => applyRefusable((doc, r) => splitWords(doc, ids, r.onClash)), [applyRefusable])
   const outsideTrim = React.useCallback(() => setFlash('That word is outside the trimmed Clip'), [setFlash])
   const audition = useAudition({ rootRef, videoRef, playhead, toSource, trim, onOutside: outsideTrim })
   // A new line: label null means a new Speaker. The words are added, so the lane highlights them.
@@ -211,13 +229,6 @@ const EditorBody = ({ videoId, details, onClose }) => {
       seek(from)
     },
     [apply, seek],
-  )
-  const onDeleteLine = React.useCallback(
-    (ids) => {
-      apply((doc) => deleteWords(doc, ids))
-      setFlash(`Deleted ${ids.length} word${ids.length === 1 ? '' : 's'}`)
-    },
-    [apply, setFlash],
   )
 
   const onToggleWord = React.useCallback((w) => setRange((r) => toggleWord(words, r, w)), [words])
@@ -258,40 +269,37 @@ const EditorBody = ({ videoId, details, onClose }) => {
     (ids, dt, row, opts = {}) => {
       const doc = ed.doc
       const label = row === null || row === undefined ? null : row >= labels.length ? nextLabel(doc) : labels[row]
-      let refused = false
-      const refuse = {
-        onNoRoom: () => {
-          refused = true
-          setFlash(`No room there for ${ids.length === 1 ? 'that word' : 'those words'}`)
-        },
-        onClash: (c) => {
-          refused = true
-          onClash(c)
-        },
-      }
-      const next = moveGroup(doc, ids, dt, label, duration, refuse)
+      const noRoom = `No room there for ${ids.length === 1 ? 'that word' : 'those words'}`
+      const applied = applyRefusable((d, r) => moveGroup(d, ids, dt, label, duration, r), { mergeKey: opts.mergeKey, noRoom })
+      const next = moveGroup(doc, ids, dt, label, duration)
       if (next === doc) {
         const one = ids.length === 1 && words.find((u) => u.id === ids[0])
-        if (!refused && one && opts.audition) onSelectWord(one)
+        if (applied && one && opts.audition) onSelectWord(one)
         return
       }
-      apply((d) => moveGroup(d, ids, dt, label, duration), opts.mergeKey)
       const moved = next.words.filter((u) => ids.includes(u.id))
       setRange(ids.length === 1 ? wordRange(moved[0]) : idsRange(next.words, ids))
       if (label && moved.some((u) => doc.words.find((o) => o.id === u.id).speaker !== label))
         setFlash(`${ids.length} word(s) → ${nameOf(label)}`)
       if (opts.audition) audition(Math.min(...moved.map((u) => u.start)), Math.max(...moved.map((u) => u.end)))
     },
-    [ed.doc, labels, words, duration, apply, audition, onClash, onSelectWord, nameOf, setFlash],
+    [ed.doc, labels, words, duration, applyRefusable, audition, onSelectWord, nameOf, setFlash],
   )
   const onMoveWords = React.useCallback((ids, dt, row) => moveSelection(ids, dt, row, { audition: true }), [moveSelection])
-  const deleteSelection = React.useCallback(
+  // Delete words (the selection, a line, a menu entry) as one edit; Ctrl+Z restores them.
+  const deleteWordsAndFlash = React.useCallback(
     (ids) => {
       apply((doc) => deleteWords(doc, ids))
-      setRange(null)
       setFlash(`${ids.length} word(s) deleted`)
     },
     [apply, setFlash],
+  )
+  const deleteSelection = React.useCallback(
+    (ids) => {
+      deleteWordsAndFlash(ids)
+      setRange(null)
+    },
+    [deleteWordsAndFlash],
   )
 
   // 1-9 / N and the right-click menu share these: move words to a Speaker, or split them into a new one.
@@ -300,26 +308,22 @@ const EditorBody = ({ videoId, details, onClose }) => {
     (ids, label) => {
       const moving = words.filter((w) => ids.includes(w.id) && w.speaker !== label).length
       if (!moving) return setFlash(`Already ${nameOf(label)}`)
-      let refused = false
-      apply((doc) => moveWords(doc, ids, label, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
-      if (!refused) setFlash(`${moving} word(s) → ${nameOf(label)}`)
+      if (onMove(ids, label)) setFlash(`${moving} word(s) → ${nameOf(label)}`)
     },
-    [words, apply, nameOf, setFlash],
+    [words, onMove, nameOf, setFlash],
   )
   const splitToNew = React.useCallback(
     (ids) => {
-      let refused = false
-      apply((doc) => splitWords(doc, ids, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
-      if (!refused) setFlash(`Split ${ids.length} word(s) into a new Speaker`)
+      if (onSplit(ids)) setFlash(`Split ${ids.length} word(s) into a new Speaker`)
     },
-    [apply, nameOf, setFlash],
+    [onSplit, setFlash],
   )
 
-  // The floating text field on the lane. `field` is {kind: 'word', id, initial?} (edit that word;
-  // `initial` prefills the text, e.g. "word " to type words after it) or {kind: 'draw', label, start,
-  // end} (a word being drawn: it only enters the doc when the typed text is saved, so a draw left
-  // empty changes nothing and draw + typing are one undo step). openField is the entry point for
-  // double-click, Enter and the right-click menu.
+  // The floating text field on the lane. `field` is {kind: 'word', id} (edit that word) or {kind: 'draw',
+  // label, start, end, after?} (a word being drawn, or with `after` (a word id) the one "Insert word
+  // after" adds: it only enters the doc when the typed text is saved, so one left empty changes nothing
+  // and draw / insert + typing are one undo step). openField is the entry point for double-click, Enter
+  // and the right-click menu.
   const [field, setField] = React.useState(null)
   const openField = React.useCallback((f) => setField(f), [])
   const onDraw = React.useCallback((label, start, end) => setField({ kind: 'draw', label, start, end }), [])
@@ -336,7 +340,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
         if (f.kind === 'word') apply((doc) => editWord(doc, f.id, text))
         else {
           const id = ed.doc ? nextWordId(ed.doc) : null
-          apply((doc) => drawWord(doc, f.label, f.start, f.end, duration, text))
+          apply((doc) => (f.after ? insertAfter(doc, f.after, text) : drawWord(doc, f.label, f.start, f.end, duration, text)))
           if (id && text.trim()) setRange(wordRange({ id, start: f.start, end: f.end }))
         }
       }
@@ -366,7 +370,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
     if (id !== 'move') closeMenu()
     if (id === 'edit') openField({ kind: 'word', id: m.ids[0] })
     else if (id === 'delete') deleteSelection(m.ids)
-    else if (id === 'insert') openField({ kind: 'word', id: m.ids[0], initial: `${words.find((u) => u.id === m.ids[0]).text} ` })
+    else if (id === 'insert') {
+      const after = words.find((u) => u.id === m.ids[0])
+      openField({ kind: 'draw', label: after.speaker, ...insertAfterSpan(ed.doc, after.id), after: after.id })
+    }
     else if (id === 'play') {
       const picked = words.filter((u) => m.ids.includes(u.id))
       audition(Math.min(...picked.map((u) => u.start)), Math.max(...picked.map((u) => u.end)))
@@ -531,13 +538,13 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 nameOf={nameOf}
                 selected={selected}
                 onSelectTurn={selectTurn}
-                onSelectRange={setRange}
+                onSelectIds={onSelectIds}
                 onSeek={seek}
                 onEdit={onEdit}
                 onMove={onMove}
                 onSplit={onSplit}
                 onInsertLine={onInsertLine}
-                onDeleteLine={onDeleteLine}
+                onDeleteLine={deleteWordsAndFlash}
                 onPlay={audition}
                 clipStart={trim ? trim.start : 0}
                 clipEnd={trim && trim.end != null ? trim.end : duration}
