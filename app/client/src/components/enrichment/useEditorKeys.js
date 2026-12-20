@@ -1,5 +1,5 @@
 import React from 'react'
-import { clashMessage, moveWords, RETIME, splitWords, wordRange } from './correctionModel'
+import { RETIME, wordRange } from './correctionModel'
 import { isInteractive, isTyping, overlayOpen } from './keyGuards'
 
 const JUMP_LEAD_S = 0.4 // J/K seek a little before the unsure word, to hear it in context
@@ -13,7 +13,7 @@ const ZOOM_KEY = 1.5 // one press of + or -
 // field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
 // included), or the editor is closing.
 // `rootRef` is an element inside the editor's own modal. `s` is the editor's latest state:
-// {openField, setFlash, ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek,
+// {openField, moveToSpeaker, splitToNew, setFlash, ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek,
 // toSource, playhead, videoRef, laneRef, retime, moveSelection, deleteSelection, toggleCheatSheet}.
 // `s.setFlash(message)` shows a short message about what a key did (or why it did nothing).
 export const useEditorKeys = (rootRef, s) => {
@@ -24,7 +24,7 @@ export const useEditorKeys = (rootRef, s) => {
     // True when the editor took the key.
     const handle = (e) => {
       const { setFlash, ed, words, range, setRange, selected, labels, nameOf } = latest.current
-      const { openField } = latest.current
+      const { openField, moveToSpeaker, splitToNew } = latest.current
       const { reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime, toggleCheatSheet } = latest.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
@@ -59,15 +59,7 @@ export const useEditorKeys = (rootRef, s) => {
         const label = labels[Number(e.key) - 1]
         if (!label) setFlash(`No Speaker ${e.key}`)
         else if (!selected.size) setFlash('Select words on the Speakers lane first')
-        else {
-          const moving = words.filter((w) => selected.has(w.id) && w.speaker !== label).length
-          if (!moving) setFlash(`Already ${nameOf(label)}`)
-          else {
-            let refused = false
-            ed.apply((doc) => moveWords(doc, [...selected], label, (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
-            if (!refused) setFlash(`${moving} word(s) → ${nameOf(label)}`)
-          }
-        }
+        else moveToSpeaker([...selected], label)
       } else if (e.key === 'Enter') {
         // Edit the one selected word in the lane's floating field. Left to buttons and links otherwise.
         const w = selected.size === 1 && !isInteractive(e.target) ? words.find((u) => selected.has(u.id)) : null
@@ -76,11 +68,7 @@ export const useEditorKeys = (rootRef, s) => {
         openField({ kind: 'word', id: w.id })
       } else if (k === 'n') {
         if (!selected.size) setFlash('Select words on the Speakers lane first')
-        else {
-          let refused = false
-          ed.apply((doc) => splitWords(doc, [...selected], (c) => { refused = true; setFlash(clashMessage(c, nameOf)) }))
-          if (!refused) setFlash(`Split ${selected.size} word(s) into a new Speaker`)
-        }
+        else splitToNew([...selected])
       } else if (k === 'j' || k === 'k') {
         // Step from the selected word, not the playhead: J/K seek to just before the word.
         const now = toSource(playhead.get())

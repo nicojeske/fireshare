@@ -27,6 +27,8 @@ export const CHEAT_SHEET = [
       ['1–9', 'move the selection to that Speaker'],
       ['N', 'split the selection into a new Speaker'],
       ['Drag a turn boundary', 'move words across it'],
+      ['Right-click a word or selection', 'menu: Edit text, Delete, Move to Speaker, Insert word after, Play these words (each with its key)'],
+      ['Right-click empty row space', 'Add word here (default length, clamped to the free gap)'],
       ['Ctrl/⌘+Z', 'undo'],
       ['Ctrl/⌘+Shift+Z, Ctrl+Y', 'redo'],
     ],

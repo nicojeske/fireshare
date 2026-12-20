@@ -2,6 +2,7 @@ import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
 import { drawSpan, planGroupMove, planRetime, RETIME } from './correctionModel'
+import { contextMenuTarget } from './contextMenu'
 import { dropRowAt, gestureFor, laneLayout, LAUGH_H, RULER_H, ROW_H, rowAtY, WAVE_H, wordsInRect, zoneAt } from './laneLayout'
 import WordField from './WordField'
 import {
@@ -55,7 +56,8 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // turn background selects it and seeks; clicking elsewhere clears the selection and seeks. A plain
 // drag on empty row space (or across a turn's background) draws a word for that row's Speaker:
 // onDraw(label, start, end) with the span clamped to the Speaker's free gap; under 20 ms it is a click.
-// Double-clicking a block calls onEditWord(id). `field` ({kind:'word', id, initial?} or
+// Double-clicking a block calls onEditWord(id). Right-click calls onContextMenu({x, y, target: 'word' | 'empty', wordId, label, t})
+// (client coordinates; label = the row's Speaker, t = the time) and the browser's own menu never opens in the lane. `field` ({kind:'word', id, initial?} or
 // {kind:'draw', label, start, end}) is the floating text field shown over its block, finished with
 // onFieldDone(text | null, step) (WordField's contract). Dragging the line between two turns of different Speakers calls
 // onBoundary(before, after, at).
@@ -86,6 +88,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     onMoveWords,
     onDraw,
     onEditWord,
+    onContextMenu,
     field,
     onFieldDone,
     playhead,
@@ -420,8 +423,15 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
     target.addEventListener('pointercancel', up)
   }
 
+  const onContextMenuAt = (e) => {
+    const y = trackY(e.clientY)
+    const wordId = e.target.closest('[data-word]')?.dataset.word
+    const target = contextMenuTarget({ zone: zoneAt(layout, y).zone, onWord: wordId !== undefined })
+    if (target) onContextMenu({ x: e.clientX, y: e.clientY, target, wordId, label: labels[rowAtY(layout, y)], t: timeAt(e.clientX) })
+  }
+
   return (
-    <Box sx={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}>
+    <Box onContextMenu={(e) => e.preventDefault()} sx={{ height: '100%', overflowY: 'auto', overflowX: 'hidden' }}>
     <Box sx={{ display: 'flex', alignItems: 'flex-start', userSelect: 'none' }} data-testid="editor-speakers-lane">
       <Box sx={{ width: LABEL_W, flex: 'none', height, fontSize: 12 }}>
         <Box sx={{ height: RULER }} />
@@ -449,6 +459,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
         <Box
           ref={trackRef}
           onPointerDown={onPointerDown}
+          onContextMenu={onContextMenuAt}
           onDoubleClick={(e) => {
             const id = e.target.closest('[data-word]')?.dataset.word
             if (id !== undefined) onEditWord(id)
@@ -710,6 +721,7 @@ const TranscriptEditorLane = React.forwardRef((props, ref) => {
               data-testid="editor-word-field"
               onPointerDown={(e) => e.stopPropagation()}
               onDoubleClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.stopPropagation()}
               sx={{
                 position: 'absolute',
                 left: `${Math.max(0, Math.min(fieldBlock.start * pps, duration * pps - FIELD_W))}px`,
