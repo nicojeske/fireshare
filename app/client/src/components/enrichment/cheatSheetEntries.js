@@ -16,11 +16,14 @@ export const CHEAT_SHEET = [
   {
     title: 'Edit words',
     entries: [
-      ['Drag a word', 'retime it'],
+      ['Drag a word', 'move it in time (sideways) and to another Speaker (up or down); a selection moves together'],
+      ['Drag a word below the last row', 'move it to a new Speaker'],
       ['Drag on empty row space', 'draw a word for that Speaker (clamped to its free gap; a short drag only seeks)'],
       ['Double-click a word, or Enter on one selected word', 'edit its text in a floating field (Enter or clicking away saves, empty deletes, extra words go after, Esc cancels, Tab / Shift+Tab save and open the next / previous word)'],
+
       ['Drag a word’s edge', 'retime that edge'],
-      ['Alt+← / →', 'nudge the selected word 10 ms (Shift 50, +Ctrl end only)'],
+      ['Alt+← / →', 'nudge the selection 10 ms (Shift 50); with Ctrl one word’s end only'],
+      ['Delete / Backspace', 'delete the selected words (Ctrl+Z brings them back)'],
       ['1–9', 'move the selection to that Speaker'],
       ['N', 'split the selection into a new Speaker'],
       ['Drag a turn boundary', 'move words across it'],

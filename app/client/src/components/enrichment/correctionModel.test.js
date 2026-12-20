@@ -15,15 +15,17 @@ import {
   drawWord,
   nextWordId,
   editWord,
-  deleteWords,
   insertLine,
   fromTranscript,
   isAddedInEditor,
   laughterOf,
   mergeSpeakers,
   moveBoundary,
+  moveGroup,
   moveWord,
   moveWords,
+  deleteWords,
+  planGroupMove,
   overlapIndexes,
   nudgeWord,
   planRetime,
@@ -795,10 +797,91 @@ describe('currentWordIds', () => {
   })
 })
 
+const gw = (id, speaker, start, end) => ({ id, text: id, speaker, start, end })
+const groupDoc = () => ({
+  persons: {},
+  words: [gw('a', 's0', 1, 2), gw('b', 's0', 3, 4), gw('c', 's1', 2, 3), gw('d', 's1', 6, 7)],
+})
+const pos = (d, id) => {
+  const w = d.words.find((u) => u.id === id)
+  return [w.start, w.end, w.speaker]
+}
+
+describe('moveGroup', () => {
+  it('shifts the words together, keeping their relative timing, as one doc change', () => {
+    const d = moveGroup(groupDoc(), ['a', 'b'], 1.5, null, 20)
+    expect(pos(d, 'a')).toEqual([2.5, 3.5, 's0'])
+    expect(pos(d, 'b')).toEqual([4.5, 5.5, 's0'])
+    expect(d.words.find((w) => w.id === 'a').touched).toBe(true)
+  })
+  it('clamps at the Speaker own neighbour and does not jump over it', () => {
+    expect(pos(moveGroup(groupDoc(), ['a'], 10, null, 20), 'a')).toEqual([2, 3, 's0'])
+    expect(pos(moveGroup(groupDoc(), ['a'], 1.5, null, 20), 'a')).toEqual([2, 3, 's0'])
+  })
+  it('clamps per target Speaker: moved words stay clear of that Speaker own words', () => {
+    const d = moveGroup(groupDoc(), ['a'], 0, 's1', 20)
+    // a (1-2) on s1 touches c (2-3): fine
+    expect(pos(d, 'a')).toEqual([1, 2, 's1'])
+    const e = moveGroup(groupDoc(), ['a'], 2.5, 's1', 20)
+    // 3.5-4.5 on s1 is free (c ends 3, d starts 6)
+    expect(pos(e, 'a')).toEqual([3.5, 4.5, 's1'])
+    const f = moveGroup(groupDoc(), ['a'], 1.5, 's1', 20)
+    // 2.5-3.5 overlaps c: pushed to the nearest free place, 3-4
+    expect(pos(f, 'a')).toEqual([3, 4, 's1'])
+  })
+  it('lets other Speakers be run over (Crosstalk)', () => {
+    const d = moveGroup(groupDoc(), ['b'], -1, 's0', 20) // b 2-3 over c of s1
+    expect(pos(d, 'b')).toEqual([2, 3, 's0'])
+  })
+  it('refuses when the group fits nowhere and says so', () => {
+    const doc = { persons: {}, words: [gw('a', 's0', 0, 4), gw('x', 's1', 0, 1), gw('y', 's1', 1.5, 2.5)] }
+    let seen = null
+    const d = moveGroup(doc, ['a'], 0, 's1', 6, { onNoRoom: () => (seen = 'room') }) // 4 s fits in no gap of s1
+    expect(d).toBe(doc)
+    expect(seen).toBe('room')
+  })
+  it('moves to a new Speaker label with no neighbours', () => {
+    const d = moveGroup(groupDoc(), ['a', 'c'], 0.5, 'speaker_9', 20)
+    expect(pos(d, 'a')).toEqual([1.5, 2.5, 'speaker_9'])
+    expect(pos(d, 'c')).toEqual([2.5, 3.5, 'speaker_9'])
+  })
+  it('refuses a move that would overlap the group itself on the target Speaker', () => {
+    const doc = { persons: {}, words: [gw('a', 's0', 1, 2), gw('c', 's1', 1.5, 2.5)] }
+    let clash = null
+    const d = moveGroup(doc, ['a', 'c'], 0, 's2', 20, { onClash: (c) => (clash = c) })
+    expect(d).toBe(doc)
+    expect(clash.speaker).toBe('s2')
+  })
+  it('never leaves 0..duration', () => {
+    expect(pos(moveGroup(groupDoc(), ['a', 'b'], -5, null, 20), 'a')).toEqual([0, 1, 's0'])
+    expect(pos(moveGroup(groupDoc(), ['c', 'd'], 50, null, 20), 'd')).toEqual([19, 20, 's1'])
+  })
+  it('returns the same doc when nothing moves', () => {
+    const doc = groupDoc()
+    expect(moveGroup(doc, ['a'], 0, null, 20)).toBe(doc)
+    expect(moveGroup(doc, [], 1, null, 20)).toBe(doc)
+  })
+})
+
+describe('planGroupMove', () => {
+  it('gives the clamped shift, or null when there is no room', () => {
+    const doc = groupDoc()
+    expect(planGroupMove(doc.words, ['a'], 1.5, null, 20)).toBeCloseTo(1, 5)
+    expect(planGroupMove(doc.words, ['a', 'b'], 100, null, 20)).toBeCloseTo(16, 5)
+    const full = [gw('a', 's0', 0, 5), gw('x', 's1', 1, 2)]
+    expect(planGroupMove(full, ['a'], 0, 's1', 6)).toBe(null)
+  })
+})
+
 describe('deleteWords', () => {
-  it('removes exactly the given words; an empty list returns the same doc', () => {
-    expect(texts(deleteWords(doc, [doc.words[0].id, doc.words[2].id]))).toEqual(['wrld'])
+  it('removes exactly the given words', () => {
+    const d = deleteWords(groupDoc(), ['a', 'd'])
+    expect(d.words.map((w) => w.id)).toEqual(['b', 'c'])
+  })
+  it('returns the same doc for an empty list or unknown ids', () => {
+    const doc = groupDoc()
     expect(deleteWords(doc, [])).toBe(doc)
+    expect(deleteWords(doc, ['zz'])).toBe(doc)
   })
 })
 

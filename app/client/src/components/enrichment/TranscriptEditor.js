@@ -23,7 +23,7 @@ import {
   idsRange,
   clashMessage,
   moveBoundary,
-  moveWord,
+  moveGroup,
   moveWords,
   planRetime,
   RETIME,
@@ -248,6 +248,49 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const onRetime = React.useCallback((id, mode, t) => retime(id, mode, t, { audition: true }), [retime])
 
+  // Move words `ids` by `dt` seconds, and to the Speaker row `row` (null: each keeps its own; a row past
+  // the last is a new Speaker). One undo step; refused drops flash why. A drop (opts.audition) plays the
+  // moved span and, for one word, selects and seeks to it like a click; a nudge (opts.mergeKey) neither.
+  const moveSelection = React.useCallback(
+    (ids, dt, row, opts = {}) => {
+      const doc = ed.doc
+      const label = row === null || row === undefined ? null : row >= labels.length ? nextLabel(doc) : labels[row]
+      let refused = false
+      const refuse = {
+        onNoRoom: () => {
+          refused = true
+          setFlash(`No room there for ${ids.length === 1 ? 'that word' : 'those words'}`)
+        },
+        onClash: (c) => {
+          refused = true
+          onClash(c)
+        },
+      }
+      const next = moveGroup(doc, ids, dt, label, duration, refuse)
+      if (next === doc) {
+        const one = ids.length === 1 && words.find((u) => u.id === ids[0])
+        if (!refused && one && opts.audition) onSelectWord(one)
+        return
+      }
+      apply((d) => moveGroup(d, ids, dt, label, duration), opts.mergeKey)
+      const moved = next.words.filter((u) => ids.includes(u.id))
+      setRange(ids.length === 1 ? wordRange(moved[0]) : idsRange(next.words, ids))
+      if (label && moved.some((u) => doc.words.find((o) => o.id === u.id).speaker !== label))
+        setFlash(`${ids.length} word(s) → ${nameOf(label)}`)
+      if (opts.audition) audition(Math.min(...moved.map((u) => u.start)), Math.max(...moved.map((u) => u.end)))
+    },
+    [ed.doc, labels, words, duration, apply, audition, onClash, onSelectWord, nameOf, setFlash],
+  )
+  const onMoveWords = React.useCallback((ids, dt, row) => moveSelection(ids, dt, row, { audition: true }), [moveSelection])
+  const deleteSelection = React.useCallback(
+    (ids) => {
+      apply((doc) => deleteWords(doc, ids))
+      setRange(null)
+      setFlash(`${ids.length} word(s) deleted`)
+    },
+    [apply, setFlash],
+  )
+
   // The floating text field on the lane. `field` is {kind: 'word', id, initial?} (edit that word;
   // `initial` prefills the text, e.g. "word " to type words after it) or {kind: 'draw', label, start,
   // end} (a word being drawn: it only enters the doc when the typed text is saved, so a draw left
@@ -316,6 +359,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
     videoRef,
     laneRef,
     retime,
+    moveSelection,
+    deleteSelection,
     toggleCheatSheet,
   })
 
@@ -495,6 +540,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onToggleWord={onToggleWord}
               onSelectIds={onSelectIds}
               onRetime={onRetime}
+              onMoveWords={onMoveWords}
               onDraw={onDraw}
               onEditWord={onEditWord}
               field={field}

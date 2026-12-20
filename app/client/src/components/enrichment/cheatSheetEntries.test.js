@@ -18,4 +18,9 @@ describe('CHEAT_SHEET', () => {
     expect(hows).toContain('Shift+click')
     expect(hows).toContain('?')
   })
+  it('documents the free drag and Delete', () => {
+    const hows = CHEAT_SHEET.flatMap((s) => s.entries.map(([how]) => how))
+    expect(hows).toContain('Drag a word')
+    expect(hows).toContain('Delete / Backspace')
+  })
 })
