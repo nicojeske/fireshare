@@ -124,8 +124,9 @@ const TOUCH_S = 0.01 // neighbours closer than this touch: they share an edge
 // What retiming word `id` changes, as [{id, start, end}] (the word first, then a touching
 // neighbour whose shared edge moves along); [] when nothing changes. `mode` is a RETIME value: MOVE (t is the
 // new start, length kept), START or END (t is the new edge). A word never crosses its
-// neighbours, goes below 0 or runs past `duration`. A move only clamps; an edge drag at a
-// touching neighbour moves its matching edge too, to at most its minimum length.
+// neighbours, goes below 0 or runs past `duration`. A move only clamps; an edge dragged into a
+// touching neighbour pushes its matching edge along, to at most its minimum length. An edge
+// dragged away from a touching neighbour leaves it alone, which opens a pause between the two.
 export const planRetime = (words, id, mode, t, duration) => {
   const i = words.findIndex((w) => w.id === id)
   if (i < 0) return []
@@ -148,12 +149,12 @@ export const planRetime = (words, id, mode, t, duration) => {
     const s = clamp(prev ? (touchPrev ? prev.start + MIN_WORD_S : prev.end) : 0, w.end - MIN_WORD_S)
     if (s === null) return []
     start = s
-    if (touchPrev && s !== prev.end) out.push({ id: prev.id, start: prev.start, end: s })
+    if (touchPrev && s < prev.end) out.push({ id: prev.id, start: prev.start, end: s })
   } else {
     const e = clamp(w.start + MIN_WORD_S, next ? (touchNext ? next.end - MIN_WORD_S : next.start) : duration)
     if (e === null) return []
     end = e
-    if (touchNext && e !== next.start) out.push({ id: next.id, start: e, end: next.end })
+    if (touchNext && e > next.start) out.push({ id: next.id, start: e, end: next.end })
   }
   if (start !== w.start || end !== w.end) out.unshift({ id: w.id, start, end })
   else if (out.length === 1 && out[0].id !== w.id) return []

@@ -495,6 +495,16 @@ describe('setEdge', () => {
     expect(at(g, 'a').end).toBe(1.5)
     expect(at(g, 'b').start).toBe(1.5)
   })
+  it('opens a gap when a word shrinks away from a touching neighbour, which stays put', () => {
+    const d = setEdge(retimeDoc(), 'b', 'start', 1.3, 10)
+    expect(at(d, 'b')).toMatchObject({ start: 1.3, end: 2 })
+    expect(at(d, 'a')).toEqual(at(retimeDoc(), 'a'))
+    const e = setEdge(retimeDoc(), 'a', 'end', 0.7, 10)
+    expect(at(e, 'a')).toMatchObject({ start: 0, end: 0.7 })
+    expect(at(e, 'b')).toEqual(at(retimeDoc(), 'b'))
+    // inside the 10 ms touch gap, growing only closes the gap: the neighbour does not move
+    expect(at(setEdge(retimeDoc(), 'b', 'start', 1.002, 10), 'a')).toEqual(at(retimeDoc(), 'a'))
+  })
   it('moves the neighbour edge only: the neighbour keeps its unsure, logprob and added', () => {
     const d = setEdge(retimeDoc(), 'b', 'start', 0.5, 10)
     expect(at(d, 'a')).toEqual({ ...at(retimeDoc(), 'a'), end: 0.5 })
