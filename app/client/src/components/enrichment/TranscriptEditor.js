@@ -14,7 +14,9 @@ import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './cl
 import { speakerName } from './clipTranscript'
 import {
   buildTurns,
+  drawWord,
   editWord,
+  nextWordId,
   idsRange,
   clashMessage,
   moveBoundary,
@@ -228,6 +230,39 @@ const EditorBody = ({ videoId, details, onClose }) => {
   )
   const onRetime = React.useCallback((id, mode, t) => retime(id, mode, t, { audition: true }), [retime])
 
+  // The floating text field on the lane. `field` is {kind: 'word', id, initial?} (edit that word;
+  // `initial` prefills the text, e.g. "word " to type words after it) or {kind: 'draw', label, start,
+  // end} (a word being drawn: it only enters the doc when the typed text is saved, so a draw left
+  // empty changes nothing and draw + typing are one undo step). openField is the entry point for
+  // double-click, Enter and the right-click menu.
+  const [field, setField] = React.useState(null)
+  const openField = React.useCallback((f) => setField(f), [])
+  const onDraw = React.useCallback((label, start, end) => setField({ kind: 'draw', label, start, end }), [])
+  const onEditWord = React.useCallback((id) => setField({ kind: 'word', id }), [])
+  const onFieldDone = React.useCallback(
+    (text, step) => {
+      const f = field
+      setField(null)
+      if (!f) return
+      const at = f.kind === 'word' ? (words.find((u) => u.id === f.id) || {}).start : f.start
+      // The neighbour is picked before the edit, so words a save inserts are skipped.
+      const to = step && at !== undefined ? (step > 0 ? words.find((u) => u.start > at && u.id !== f.id) : [...words].reverse().find((u) => u.start < at && u.id !== f.id)) : null
+      if (text !== null) {
+        if (f.kind === 'word') apply((doc) => editWord(doc, f.id, text))
+        else {
+          const id = ed.doc ? nextWordId(ed.doc) : null
+          apply((doc) => drawWord(doc, f.label, f.start, f.end, duration, text))
+          if (id && text.trim()) setRange(wordRange({ id, start: f.start, end: f.end }))
+        }
+      }
+      if (to) {
+        setField({ kind: 'word', id: to.id })
+        seek(to.start)
+      }
+    },
+    [field, words, apply, ed.doc, duration, seek],
+  )
+
   // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
     if (closingRef.current) return
@@ -245,6 +280,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
   }
 
   useEditorKeys(rootRef, {
+    openField,
     setFlash,
     ed,
     words,
@@ -436,6 +472,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onToggleWord={onToggleWord}
               onSelectIds={onSelectIds}
               onRetime={onRetime}
+              onDraw={onDraw}
+              onEditWord={onEditWord}
+              field={field}
+              onFieldDone={onFieldDone}
               playhead={playhead}
               toSource={toSource}
               duration={duration}
