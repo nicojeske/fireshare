@@ -4,44 +4,10 @@ import MoreHorizIcon from '@mui/icons-material/MoreHoriz'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import { currentWordIds, overlapIndexes } from './correctionModel'
 import { speakerColour } from './speakerStyle'
+import WordField from './WordField'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
-
-// Enter commits; leaving the field (a click elsewhere) commits too when the text changed, so typed
-// text is never dropped silently. Esc cancels. Tab / Shift+Tab commit the same way and ask to edit
-// the next / previous word. onDone(text | null, step) runs once; step is 1, -1 or 0.
-const WordInput = ({ word, onDone }) => {
-  const done = React.useRef(false)
-  const finish = (text, step = 0) => {
-    if (done.current) return
-    done.current = true
-    onDone(text, step)
-  }
-  const changed = (el) => (el.value !== word.text ? el.value : null)
-  return (
-    <input
-      autoFocus
-      defaultValue={word.text}
-      aria-label="Edit word"
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => finish(changed(e.currentTarget))}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key === 'Enter') finish(e.currentTarget.value)
-        else if (e.key === 'Escape') finish(null)
-        else if (e.key === 'Tab') {
-          e.preventDefault()
-          finish(changed(e.currentTarget), e.shiftKey ? -1 : 1)
-        }
-      }}
-      style={{
-        font: 'inherit', fontSize: 14, color: '#fff', background: '#3399FF33', border: '1px solid #3399FF', borderRadius: 3,
-        padding: '0 3px', width: `${Math.max(4, word.text.length + 2)}ch`, marginRight: 4,
-      }}
-    />
-  )
-}
 
 // The inline row of a new line: first the Speaker (1-9, N for a new one, or a click), then the
 // text. Enter saves, Esc cancels (from either step). onDone(label | null for new, text) | onCancel().
@@ -283,7 +249,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
             <Typography component="div" sx={{ fontSize: 14, lineHeight: '24px', color: '#fff', userSelect: 'none' }}>
               {tu.words.map((w) =>
                 editing === w.id ? (
-                  <WordInput
+                  <WordField
                     key={w.id}
                     word={w}
                     onDone={(text, step) => {

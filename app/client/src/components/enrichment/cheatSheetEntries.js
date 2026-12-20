@@ -5,7 +5,6 @@ export const CHEAT_SHEET = [
     title: 'Select',
     entries: [
       ['Drag in the ruler or waveform', 'select every Speaker’s words in a time range'],
-      ['Drag on empty row space', 'select a time range'],
       ['Shift+drag', 'select the words a rectangle touches, across rows and time'],
       ['Click a word', 'select it and seek'],
       ['Shift+click', 'add or remove a word'],
@@ -18,6 +17,8 @@ export const CHEAT_SHEET = [
     title: 'Edit words',
     entries: [
       ['Drag a word', 'retime it'],
+      ['Drag on empty row space', 'draw a word for that Speaker (clamped to its free gap; a short drag only seeks)'],
+      ['Double-click a word, or Enter on one selected word', 'edit its text in a floating field (Enter or clicking away saves, empty deletes, extra words go after, Esc cancels, Tab / Shift+Tab save and open the next / previous word)'],
       ['Drag a word’s edge', 'retime that edge'],
       ['Alt+← / →', 'nudge the selected word 10 ms (Shift 50, +Ctrl end only)'],
       ['1–9', 'move the selection to that Speaker'],
