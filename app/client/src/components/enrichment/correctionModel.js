@@ -87,6 +87,73 @@ export const editWord = (doc, id, text) => {
   return { ...doc, words, seq: doc.seq + added.length }
 }
 
+const MIN_WORD_S = 0.02 // a retimed word never gets shorter
+const TOUCH_S = 0.01 // neighbours closer than this touch: they share an edge
+
+// What retiming word `id` changes, as [{id, start, end}] (the word first, then a touching
+// neighbour whose shared edge moves along); [] when nothing changes. `mode` is 'move' (t is the
+// new start, length kept), 'start' or 'end' (t is the new edge). A word never crosses its
+// neighbours, goes below 0 or runs past `duration`. A move only clamps; an edge drag at a
+// touching neighbour moves its matching edge too, to at most its minimum length.
+export const planRetime = (words, id, mode, t, duration) => {
+  const i = words.findIndex((w) => w.id === id)
+  if (i < 0) return []
+  const w = words[i]
+  const prev = words[i - 1]
+  const next = words[i + 1]
+  const touchPrev = prev && ms(w.start - prev.end) < TOUCH_S
+  const touchNext = next && ms(next.start - w.end) < TOUCH_S
+  const clamp = (lo, hi) => (lo > hi ? null : ms(Math.max(lo, Math.min(hi, t))))
+  let start = w.start
+  let end = w.end
+  const out = []
+  if (mode === 'move') {
+    const len = ms(w.end - w.start)
+    const s = clamp(prev ? prev.end : 0, (next ? next.start : duration) - len)
+    if (s === null) return []
+    start = s
+    end = ms(s + len)
+  } else if (mode === 'start') {
+    const s = clamp(prev ? (touchPrev ? prev.start + MIN_WORD_S : prev.end) : 0, w.end - MIN_WORD_S)
+    if (s === null) return []
+    start = s
+    if (touchPrev && s !== prev.end) out.push({ id: prev.id, start: prev.start, end: s })
+  } else {
+    const e = clamp(w.start + MIN_WORD_S, next ? (touchNext ? next.end - MIN_WORD_S : next.start) : duration)
+    if (e === null) return []
+    end = e
+    if (touchNext && e !== next.start) out.push({ id: next.id, start: e, end: next.end })
+  }
+  if (start !== w.start || end !== w.end) out.unshift({ id: w.id, start, end })
+  else if (out.length === 1 && out[0].id !== w.id) return []
+  return out
+}
+
+// A retimed word is touched like an edited one, and is no longer "added".
+const retimed = (w, c) => {
+  const { added, ...rest } = touch(w, { start: c.start, end: c.end }) // eslint-disable-line no-unused-vars
+  return rest
+}
+
+const retime = (doc, plan) => {
+  if (!plan.length) return doc
+  const by = Object.fromEntries(plan.map((c) => [c.id, c]))
+  return { ...doc, words: doc.words.map((w) => (by[w.id] ? retimed(w, by[w.id]) : w)) }
+}
+
+// Move word `id` so it starts at `start`, keeping its length.
+export const moveWord = (doc, id, start, duration) => retime(doc, planRetime(doc.words, id, 'move', start, duration))
+
+// Set one edge ('start' | 'end') of word `id` to `t`.
+export const setEdge = (doc, id, edge, t, duration) => retime(doc, planRetime(doc.words, id, edge, t, duration))
+
+// Nudge by `delta` seconds: the whole word, or with edge 'end' only its end.
+export const nudgeWord = (doc, id, delta, duration, edge) => {
+  const w = doc.words.find((u) => u.id === id)
+  if (!w) return doc
+  return edge === 'end' ? setEdge(doc, id, 'end', w.end + delta, duration) : moveWord(doc, id, w.start + delta, duration)
+}
+
 export const deleteWord = (doc, id) => {
   const words = doc.words.filter((w) => w.id !== id)
   return words.length === doc.words.length ? doc : { ...doc, words }
@@ -212,7 +279,15 @@ export const buildTurns = (words) => {
 export const startSession = (doc) => ({ doc, history: [] })
 
 // The session after an edit produced `next` (no step when the edit changed nothing).
-export const record = (session, next) => (next === session.doc ? session : { doc: next, history: [...session.history, session.doc] })
+// With `merge` {key, at}: an edit with the same key within MERGE_MS of the last merged one joins
+// that undo step instead of starting another (a run of quick nudges undoes as one).
+const MERGE_MS = 1000
+export const record = (session, next, merge) => {
+  if (next === session.doc) return session
+  const m = session.merge
+  if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length) return { ...session, doc: next, merge }
+  return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
+}
 
 export const canUndo = (session) => session.history.length > 0
 

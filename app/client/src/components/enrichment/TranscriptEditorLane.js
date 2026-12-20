@@ -1,14 +1,17 @@
 import React from 'react'
 import { Box, Tooltip, Typography } from '@mui/material'
 import { speakerColour } from './speakerStyle'
+import { planRetime } from './correctionModel'
 import { peakColumns, clampView, followView, MAX_PX_PER_SECOND, pxToTime, revealView, spanOf, tickLabel, ticksBetween, tickStep, zoomAround, fitView } from './laneView'
 
 const RULER = 18
 const ROW = 30
 const WAVE = 48 // the waveform row, above Words
-const TICKS = 18
+const TICKS = 34 // the Words row: a word track of blocks
 const LAUGH = 14
 const PAD = 4
+const HANDLE_PX = 6 // a word block's edge handle
+const TEXT_MIN_PX = 28 // a block this wide shows its text
 const LABEL_W = 160
 
 // Every row's top edge and the lane's height, from the row heights above, in one place.
@@ -31,14 +34,17 @@ const Playhead = ({ playhead, toSource, duration, pxPerSecond }) => {
 // unsure words marked, laughter read-only. Dragging selects a range (onRange({a, b})); clicking a
 // turn selects it and seeks; clicking elsewhere clears the selection and seeks. Dragging the line
 // between two turns of different Speakers calls onBoundary(before, after, at).
+// Words are blocks: a click selects one and seeks, dragging its body moves it, dragging an edge handle
+// resizes it (onRetime(id, 'move'|'start'|'end', t) once, on drop; the block shows the live result).
 // The track zooms and scrolls (see laneView.js): Ctrl/Cmd+wheel and pinch zoom around the pointer,
 // Shift+wheel, a sideways swipe and the scrollbar pan. While the video plays the view follows the
 // playhead a page at a time; a manual pan or zoom pauses that until the next play or seek, and a
 // seek out of view brings the time into view. The ref offers {zoomBy(factor), fit()} for the keys.
-const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, playhead, toSource, duration, laughter, videoRef, waveform, trim }, ref) => {
+const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, selected, range, onRange, onSelectTurn, onSeek, onBoundary, onSelectWord, onRetime, playhead, toSource, duration, laughter, videoRef, waveform, trim }, ref) => {
   const scrollerRef = React.useRef(null)
   const trackRef = React.useRef(null) // the full-length track inside the scroller
   const [dragB, setDragB] = React.useState(null) // {i, t}: a boundary being dragged
+  const [dragW, setDragW] = React.useState(null) // {id, mode, t}: a word being retimed
   const [width, setWidth] = React.useState(0) // the visible track, px
   const [zoom, setZoom] = React.useState(null) // px per second; null = the whole Clip fits
   const [page, setPage] = React.useState(0) // which screenful the view is on (ruler ticks render around it)
@@ -47,6 +53,8 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
   const fitted = pps === minPps
   const x = (s) => `${s * pps}px`
   const rowOf = (l) => labels.indexOf(l)
+  const live = {} // word id -> {start, end} while a retime is dragged
+  if (dragW) for (const c of planRetime(words, dragW.id, dragW.mode, dragW.t, duration)) live[c.id] = c
   const { waveY, ticksY, laughY, height } = geometry(labels.length)
 
   // The view as last set; its start follows the scroller's scrollLeft.
@@ -216,19 +224,33 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
     const x0 = e.clientX
     const t0 = timeAt(x0)
     const bIdx = e.target.dataset.boundary
+    const wordEl = e.target.closest('[data-word]')
+    const wordId = wordEl?.dataset.word
+    const handle = e.target.dataset.handle // 'start' | 'end' on a word's edge
     const turnIdx = e.target.closest('[data-turn]')?.dataset.turn
     target.setPointerCapture(e.pointerId)
+    const word = wordId !== undefined ? words.find((u) => u.id === wordId) : null
+    const mode = handle || 'move'
+    const from = word ? (mode === 'end' ? word.end : word.start) : 0
     let moved = false
     const move = (ev) => {
       if (Math.abs(ev.clientX - x0) > 3) moved = true
       if (!moved) return
-      if (bIdx !== undefined) setDragB({ i: Number(bIdx), t: timeAt(ev.clientX) })
+      if (word) setDragW({ id: word.id, mode, t: from + timeAt(ev.clientX) - t0 })
+      else if (bIdx !== undefined) setDragB({ i: Number(bIdx), t: timeAt(ev.clientX) })
       else onRange({ a: Math.min(t0, timeAt(ev.clientX)), b: Math.max(t0, timeAt(ev.clientX)) })
     }
     const up = (ev) => {
       target.removeEventListener('pointermove', move)
       target.removeEventListener('pointerup', up)
       target.removeEventListener('pointercancel', up)
+      if (word) {
+        setDragW(null)
+        if (ev.type !== 'pointerup') return
+        if (moved) onRetime(word.id, mode, from + timeAt(ev.clientX) - t0)
+        else onSelectWord(word)
+        return
+      }
       if (bIdx !== undefined) {
         setDragB(null)
         const i = Number(bIdx)
@@ -304,17 +326,33 @@ const TranscriptEditorLane = React.forwardRef(({ words, turns, labels, nameOf, s
             </Tooltip>
           )
         })}
-        {words.map((w) => (
-          <Box
-            key={w.id}
-            title={`${w.text} (${w.start.toFixed(2)}–${w.end.toFixed(2)} s)${w.unsure ? ' · unsure' : ''}`}
-            sx={{
-              position: 'absolute', left: x(w.start), width: `max(2px, ${x(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '1px',
-              bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker),
-              outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none', // added: typed in this session, not yet placed
-            }}
-          />
-        ))}
+        {words.map((w0) => {
+          const w = live[w0.id] ? { ...w0, ...live[w0.id] } : w0
+          const px = (w.end - w.start) * pps
+          const dragging = dragW && dragW.id === w.id
+          const hw = Math.min(HANDLE_PX, px / 3)
+          const handleSx = { position: 'absolute', top: 0, bottom: 0, width: `${hw}px`, cursor: 'ew-resize', '&:hover': { bgcolor: '#00000040' } }
+          return (
+            <Box
+              key={w.id}
+              data-word={w.id}
+              title={`${w.text} (${w.start.toFixed(2)}–${w.end.toFixed(2)} s)${w.unsure ? ' · unsure' : ''}`}
+              sx={{
+                position: 'absolute', left: x(w.start), width: `max(2px, ${x(w.end - w.start)})`, top: ticksY + 3, height: TICKS - 6, borderRadius: '2px', boxSizing: 'border-box',
+                bgcolor: w.unsure ? '#FFD54F' : speakerColour(w.speaker), cursor: 'grab', overflow: 'hidden', zIndex: dragging ? 4 : 1,
+                outline: selected.has(w.id) ? '2px solid #fff' : w.added ? '1px dashed #FFB74D' : 'none', // added: typed in this session, not yet placed
+              }}
+            >
+              <Box data-handle="start" data-word={w.id} sx={{ ...handleSx, left: 0 }} />
+              <Box data-handle="end" data-word={w.id} sx={{ ...handleSx, right: 0 }} />
+              {px >= TEXT_MIN_PX && (
+                <Typography component="span" sx={{ display: 'block', px: `${hw}px`, fontSize: 11, lineHeight: `${TICKS - 6}px`, color: '#111', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', pointerEvents: 'none' }}>
+                  {dragging ? `${w.start.toFixed(2)}–${w.end.toFixed(2)}` : w.text}
+                </Typography>
+              )}
+            </Box>
+          )
+        })}
         {laughter.map((l, k) => (
           <Box key={k} title="Laughter (not editable)" sx={{ position: 'absolute', left: x(l.start), width: `max(2px, ${x(l.end - l.start)})`, top: laughY + 2, height: LAUGH - 4, bgcolor: '#FFFFFF33', borderRadius: '2px' }} />
         ))}

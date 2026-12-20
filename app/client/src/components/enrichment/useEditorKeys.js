@@ -8,12 +8,12 @@ const ZOOM_KEY = 1.5 // one press of + or -
 
 // The editor's keyboard, on window capture so the page under it (its player, its arrow keys)
 // never sees the keys the editor handles: J/K (unsure words), Space, 1-9 / N (move or split
-// the selected words), + / - / 0 (zoom the lane), R, Ctrl/Cmd+Z, Esc (clear the selection, else close).
+// the selected words), + / - / 0 (zoom the lane), R, Alt+arrows (nudge the selected word), Ctrl/Cmd+Z, Esc (clear the selection, else close).
 // Any other key goes on to whoever wants it. The editor leaves every key alone while a text
 // field has focus, a dialog or a Select/Menu popover is open (those keep their own keys, Esc
 // included), or the editor is closing.
 // `rootRef` is an element inside the editor's own modal. `s` is the editor's latest state:
-// {ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef}.
+// {ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef, retime}.
 // -> {flash} a short message about what a key did (or why it did nothing).
 export const useEditorKeys = (rootRef, s) => {
   const [flash, setFlash] = React.useState(null)
@@ -29,11 +29,24 @@ export const useEditorKeys = (rootRef, s) => {
   React.useEffect(() => {
     // True when the editor took the key.
     const handle = (e) => {
-      const { ed, words, range, setRange, selected, labels, nameOf, reviewed, close, seek, toSource, playhead, videoRef, laneRef } = latest.current
+      const { ed, words, range, setRange, selected, labels, nameOf, reviewed, close, seek, toSource, playhead, videoRef, laneRef, retime } = latest.current
       const k = e.key.toLowerCase()
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && k === 'z') {
         e.preventDefault()
         ed.undo()
+        return true
+      }
+      if (e.altKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        // Nudge the one selected word (Alt+Ctrl: only its end), 10 ms or with Shift 50 ms. Taken even
+        // without a word so the browser's Back never fires from the editor.
+        e.preventDefault()
+        const w = selected.size === 1 ? words.find((u) => selected.has(u.id)) : null
+        if (!w) setFlash('Select exactly one word to nudge it')
+        else {
+          const d = (e.shiftKey ? 0.05 : 0.01) * (e.key === 'ArrowLeft' ? -1 : 1)
+          const end = e.ctrlKey
+          retime(w.id, end ? 'end' : 'move', (end ? w.end : w.start) + d, { mergeKey: `nudge:${w.id}:${end ? 'end' : 'move'}` })
+        }
         return true
       }
       if (e.altKey || e.ctrlKey || e.metaKey) return false

@@ -10,7 +10,7 @@ import { getVideoSources } from '../../common/utils'
 import { editorSource } from './editorSource'
 import { createPlayhead, playheadToSource, seekTarget, trimFromInfo } from './clipSeek'
 import { speakerName } from './clipTranscript'
-import { buildTurns, editWord, moveBoundary, moveWords, speakerLabels, splitWords } from './correctionModel'
+import { buildTurns, editWord, moveBoundary, moveWord, moveWords, planRetime, setEdge, speakerLabels, splitWords } from './correctionModel'
 import { REVIEW_STATE, reviewSummary } from './clipContextFormat'
 import { useEditorKeys } from './useEditorKeys'
 import { useCorrectionEditor } from './useCorrectionEditor'
@@ -136,6 +136,69 @@ const EditorBody = ({ videoId, details, onClose }) => {
   const onMove = React.useCallback((ids, label) => apply((doc) => moveWords(doc, ids, label)), [apply])
   const onSplit = React.useCallback((ids) => apply((doc) => splitWords(doc, ids)), [apply])
 
+  // Plays exactly [a, b] (source seconds) once: seek, play, pause at b. The user pausing or seeking
+  // elsewhere cancels the automatic pause.
+  const auditionRef = React.useRef(null) // {end, target}
+  const audition = React.useCallback(
+    (a, b) => {
+      const target = seekTarget(a, trim)
+      const v = videoRef.current
+      if (target === null || !v) return
+      auditionRef.current = { end: b, target }
+      v.currentTime = target
+      playhead.set(target)
+      v.play().catch(() => {})
+    },
+    [trim, playhead],
+  )
+  React.useEffect(() => {
+    const v = videoRef.current
+    const unsub = playhead.subscribe(() => {
+      const au = auditionRef.current
+      if (au && v && toSource(playhead.get()) >= au.end) {
+        auditionRef.current = null
+        v.pause()
+      }
+    })
+    const cancel = () => (auditionRef.current = null)
+    const onSeeking = () => {
+      const au = auditionRef.current
+      if (au && Math.abs(v.currentTime - au.target) > 0.05) cancel()
+    }
+    if (v) {
+      v.addEventListener('pause', cancel)
+      v.addEventListener('seeking', onSeeking)
+    }
+    return () => {
+      unsub()
+      if (v) {
+        v.removeEventListener('pause', cancel)
+        v.removeEventListener('seeking', onSeeking)
+      }
+    }
+  }, [playhead, toSource])
+
+  // Retime word `id` ('move': t is the new start; 'start' / 'end': t is the new edge). The word
+  // becomes the selection. A drop auditions the word's new span; a nudge (mergeKey) does not.
+  const retime = React.useCallback(
+    (id, mode, t, opts = {}) => {
+      const mine = planRetime(words, id, mode, t, duration).find((c) => c.id === id)
+      if (!mine) return
+      apply((doc) => (mode === 'move' ? moveWord(doc, id, t, duration) : setEdge(doc, id, mode, t, duration)), opts.mergeKey)
+      setRange({ a: mine.start, b: mine.end })
+      if (opts.audition) audition(mine.start, mine.end)
+    },
+    [words, duration, apply, audition],
+  )
+  const onRetime = React.useCallback((id, mode, t) => retime(id, mode, t, { audition: true }), [retime])
+  const onSelectWord = React.useCallback(
+    (w) => {
+      setRange({ a: w.start, b: w.end })
+      seek(w.start)
+    },
+    [seek],
+  )
+
   // Once: a second Esc (or click) while the last edit is being stored must not run onClose again.
   const close = React.useCallback(() => {
     if (closingRef.current) return
@@ -152,7 +215,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
     ed.revert()
   }
 
-  const { flash } = useEditorKeys(rootRef, { ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef })
+  const { flash } = useEditorKeys(rootRef, { ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef, retime })
 
   const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
@@ -285,7 +348,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onNew={() => onSplit([...selected])}
               />
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · drag a word or its edge to retime · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan · Alt+←/→ nudge a word 10 ms (Shift 50, +Ctrl end only) · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
             </Box>
             <TranscriptEditorLane
               ref={laneRef}
@@ -300,6 +363,8 @@ const EditorBody = ({ videoId, details, onClose }) => {
               onSelectTurn={selectTurn}
               onSeek={seek}
               onBoundary={onBoundary}
+              onSelectWord={onSelectWord}
+              onRetime={onRetime}
               playhead={playhead}
               toSource={toSource}
               duration={duration}
