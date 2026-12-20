@@ -77,7 +77,7 @@ Whether a person has checked a clip's Transcript: awaiting review, reviewed or s
 _Avoid_: Status, approval
 
 **Voice Profile**:
-How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own.
+How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own. It also answers SteamReplay's lookups (`POST /api/voices/identify`: who speaks in each excerpt of an audio file), and learns nothing from them.
 _Avoid_: Voiceprint, speaker model
 
 ### Compilation

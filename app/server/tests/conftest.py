@@ -155,7 +155,7 @@ class FakeEmbedder:
         self.calls = []
 
     def embed(self, wav_path, spans_by_label):
-        self.calls.append({"labels": sorted(spans_by_label), "wav_exists": Path(wav_path).exists(),
+        self.calls.append({"wav_path": str(wav_path), "labels": sorted(spans_by_label), "wav_exists": Path(wav_path).exists(),
                            "spans": {k: list(v) for k, v in spans_by_label.items()}})
         return {label: list(self.vectors.get(label, [1.0, 0.1 * (i + 1), 0.0, 0.0]))
                 for i, label in enumerate(sorted(spans_by_label))}

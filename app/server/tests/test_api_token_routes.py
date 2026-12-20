@@ -158,6 +158,7 @@ def test_the_token_route_list_is_explicit(app):
         ("/api/clips/<video_id>/reviewed", "PUT"),
         ("/api/clips/<video_id>/reviewed", "DELETE"),
         ("/api/clips/review-states", "POST"),
+        ("/api/voices/identify", "POST"),
     ])
 
 
