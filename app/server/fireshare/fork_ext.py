@@ -15,12 +15,12 @@ def register(app, init_schedule=False):
     from .library_api import library_api
     from .library_api.tokens import api_tokens_admin
     from .persons.routes import persons_api
-    from .speakers.routes import speakers_api
+    from .speakers.routes import speakers_api, voices_api
     from .corrections.routes import corrections_api
     from .review.routes import review_api
     from .enrichment.routes import enrichment_admin
     from .enrichment.clip_status import clip_enrichment
-    for blueprint in (group_lore_admin, library_api, api_tokens_admin, persons_api, speakers_api,
+    for blueprint in (group_lore_admin, library_api, api_tokens_admin, persons_api, speakers_api, voices_api,
                       corrections_api, review_api, enrichment_admin, clip_enrichment):
         app.register_blueprint(blueprint)
 

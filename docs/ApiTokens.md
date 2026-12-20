@@ -380,8 +380,9 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
 | `POST /api/clips/review-states` | review state of many clips, see below |
+| `POST /api/voices/identify` | which Person speaks in each audio excerpt, see below |
 
-On these routes the token does not need the `upload` permission. It needs its
+On the clip routes the token does not need the `upload` permission. It needs its
 owner's right to edit the clip (`edit_own` for their own uploads, `edit_any` for
 all), checked on every call, reads included. Without it the call is `403`
 `{"error": "You can only edit your own uploads."}`; an unknown clip is `404`
@@ -413,6 +414,32 @@ request order; unknown ids and clips the owner may not edit are left out.
 `scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
 with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
 or `null` for a clip with no review state yet. A browser session may call it too.
+
+### Identifying voices
+
+```bash
+curl -X POST https://fireshare.example.com/api/voices/identify \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -F "audio=@excerpts.wav" \
+  -F 'excerpts=[{"id": "l1", "startS": 0.0, "endS": 2.4}, {"id": "l2", "startS": 2.4, "endS": 5.0}]'
+```
+
+```json
+{"excerpts": [
+  {"id": "l1", "match": {"personId": 3, "tagId": 12, "name": "Lukas", "score": 0.61}},
+  {"id": "l2", "match": null}
+]}
+```
+
+`audio` is one 16 kHz mono 16-bit PCM WAV of at most 5 minutes; `excerpts` is a JSON
+list of `{id, startS, endS}` in that file's timeline. The answer has one entry per
+excerpt, in request order. A `match` is the Person with the most similar Voice
+Profile, if the cosine similarity is at least 0.35, else `null` (also `null` for
+everybody when no Person has a Voice Profile yet). It needs no clip and no `upload`
+or edit permission: any valid token, or a browser session, will do. The server keeps
+nothing: no audio, no Speaker, no voice sample, and Voice Profiles learn nothing from
+it. `400` for malformed input or an excerpt outside the audio, `413` for audio over
+5 minutes, `503` when the voice embedder is not installed (`requirements-enrichment.txt`).
 
 ## How this differs from public uploads
 

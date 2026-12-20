@@ -10,6 +10,14 @@ with a Correction it writes the Person into the Correction as a save (who and wh
 leaves the Speaker rows alone; otherwise it sets the Speaker row's Person.
 404 for an unknown Clip, label or Person. Naming sends a reviewed or skipped Clip back to
 awaiting review.
+
+POST /api/voices/identify   multipart: `audio` (16 kHz mono PCM WAV, at most 5 min) and
+`excerpts` (JSON `[{id, startS, endS}]` in the audio's timeline)
+  -> {excerpts: [{id, match: {personId, tagId, name, score} | null}]}, in request order.
+Session or API token (no clip, no upload permission). Stateless: nothing is stored, the
+audio is deleted before the answer, and Voice Profiles learn nothing from it. 400 for
+malformed input or an excerpt outside the audio, 413 for too long audio, 503 when the
+embedder's dependencies are missing.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
@@ -21,9 +29,11 @@ from ..corrections import service as corrections
 from ..persons import Person
 from ..review import service as review
 from . import Speaker
+from .identify import MAX_BYTES, IdentifyError, identify
 from .service import set_person, speaker_views
 
 speakers_api = Blueprint('speakers_api', __name__, url_prefix='/api/clips')
+voices_api = Blueprint('voices_api', __name__, url_prefix='/api/voices')
 
 
 def _labels(video_id):
@@ -68,3 +78,21 @@ def set_speaker_person(video_id, label):
         review.edited(video_id, current_user)  # committed by set_person
         set_person(row, person)
     return jsonify(speaker_views(video, [label])[0])
+
+
+@voices_api.route('/identify', methods=['POST'])
+@accepts_api_token
+@login_required
+def identify_voices():
+    from ..enrichment.steps.embed import ADAPTER, EmbedderUnavailable
+    audio = request.files.get('audio')
+    if audio is None:
+        return jsonify(error='audio file is required.'), 400
+    if request.content_length is not None and request.content_length > MAX_BYTES:
+        return jsonify(error='Audio is too long.'), 413
+    try:
+        return jsonify(identify(audio, request.form.get('excerpts'), ADAPTER.embedder))
+    except IdentifyError as e:
+        return jsonify(error=e.message), e.status
+    except EmbedderUnavailable as e:
+        return jsonify(error=str(e)), 503
