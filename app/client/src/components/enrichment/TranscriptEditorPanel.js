@@ -8,25 +8,31 @@ import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`
 
 // Enter commits; leaving the field (a click elsewhere) commits too when the text changed, so typed
-// text is never dropped silently. Esc cancels. onDone(text | null) runs once.
+// text is never dropped silently. Esc cancels. Tab / Shift+Tab commit the same way and ask to edit
+// the next / previous word. onDone(text | null, step) runs once; step is 1, -1 or 0.
 const WordInput = ({ word, onDone }) => {
   const done = React.useRef(false)
-  const finish = (text) => {
+  const finish = (text, step = 0) => {
     if (done.current) return
     done.current = true
-    onDone(text)
+    onDone(text, step)
   }
+  const changed = (el) => (el.value !== word.text ? el.value : null)
   return (
     <input
       autoFocus
       defaultValue={word.text}
       aria-label="Edit word"
       onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => finish(e.currentTarget.value !== word.text ? e.currentTarget.value : null)}
+      onBlur={(e) => finish(changed(e.currentTarget))}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.key === 'Enter') finish(e.currentTarget.value)
         else if (e.key === 'Escape') finish(null)
+        else if (e.key === 'Tab') {
+          e.preventDefault()
+          finish(changed(e.currentTarget), e.shiftKey ? -1 : 1)
+        }
       }}
       style={{
         font: 'inherit', fontSize: 14, color: '#fff', background: '#3399FF33', border: '1px solid #3399FF', borderRadius: 3,
@@ -39,6 +45,8 @@ const WordInput = ({ word, onDone }) => {
 // Transcript panel: the turns as editable words. The only part of the editor that follows
 // playback; scrolling it by hand pauses that until "Follow playback".
 // onEdit(wordId, text): Enter in a word's field (empty deletes, extra words are inserted after).
+// Tab / Shift+Tab save it and open the next / previous word of the Transcript (words a split
+// inserts are skipped: they were just typed), seeking to it.
 // The Speaker picker (onMove(ids, label) / onSplit(ids)) opens for a whole turn from its Speaker
 // name (which also selects the turn and seeks), or for part of one: drag across words, or
 // Shift+click a word to select from the word last clicked to edit (just that word if none). Those
@@ -111,7 +119,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
   return (
     <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Typography sx={{ fontSize: 11, color: '#FFFFFF73', mb: 0.5 }}>
-        Click a word to edit it. Enter (or clicking away) saves, an empty word is deleted, extra words are inserted after it. Esc cancels.
+        Click a word to edit it. Enter (or clicking away) saves, Tab / Shift+Tab save and edit the next / previous word, an empty word is deleted, extra words are inserted after it. Esc cancels.
         To change who said some words, drag across them or Shift+click; click a Speaker name for the whole turn.
       </Typography>
       <Box
@@ -145,9 +153,11 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
                   <WordInput
                     key={w.id}
                     word={w}
-                    onDone={(text) => {
-                      setEditing(null)
+                    onDone={(text, step) => {
+                      const to = step ? words[indexOf.get(w.id) + step] : null
+                      setEditing(to ? to.id : null)
                       if (text !== null) onEdit(w.id, text)
+                      if (to) onSeek(to.start)
                     }}
                   />
                 ) : (
