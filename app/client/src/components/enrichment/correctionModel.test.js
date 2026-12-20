@@ -69,6 +69,50 @@ describe('editWord', () => {
     expect(toSave(d).words[0]).toEqual({ text: 'hello', start: 0, end: 0.5, speaker: 'speaker_0', logprob: -0.1 })
     expect(toSave(d).words[1]).toEqual({ text: 'there', start: 0.5, end: 0.6, speaker: 'speaker_0' })
   })
+  it('shares the edited word\'s own span when no real gap follows it', () => {
+    const tight = fromTranscript({ ...transcript, words: [
+      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+      { text: 'b', start: 1.05, end: 2, speaker: 'speaker_0' },
+    ] })
+    const d = editWord(tight, 'w0', 'x y z')
+    expect(toSave(d).words.map((w) => [w.text, w.start, w.end])).toEqual([
+      ['x', 0, 0.333], ['y', 0.333, 0.667], ['z', 0.667, 1], ['b', 1.05, 2],
+    ])
+  })
+  it('shares the span when the next word starts before the edited one ends', () => {
+    const overlap = fromTranscript({ ...transcript, words: [
+      { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+      { text: 'b', start: 0.9, end: 2, speaker: 'speaker_0' },
+    ] })
+    const d = editWord(overlap, 'w0', 'x y')
+    expect(toSave(d).words.slice(0, 2).map((w) => [w.text, w.start, w.end])).toEqual([['x', 0, 0.5], ['y', 0.5, 1]])
+  })
+  it('never makes an added word zero-length', () => {
+    const cases = [
+      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1, end: 2, speaker: 'speaker_0' }] }),
+      fromTranscript({ ...transcript, words: [{ text: 'a', start: 0, end: 1, speaker: 'speaker_0' }, { text: 'b', start: 1.02, end: 2, speaker: 'speaker_0' }] }),
+      doc,
+    ]
+    for (const d0 of cases) {
+      const d = editWord(d0, 'w0', 'p q r s')
+      expect(d.words.filter((w) => w.added).length).toBe(3)
+      for (const w of d.words) expect(w.end).toBeGreaterThan(w.start)
+    }
+  })
+  it('flags the words it creates as added, in every insert case', () => {
+    for (const [id, text] of [['w0', 'hello there'], ['w1', 'world and more'], ['w2', 'hi there']]) {
+      const d = editWord(doc, id, text)
+      const added = d.words.filter((w) => w.added)
+      expect(added.map((w) => w.text)).toEqual(text.split(' ').slice(1))
+      expect(d.words.find((w) => w.id === id).added).toBeUndefined()
+    }
+  })
+  it('leaves added out of the save body, and a loaded doc has none', () => {
+    const d = editWord(doc, 'w1', 'world and more')
+    for (const w of toSave(d).words) expect(w).not.toHaveProperty('added')
+    expect(doc.words.some((w) => 'added' in w)).toBe(false)
+    expect(fromTranscript({ ...transcript, words: toSave(d).words }).words.some((w) => 'added' in w)).toBe(false)
+  })
 })
 
 describe('buildTurns', () => {
