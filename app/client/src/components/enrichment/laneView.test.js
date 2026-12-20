@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitView, followView, isSilent, MAX_PX_PER_SECOND, panBy, peakColumns, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
+import { clampZoom, fitView, followView, isSilent, MAX_PX_PER_SECOND, panBy, peakColumns, pxToTime, revealView, tickLabel, ticksBetween, tickStep, timeToPx, zoomAround } from './laneView'
 
 // A 100 s Clip on a 1000 px track: fit is 10 px/s.
 const D = 100
@@ -193,10 +193,23 @@ describe('peakColumns', () => {
   })
 })
 
+describe('clampZoom', () => {
+  it('keeps px per second between the fit and the maximum; no zoom means the fit', () => {
+    expect(clampZoom(null, D, W)).toBe(10)
+    expect(clampZoom(2, D, W)).toBe(10)
+    expect(clampZoom(50, D, W)).toBe(50)
+    expect(clampZoom(9999, D, W)).toBe(MAX_PX_PER_SECOND)
+    expect(clampZoom(50, D, 0)).toBe(50)
+  })
+})
+
 describe('isSilent', () => {
+  it('is false for a very quiet recording', () => {
+    expect(isSilent(Float32Array.from([0, 0.0005, -0.0005]))).toBe(false)
+  })
   it('is true for zeros and near-zero noise, false for sound', () => {
     expect(isSilent(new Float32Array(100))).toBe(true)
-    expect(isSilent(Float32Array.from([0, 0.0005, -0.0005]))).toBe(true)
+    expect(isSilent(Float32Array.from([0, 0.00005, -0.00005]))).toBe(true)
     expect(isSilent(Float32Array.from([0, 0, 0.01]))).toBe(false)
   })
 })

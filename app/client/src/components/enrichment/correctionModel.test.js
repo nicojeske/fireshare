@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWord, moveWords, nudgeWord, planRetime, setEdge, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
+import { acceptAll, addSpeaker, buildTurns, canUndo, currentWordId, editWord, fromTranscript, isAddedInEditor, laughterOf, mergeSpeakers, moveBoundary, moveWord, moveWords, nudgeWord, planRetime, selectedIds, setEdge, wordRange, nextLabel, record, saveRoute, setPerson, speakerLabels, splitWords, startSession, suggestionFor, suggestionsOf, toSave, undo } from './correctionModel'
 
 // Clip Context's transcript section: words carry logprob, unsure words are flagged.
 const transcript = {
@@ -488,5 +488,23 @@ describe('record with a merge key', () => {
   it('keeps no step for a nudge that changes nothing', () => {
     const s = startSession(retimeDoc())
     expect(record(s, s.doc, { key: 'k', at: 1 })).toBe(s)
+  })
+})
+
+describe('selectedIds', () => {
+  const words = [
+    { id: 'a', start: 0, end: 1 },
+    { id: 'z', start: 1, end: 1 }, // zero-length, on the edge between a and b
+    { id: 'b', start: 1, end: 2 },
+  ]
+  it('takes the words whose middle lies in a dragged range', () => {
+    expect([...selectedIds(words, { a: 0, b: 1.2 })]).toEqual(['a', 'z'])
+    expect([...selectedIds(words, null)]).toEqual([])
+  })
+  it('selects exactly the clicked word, even next to a zero-length one', () => {
+    for (const w of words) expect([...selectedIds(words, wordRange(w))]).toEqual([w.id])
+  })
+  it('selects nothing for a word that is gone', () => {
+    expect([...selectedIds(words.slice(0, 1), wordRange(words[2]))]).toEqual([])
   })
 })

@@ -203,6 +203,17 @@ const relabel = (doc, changes) => {
 // Move words `ids` to Speaker `label`.
 export const moveWords = (doc, ids, label) => relabel(doc, Object.fromEntries(ids.map((id) => [id, label])))
 
+// The selection range for one word. It carries the word's id, so it selects that word and no other
+// even when a zero-length word sits on its edge.
+export const wordRange = (w) => ({ a: w.start, b: w.end, id: w.id })
+
+// Ids of the selected words: the one a wordRange names, else those whose middle lies in the range.
+export const selectedIds = (words, range) => {
+  if (!range) return new Set()
+  if (range.id !== undefined) return new Set(words.filter((w) => w.id === range.id).map((w) => w.id))
+  return new Set(words.filter((w) => mid(w) >= range.a && mid(w) <= range.b).map((w) => w.id))
+}
+
 const mid = (w) => (w.start + w.end) / 2
 
 // A dragged boundary between neighbouring turns `before` and `after` (from buildTurns) dropped
