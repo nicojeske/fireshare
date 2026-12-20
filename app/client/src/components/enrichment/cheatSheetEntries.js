@@ -34,6 +34,8 @@ export const CHEAT_SHEET = [
       ['Tab / Shift+Tab', 'save and edit the next / previous word'],
       ['Drag across words, or Shift+click', 'select them to change who said them'],
       ['Click a Speaker name', 'select the whole turn'],
+      ['Hover between lines, click + line', 'add a line: pick the Speaker (1–9, N for new), type, Enter saves, Esc cancels'],
+      ['⋯ on a line', 'Delete line, Play line, Change Speaker'],
     ],
   },
   {
