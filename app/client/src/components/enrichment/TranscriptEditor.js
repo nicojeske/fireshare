@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, Dial
 import CloseIcon from '@mui/icons-material/Close'
 import UndoIcon from '@mui/icons-material/Undo'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
+import RedoIcon from '@mui/icons-material/Redo'
 import CheckIcon from '@mui/icons-material/Check'
 import RestoreIcon from '@mui/icons-material/Restore'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
@@ -353,6 +354,13 @@ const EditorBody = ({ videoId, details, onClose }) => {
                   <span>
                     <IconButton size="small" disabled={!ed.canUndo} onClick={ed.undo} aria-label="Undo" sx={{ color: '#fff' }}>
                       <UndoIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Redo (Ctrl+Shift+Z)">
+                  <span>
+                    <IconButton size="small" disabled={!ed.canRedo} onClick={ed.redo} aria-label="Redo" sx={{ color: '#fff' }}>
+                      <RedoIcon fontSize="small" />
                     </IconButton>
                   </span>
                 </Tooltip>

@@ -3,6 +3,7 @@ import {
   acceptAll,
   addSpeaker,
   buildTurns,
+  canRedo,
   canUndo,
   currentWordId,
   editWord,
@@ -30,6 +31,7 @@ import {
   suggestionFor,
   suggestionsOf,
   toSave,
+  redo,
   undo,
 } from './correctionModel'
 
@@ -236,6 +238,43 @@ describe('session undo', () => {
     const s = startSession(doc)
     expect(record(s, editWord(s.doc, 'w0', 'hello'))).toBe(s)
     expect(canUndo(s)).toBe(false)
+  })
+})
+
+describe('session redo', () => {
+  it('gives back the doc an undo left, step by step', () => {
+    let s = startSession(doc)
+    expect(canRedo(s)).toBe(false)
+    s = record(s, editWord(s.doc, 'w1', 'world'))
+    s = record(s, editWord(s.doc, 'w2', ''))
+    const edited = s.doc
+    s = undo(undo(s))
+    expect(canRedo(s)).toBe(true)
+    s = redo(s)
+    expect(texts(s.doc)).toEqual(['hello', 'world', 'hi'])
+    expect(canUndo(s)).toBe(true)
+    s = redo(s)
+    expect(s.doc).toBe(edited)
+    expect(canRedo(s)).toBe(false)
+    expect(redo(s)).toBe(s)
+  })
+  it('is cleared by a new edit after an undo', () => {
+    let s = record(startSession(doc), editWord(doc, 'w1', 'world'))
+    s = undo(s)
+    s = record(s, editWord(s.doc, 'w0', 'yo'))
+    expect(canRedo(s)).toBe(false)
+  })
+  it('redoes a merged run of nudges as one step', () => {
+    const step = (d) => nudgeWord(d, 'c', 0.01, 10)
+    let s = startSession(retimeDoc())
+    s = record(s, step(s.doc), { key: 'k', at: 1000 })
+    s = record(s, step(s.doc), { key: 'k', at: 1500 })
+    s = record(s, step(s.doc), { key: 'k', at: 2000 })
+    s = undo(s)
+    expect(at(s.doc, 'c').start).toBe(3)
+    s = redo(s)
+    expect(at(s.doc, 'c').start).toBe(3.03)
+    expect(canRedo(s)).toBe(false)
   })
 })
 

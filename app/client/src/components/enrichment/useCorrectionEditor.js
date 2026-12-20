@@ -2,7 +2,7 @@ import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 import { createAutosaver } from './correctionAutosave'
 import { REVIEW_STATE } from './clipContextFormat'
-import { canUndo, fromTranscript, isAddedInEditor, laughterOf, record, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
+import { canRedo, canUndo, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
 
@@ -16,7 +16,7 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 // edit autosaves as the whole Correction. A reset refusal reloads the Clip and sets `notice`.
 // A load that is answered after a newer one started is dropped.
 // -> {ctx, doc, persons, suggestions, loadError, save: {status, error, correctionId}, notice,
-//     dismissNotice(), apply(op), undo(), canUndo,
+//     dismissNotice(), apply(op), undo(), canUndo, redo(), canRedo,
 //     flushAndSettle(): sends a waiting edit now, resolves once everything is stored (or refused),
 //     speakers (the Clip Context's Speakers), laughter (lane marks), isAddedInEditor(label),
 //     review, reviewBusy, reviewError, setReviewed(on), revert()}
@@ -154,6 +154,11 @@ export const useCorrectionEditor = (videoId) => {
     if (s && canUndo(s)) commit(undo(s), s.doc)
   }, [])
 
+  const redoLast = React.useCallback(() => {
+    const s = sessionRef.current
+    if (s && canRedo(s)) commit(redo(s), s.doc)
+  }, [])
+
   // Send a waiting edit now; resolves once it is stored (or refused).
   const flushAndSettle = React.useCallback(() => {
     const saver = saverRef.current
@@ -233,6 +238,8 @@ export const useCorrectionEditor = (videoId) => {
     apply,
     undo: undoLast,
     canUndo: Boolean(session && canUndo(session)),
+    redo: redoLast,
+    canRedo: Boolean(session && canRedo(session)),
     flushAndSettle,
     speakers,
     laughter,
