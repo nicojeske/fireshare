@@ -73,6 +73,7 @@ const StageVideo = ({ src, videoRef, playhead }) => {
 const EditorBody = ({ videoId, details, onClose }) => {
   const ed = useCorrectionEditor(videoId)
   const videoRef = React.useRef(null)
+  const laneRef = React.useRef(null) // the Speakers lane's {zoomBy, fit}, for the zoom keys
   const playhead = React.useMemo(() => createPlayhead(), [])
   const trim = React.useMemo(() => trimFromInfo(details.info), [details.info])
   const [range, setRange] = React.useState(null)
@@ -149,7 +150,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
     ed.revert()
   }
 
-  const { flash } = useEditorKeys(rootRef, { ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef })
+  const { flash } = useEditorKeys(rootRef, { ed, words, range, setRange, selected, labels, nameOf, reviewed, closing, close, seek, toSource, playhead, videoRef, laneRef })
 
   const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
@@ -282,9 +283,11 @@ const EditorBody = ({ videoId, details, onClose }) => {
                 onNew={() => onSplit([...selected])}
               />
               <Box sx={{ flex: 1 }} />
-              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
+              <Typography sx={{ fontSize: 11, color: '#FFFFFF73' }}>drag to select · 1–9 move to Speaker · N split · drag a boundary · click a turn to seek · J/K unsure · Space play · Ctrl/⌘+wheel or +/− zoom · 0 fit · Shift+wheel pan · Ctrl+Z undo · R mark reviewed · Esc clear / close</Typography>
             </Box>
             <TranscriptEditorLane
+              ref={laneRef}
+              videoRef={videoRef}
               words={words}
               turns={turns}
               labels={labels}
