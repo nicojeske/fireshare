@@ -28,6 +28,9 @@ SPAN_PAD_S = 0.1  # each word span is widened by this much on both sides before 
 class EmbedderUnavailable(RuntimeError):
     """The embedder's dependencies (requirements-enrichment.txt) are not installed."""
 
+    def __init__(self, cause):
+        super().__init__(f'Voice embedder unavailable ({cause}); install requirements-enrichment.txt')
+
 
 def extract_wav(media_path, out_path):
     proc = subprocess.run(
@@ -54,8 +57,7 @@ class EcapaEmbedder:
             import torch
             from speechbrain.inference.speaker import EncoderClassifier
         except ImportError as e:
-            raise EmbedderUnavailable(
-                f'Voice embedder unavailable ({e}); install requirements-enrichment.txt') from e
+            raise EmbedderUnavailable(e) from e
         torch.set_num_threads(4)
         savedir = models / 'spkrec-ecapa'
         self._model = EncoderClassifier.from_hparams(
@@ -67,8 +69,7 @@ class EcapaEmbedder:
             import soundfile as sf
             import torch
         except ImportError as e:
-            raise EmbedderUnavailable(
-                f'Voice embedder unavailable ({e}); install requirements-enrichment.txt') from e
+            raise EmbedderUnavailable(e) from e
         if self._model is None:
             self._load()
         audio, sr = sf.read(str(wav_path), dtype='float32')
