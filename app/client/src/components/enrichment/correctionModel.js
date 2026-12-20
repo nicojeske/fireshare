@@ -325,7 +325,7 @@ export const buildTurns = (words) => {
 
 // Session undo: the docs before each edit made since the editor opened. Nothing is kept
 // server-side; an undo is saved like any other edit.
-export const startSession = (doc) => ({ doc, history: [] })
+export const startSession = (doc) => ({ doc, history: [], future: [] })
 
 // The session after an edit produced `next` (no step when the edit changed nothing).
 // With `merge` {key, at}: an edit with the same key within MERGE_MS of the last merged one joins
@@ -335,14 +335,24 @@ export const record = (session, next, merge) => {
   if (next === session.doc) return session
   const m = session.merge
   if (merge && m && m.key === merge.key && merge.at - m.at <= MERGE_MS && session.history.length)
-    return { ...session, doc: next, merge }
-  return { doc: next, history: [...session.history, session.doc], ...(merge ? { merge } : {}) }
+    return { ...session, doc: next, future: [], merge }
+  return { doc: next, history: [...session.history, session.doc], future: [], ...(merge ? { merge } : {}) }
 }
 
 export const canUndo = (session) => session.history.length > 0
 
+// Undo pushes the doc it leaves onto `future`; redo puts it back. Any new edit clears `future`.
 export const undo = (session) =>
-  canUndo(session) ? { doc: session.history[session.history.length - 1], history: session.history.slice(0, -1) } : session
+  canUndo(session)
+    ? { doc: session.history[session.history.length - 1], history: session.history.slice(0, -1), future: [...session.future, session.doc] }
+    : session
+
+export const canRedo = (session) => session.future.length > 0
+
+export const redo = (session) =>
+  canRedo(session)
+    ? { doc: session.future[session.future.length - 1], history: [...session.history, session.doc], future: session.future.slice(0, -1) }
+    : session
 
 const HIGHLIGHT_GRACE_S = 1 // a word stops being current this long after it ended (silence)
 
