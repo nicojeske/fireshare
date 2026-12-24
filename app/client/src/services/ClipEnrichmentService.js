@@ -18,8 +18,9 @@ const service = {
   setSpeakerPerson(videoId, label, personId) {
     return Api().put(`/api/clips/${videoId}/speakers/${encodeURIComponent(label)}`, { person_id: personId })
   },
-  // Save the whole Correction: body {extends: correctionId | null, words, persons}
-  // -> {id, created_at, saved_by, saved_at}. 409 {code: 'correction_reset'} when `extends` is gone.
+  // Save the whole Correction: body {extends: correctionId | null, revision: int | null, words, persons}
+  // -> {id, revision, created_at, saved_by, saved_at}. 409 {code: 'correction_reset'} when `extends` is
+  // gone, 409 {code: 'correction_outdated', saved_by, saved_at, ...} when `revision` is not the current one.
   saveCorrection(videoId, body) {
     return Api().put(`/api/clips/${videoId}/correction`, body)
   },

@@ -1,17 +1,20 @@
 import { labelNumber } from './speakerStyle'
 
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
-// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq}.
+// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq, load}.
 // `known` lists every Speaker label the Clip has had (never shrinks), so a new Speaker gets a
 // label no Speaker row has, and with it no stale suggestion.
 // Ops return a new doc and never mutate. Times are source seconds; words stay sorted by start.
 
+const loadTag = (load) => (load ? `@${load}` : '')
+
 // The doc for a Clip Context transcript section. Persons are the confirmed Speakers' (a
 // suggestion is not part of a Correction until someone accepts it); a Speaker with no words
-// keeps its place with a null Person.
-export const fromTranscript = (transcript) => {
+// keeps its place with a null Person. `load` numbers the editor's loads and goes into every word
+// id, so a text field or selection left over from an earlier load never hits a word of this one.
+export const fromTranscript = (transcript, load = 0) => {
   const words = ((transcript && transcript.words) || []).map((w, i) => {
-    const word = { id: `w${i}`, text: w.text, start: w.start, end: w.end, speaker: w.speaker, unsure: !!w.unsure }
+    const word = { id: `w${i}${loadTag(load)}`, text: w.text, start: w.start, end: w.end, speaker: w.speaker, unsure: !!w.unsure }
     if (typeof w.logprob === 'number') word.logprob = w.logprob
     return word
   })
@@ -23,7 +26,7 @@ export const fromTranscript = (transcript) => {
     else if (!spoken.has(s.label)) persons[s.label] = null
   }
   const known = [...new Set([...speakers.map((s) => s.label), ...spoken])]
-  return { words, persons, known, seq: words.length }
+  return { words, persons, known, seq: words.length, load }
 }
 
 // The body of a Correction save, minus `extends`: whole word list and the Speakers' Persons.
@@ -125,7 +128,7 @@ const markAdded = (w) => ({ ...w, added: true })
 
 // The id the next added word gets (drawWord's new word, when it runs on `doc`); `k` counts the ones
 // added in the same op.
-const newId = (doc, k = 0) => `n${doc.seq + k}`
+const newId = (doc, k = 0) => `n${doc.seq + k}${loadTag(doc.load)}`
 export const nextWordId = (doc) => newId(doc)
 
 // A word an op adds to `doc` as its `k`-th new one: placed by nobody yet, so `added` and touched.

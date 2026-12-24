@@ -374,8 +374,8 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | --- | --- |
 | `GET /api/clips/<id>/context` | the clip's Clip Context |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
-| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}` |
-| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "words": [...], "persons": {...}}` |
+| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null` |
+| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
 | `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204) |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
@@ -392,6 +392,42 @@ all), checked on every call, reads included. Without it the call is `403`
 
 A forced re-run and Skip review stay web-only: a token is refused there. The
 read-only library tokens (`fsr_`) gain no write route.
+
+### Saving a correction
+
+A correction has a `revision`. It starts at 1 and goes up with every save and with every
+speaker naming that writes into it. The Clip Context (`transcript.correction`, `null` for
+none), the answer to a save and the answer to a naming (`correction`) all carry it:
+
+```json
+{"id": "5f0c...", "revision": 4, "created_at": "2026-12-01T19:02:11Z",
+ "saved_by": {"username": "tim", "display_name": "Tim", "name": "Tim", "avatar_url": null},
+ "saved_at": "2026-12-01T19:20:45Z"}
+```
+
+State the version your words are based on, so that a save can't erase what somebody else
+stored in the meantime:
+
+| Based on | Send |
+| --- | --- |
+| a correction | `"extends": "<its id>", "revision": <its revision>` |
+| the Scribe transcript, no correction yet | `"extends": null, "revision": null` |
+
+Any other pairing is a `400`. A save can be refused with `409`, and then stores nothing:
+
+* `"code": "correction_outdated"`: somebody saved, named a speaker or started a
+  correction since. The body also has the fields above for the correction as it is now, so
+  `saved_by` (`null` if that account is gone) and `saved_at` say who and when. Read the Clip
+  Context again and go on from there.
+* `"code": "correction_reset"`: the correction in `extends` no longer exists. It was
+  reverted, or replaced by another one.
+
+A save without the `revision` key is never refused as outdated; the last one wins.
+
+Naming a speaker sets one label and is never refused as outdated. Take over the revision
+from its answer only if the `id` is yours and the `revision` is exactly one above yours.
+Otherwise somebody else has saved in between: keep your old one, and the next save is
+refused as it should be.
 
 ### Review states of many clips
 

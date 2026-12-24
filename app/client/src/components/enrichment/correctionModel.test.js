@@ -79,6 +79,12 @@ describe('fromTranscript / toSave', () => {
   })
 })
 
+it("an edit aimed at a word of an earlier load never lands on a word of the reloaded Transcript", () => {
+  const before = insertAfter(fromTranscript(transcript, 1), fromTranscript(transcript, 1).words[0].id, 'neu')
+  const reloaded = insertAfter(fromTranscript(transcript, 2), fromTranscript(transcript, 2).words[0].id, 'neu')
+  for (const w of before.words) expect(editWord(reloaded, w.id, 'mine')).toBe(reloaded)
+})
+
 const doc = fromTranscript(transcript)
 const texts = (d) => d.words.map((w) => w.text)
 

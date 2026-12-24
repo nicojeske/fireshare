@@ -408,7 +408,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
     if (closingRef.current) return
     closingRef.current = true
     setClosing(true)
-    ed.flushAndSettle().finally(onClose)
+    ed.flushAndSettle().then(
+      (st) => {
+        if (!st || st.status !== 'outdated') return onClose()
+        // The last edit was refused: stay open, so that the notice is seen.
+        closingRef.current = false
+        setClosing(false)
+      },
+      onClose,
+    )
   }, [ed, onClose])
 
   const reviewed = Boolean(ed.review && ed.review.state === REVIEW_STATE.REVIEWED)
