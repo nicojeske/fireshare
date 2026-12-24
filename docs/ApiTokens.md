@@ -400,9 +400,9 @@ speaker naming that writes into it. The Clip Context (`transcript.correction`, `
 none), the answer to a save and the answer to a naming (`correction`) all carry it:
 
 ```json
-{"id": "5f0c...", "revision": 4, "created_at": "2026-12-01T19:02:11Z",
+{"id": "5f0c...", "revision": 4, "created_at": "2026-12-01T19:02:11+00:00",
  "saved_by": {"username": "tim", "display_name": "Tim", "name": "Tim", "avatar_url": null},
- "saved_at": "2026-12-01T19:20:45Z"}
+ "saved_at": "2026-12-01T19:20:45+00:00"}
 ```
 
 State the version your words are based on, so that a save can't erase what somebody else
