@@ -322,6 +322,22 @@ def accepts_api_token(f):
     return decorated
 
 
+def api_token_only(f):
+    """Like `accepts_api_token`, for a route a signed-in browser may not use: without a token
+    the answer is 401, whatever session the request has."""
+    with_token = accepts_api_token(f)
+
+    @wraps(with_token)
+    def decorated(*args, **kwargs):
+        if _token_from_request() is None:
+            response = jsonify(error='This route needs an API token.')
+            response.status_code = 401
+            response.headers['WWW-Authenticate'] = 'Bearer realm="fireshare"'
+            return response
+        return with_token(*args, **kwargs)
+    return decorated
+
+
 # ---------------------------------------------------------------------------
 # Token management (session-authenticated, owner-scoped)
 # ---------------------------------------------------------------------------
