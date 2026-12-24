@@ -1,6 +1,6 @@
 import React from 'react'
 import { ClipEnrichmentService } from '../../services'
-import { createAutosaver } from './correctionAutosave'
+import { createAutosaver, outdatedNotice } from './correctionAutosave'
 import { REVIEW_STATE } from './clipContextFormat'
 import { canRedo, canUndo, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
 
@@ -13,11 +13,14 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 // Editor state for one Clip: loads its Clip Context and the Persons, keeps the session (doc +
 // undo) and stores every edit. On a Clip with no Correction, naming Speakers goes through the
 // Speaker route; the first word or Speaker-label edit starts a Correction, and from then on every
-// edit autosaves as the whole Correction. A reset refusal reloads the Clip and sets `notice`.
+// edit autosaves as the whole Correction. A refusal because the Correction was reset, or because
+// somebody else changed it since, reloads the Clip as a new session (no undo back over their
+// version) and sets `notice`.
 // A load that is answered after a newer one started is dropped.
 // -> {ctx, doc, persons, suggestions, loadError, save: {status, error, correctionId}, notice,
 //     dismissNotice(), apply(op), undo(), canUndo, redo(), canRedo,
-//     flushAndSettle(): sends a waiting edit now, resolves once everything is stored (or refused),
+//     flushAndSettle(): sends a waiting edit now, resolves with the saver's state once
+//     everything is stored (or refused),
 //     speakers (the Clip Context's Speakers), laughter (lane marks), isAddedInEditor(label),
 //     review, reviewBusy, reviewError, setReviewed(on), revert()}
 // Review actions (setReviewed, revert) store edits first and refuse, with `reviewError`, when an
@@ -57,12 +60,15 @@ export const useCorrectionEditor = (videoId) => {
         const c = r.data
         startedRef.current = false
         failedNames.current.clear()
-        const s = startSession(trimSelfOverlaps(fromTranscript(c.transcript)))
-        const correctionId = (c.transcript && c.transcript.correction && c.transcript.correction.id) || null
+        const s = startSession(trimSelfOverlaps(fromTranscript(c.transcript, seq)))
+        const correction = (c.transcript && c.transcript.correction) || null
+        const correctionId = correction ? correction.id : null
         sessionRef.current = s
         saverRef.current = createAutosaver({
-          send: (body) => ClipEnrichmentService.saveCorrection(videoId, body).then((res) => res.data),
-          correctionId,
+          // Names still on their way go first: one arriving after this save started a Correction
+          // would be written into it, and make our own next save outdated.
+          send: (body) => namesRef.current.queue.then(() => ClipEnrichmentService.saveCorrection(videoId, body)).then((res) => res.data),
+          correction,
           delay: AUTOSAVE_MS,
           onChange: (st) => {
             if (!current()) return
@@ -72,6 +78,11 @@ export const useCorrectionEditor = (videoId) => {
           onReset: () => {
             if (!current()) return
             setNotice(RESET_NOTICE)
+            load()
+          },
+          onOutdated: (theirs) => {
+            if (!current()) return
+            setNotice(outdatedNotice(theirs))
             load()
           },
         })
@@ -165,7 +176,7 @@ export const useCorrectionEditor = (videoId) => {
     const names = namesRef.current.queue
     if (!saver) return names
     saver.flush()
-    return Promise.all([saver.settled(), names])
+    return Promise.all([saver.settled(), names]).then(([st]) => st)
   }, [])
 
   const suggestions = React.useMemo(() => suggestionsOf(ctx && ctx.transcript), [ctx])
@@ -183,6 +194,7 @@ export const useCorrectionEditor = (videoId) => {
         if (saver) {
           saver.flush()
           const st = await saver.settled()
+          if (st.status === 'outdated') throw refusal('Someone else changed this clip; the editor loaded their version. Check it first.')
           if (requireStored && st.status === 'error') throw refusal(`Your last edit was not saved (${st.error}). Redo it before changing the Review state.`)
           if (requireStored && st.status === 'reset') throw refusal('The correction was reset; the editor reloaded the Transcript. Check it before changing the Review state.')
         }
