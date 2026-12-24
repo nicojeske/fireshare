@@ -1,5 +1,6 @@
 """The video a reviewer's tool downloads: `GET /api/clips/<id>/review-video` by API token. Its
-second 0 is the Transcript's second 0, so a trimmed Clip is always served as the uncut original."""
+second 0 is the Transcript's second 0, so a trimmed Clip is always served as the uncut original. It
+answers API tokens only: in the browser the uncut original stays with edit rights."""
 from itertools import combinations
 
 import pytest
@@ -137,7 +138,7 @@ def test_an_account_that_may_not_review_the_clip_gets_no_video(app, account, upl
     set_private(admin_client, private, True)
     uploader, viewer = account("uploader", "upload"), account("viewer")
     assert uploader.token.get(URL.format(public)).status_code == 200
-    for caller, vid in ((uploader.token, private), (viewer.token, public), (viewer.session, public)):
+    for caller, vid in ((uploader.token, private), (viewer.token, public)):
         response = caller.get(URL.format(vid))
         assert response.status_code == 403 and response.get_json() == REFUSED
     give_clip_to(app, private, uploader.id)
@@ -158,3 +159,9 @@ def test_a_missing_or_bad_token_is_401(client, vid, mint):
     for headers in ({}, bearer("fsk_nope"), bearer(mint()["secret"])):  # the last is a library token
         response = client.get(URL.format(vid), headers=headers)
         assert response.status_code == 401
+
+
+def test_a_signed_in_browser_without_a_token_is_401(account, admin_client, vid):
+    for session in (account("uploader", "upload").session, admin_client):
+        response = session.get(URL.format(vid))
+        assert response.status_code == 401 and "token" in response.get_json()["error"]

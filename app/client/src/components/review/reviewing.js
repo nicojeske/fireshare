@@ -2,6 +2,8 @@ import { personName } from '../enrichment/clipContextFormat'
 
 // Who is reviewing a Clip now. Pure: the calls to the server are passed in.
 
+export const REVIEWING_COLOUR = '#4FC3F7' // who is reviewing, wherever it is shown
+
 // "Tim is reviewing", "Tim and Ana are reviewing"; null when nobody is.
 export const reviewingText = (users) => {
   const names = (users || []).map(personName).filter(Boolean)

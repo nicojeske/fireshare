@@ -23,14 +23,16 @@ class CorrectionReset(Exception):
 
 class CorrectionOutdated(Exception):
     """The save states a base that is no longer the current state: somebody saved (or named a
-    Speaker) since. `current` is the current Correction's `meta`."""
+    Speaker) since. `current` is the current Correction's `meta`, `saved_by_id` the account
+    that saved it."""
 
-    def __init__(self, current):
+    def __init__(self, current, saved_by_id):
         super().__init__()
         self.current = current
+        self.saved_by_id = saved_by_id
 
 
-ANY = object()  # a save that does not state the revision it is based on
+ANY_REVISION = object()  # a save that does not state the revision it is based on
 
 
 def lock_writes():
@@ -150,25 +152,40 @@ def parse_persons(raw):
     return dict(raw)
 
 
-def save(video_id, words, persons, extends, user, revision=ANY):
+def _outdated(correction):
+    """Release the write lock and return the refusal for a save or revert based on something
+    older than `correction`."""
+    refusal = CorrectionOutdated(meta(correction), correction and correction.saved_by_id)
+    db.session.rollback()
+    return refusal
+
+
+def save(video_id, words, persons, extends, user, revision=ANY_REVISION):
     """Store a whole save. `extends` None starts a Correction (or, when one exists already,
     overwrites it: last write wins); an id overwrites that Correction and raises
     CorrectionReset, storing nothing, when it no longer exists. `revision` is the one the save
     is based on, None for no Correction; when that is not the current state it raises
     CorrectionOutdated, storing nothing. A reviewed or skipped Clip goes back to awaiting
-    review. Returns (the Correction's meta, created)."""
+    review.
+
+    A save that starts the Correction takes over, from the Speaker rows, the Person of every
+    Speaker with words that `persons` says nothing about: the saver may not have seen a name given
+    since it loaded the Clip. A label mapped to None stays unnamed. Returns (the Correction's
+    meta, created, the Persons taken over as {label: person id})."""
     lock_writes()
     correction = get(video_id)
     if extends is not None and (correction is None or correction.id != extends):
         db.session.rollback()
         raise CorrectionReset()
-    if revision is not ANY and revision != (correction.revision if correction else None):
-        current = meta(correction)
-        db.session.rollback()
-        raise CorrectionOutdated(current)
+    if revision is not ANY_REVISION and revision != (correction.revision if correction else None):
+        raise _outdated(correction)
     created = correction is None
     now = utcnow()
+    kept = {}
     if created:
+        from ..speakers.service import persons_of_rows
+        kept = persons_of_rows(video_id, {w['speaker'] for w in words} - set(persons))
+        persons = {**persons, **kept}
         correction = Correction(id=new_id(), video_id=video_id, revision=1, created_at=now)
         db.session.add(correction)
     else:
@@ -176,7 +193,7 @@ def save(video_id, words, persons, extends, user, revision=ANY):
     correction.words, correction.persons = words, persons
     correction.saved_by_id, correction.saved_at = user.id, now
     review.edited(video_id, user)
-    return _commit(correction), created
+    return _commit(correction), created, kept
 
 
 def name_speaker(correction, label, person, user):
@@ -194,10 +211,18 @@ def name_speaker(correction, label, person, user):
     return _commit(correction)
 
 
-def revert(video_id, user):
+def revert(video_id, user, extends=None, revision=ANY_REVISION):
     """Revert to Scribe: delete the Clip's Correction (if any) and the Clip's voice samples;
-    a reviewed or skipped Clip goes back to awaiting review."""
+    a reviewed or skipped Clip goes back to awaiting review. A revert that states the revision
+    it is based on (None for no Correction), and optionally the Correction's id in `extends`,
+    raises CorrectionOutdated, deleting nothing, when the Correction there is now is another
+    one or has another revision. With no Correction left there is nothing to protect."""
     from ..speakers.service import delete_samples_for_video
+    lock_writes()
+    correction = get(video_id)
+    if revision is not ANY_REVISION and correction is not None \
+            and (revision != correction.revision or extends not in (None, correction.id)):
+        raise _outdated(correction)
     delete_for_video(video_id)
     delete_samples_for_video(video_id)
     review.edited(video_id, user)

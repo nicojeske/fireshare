@@ -10,10 +10,16 @@ PUT    /api/clips/<video_id>/correction
        `revision` is the revision of the Correction the save was made on, null (with
        `extends: null`) when there was none. If that is not the current state, the save is
        refused with 409 {error, code: 'correction_outdated', id, revision, created_at,
-       saved_by, saved_at} (the current Correction) and nothing is stored. A save without
+       saved_by, saved_at, by_you} (the current Correction; `by_you`: the caller's own account
+       saved it last) and nothing is stored. A save without
        the key is never refused as outdated.
        -> {id, revision, created_at, saved_by, saved_at}. 400 on a malformed body.
+       A save that starts the Correction keeps the name of every Speaker with words that
+       `persons` leaves out (null clears it), and then answers `kept_persons` {label: person_id}.
 DELETE /api/clips/<video_id>/correction   Revert to Scribe: deletes the Correction -> 204.
+       Optional query `revision=<int>|null` and `extends=<id>`: what the revert is based on. If
+       the Correction there is now is another one or has another revision, it is refused with
+       409 correction_outdated as above and nothing is deleted.
 A save or revert sends a reviewed or skipped Clip back to awaiting review.
 POST   /api/clips/<video_id>/scribe/force-rerun   The forced Scribe re-run -> 200 {count}. Deletes the
        Clip's Correction, sets awaiting review (gemini held again) and re-runs scribe and its
@@ -35,6 +41,11 @@ RESET = 'correction_reset'
 OUTDATED = 'correction_outdated'
 
 
+def _outdated(e):
+    return jsonify(error='The correction was changed since this version was loaded.', code=OUTDATED,
+                   by_you=e.saved_by_id == current_user.id, **e.current), 409
+
+
 @corrections_api.route('/<video_id>/correction', methods=['PUT'])
 @accepts_api_token
 @login_required
@@ -48,8 +59,8 @@ def save_correction(video_id):
     extends = data['extends']
     if extends is not None and not isinstance(extends, str):
         return jsonify(error='extends must be a Correction id or null.'), 400
-    revision = data.get('revision', service.ANY)
-    if revision is not service.ANY and (revision is not None if extends is None else type(revision) is not int):
+    revision = data.get('revision', service.ANY_REVISION)
+    if revision is not service.ANY_REVISION and (revision is not None if extends is None else type(revision) is not int):
         return jsonify(error='revision must be the revision of the Correction in extends, or null with extends null.'), 400
     try:
         words = service.parse_words(data.get('words'))
@@ -57,11 +68,13 @@ def save_correction(video_id):
     except ValueError as e:
         return jsonify(error=str(e)), 400
     try:
-        stored, created = service.save(video.video_id, words, persons, extends, current_user, revision)
+        stored, created, kept = service.save(video.video_id, words, persons, extends, current_user, revision)
     except service.CorrectionReset:
         return jsonify(error='The correction was reset.', code=RESET), 409
     except service.CorrectionOutdated as e:
-        return jsonify(error='The correction was changed since this version was loaded.', code=OUTDATED, **e.current), 409
+        return _outdated(e)
+    if kept:
+        stored = {**stored, 'kept_persons': kept}
     return jsonify(stored), 201 if created else 200
 
 
@@ -72,7 +85,19 @@ def revert_correction(video_id):
     video, error = reviewable_clip(video_id)
     if error:
         return error
-    service.revert(video.video_id, current_user)
+    revision = request.args.get('revision')
+    if revision is None:
+        revision = service.ANY_REVISION
+    elif revision == 'null':
+        revision = None
+    elif revision.isascii() and revision.isdigit():
+        revision = int(revision)
+    else:
+        return jsonify(error='revision must be a number, or null.'), 400
+    try:
+        service.revert(video.video_id, current_user, request.args.get('extends'), revision)
+    except service.CorrectionOutdated as e:
+        return _outdated(e)
     return '', 204
 
 

@@ -12,10 +12,34 @@ import { personName, whenText } from './clipContextFormat'
 export const RESET_CODE = 'correction_reset'
 export const OUTDATED_CODE = 'correction_outdated'
 
-// What the editor says after an outdated refusal, from the refusal's body.
-export const outdatedNotice = ({ saved_by, saved_at }) => {
-  const at = whenText(saved_at)
-  return `${personName(saved_by) || 'Someone'} changed this clip${at ? ` (${at})` : ''}. The editor loaded that version; your last edit was not saved.`
+// Who changed the Clip, from an outdated refusal's body: {name, when}, or null when the last save
+// was the signed-in account's own (`by_you`) and nobody else is known. A notice never names the
+// person it is shown to. `other`: somebody else who is known to have changed it since it was loaded.
+const changedBy = ({ saved_by, saved_at, by_you }, other) => {
+  if (!by_you) {
+    const at = whenText(saved_at)
+    return { name: personName(saved_by) || 'Someone', when: at ? ` (${at})` : '' }
+  }
+  return other ? { name: personName(other), when: ' since you loaded it' } : null
+}
+
+// What the editor says after an outdated refusal.
+export const outdatedNotice = (theirs, other, outcome = 'your last edit was not saved') => {
+  const who = changedBy(theirs, other)
+  const what = who ? `${who.name} changed this clip${who.when}` : 'This clip was changed since you loaded it'
+  return `${what}. The editor loaded ${theirs.by_you ? 'the current' : 'that'} version; ${outcome}.`
+}
+
+// What the app says when a save of the Clip `title` fails after its editor is gone. `failure` is a
+// refusal's body, or {error} for any other failure.
+export const lostEditNotice = (title, failure, other) => {
+  let why = failure.error
+  if (failure.code === RESET_CODE) why = 'its correction was reset.'
+  if (failure.code === OUTDATED_CODE) {
+    const who = changedBy(failure, other)
+    why = who ? `${who.name} changed the clip${who.when}.` : 'the clip was changed since you loaded it.'
+  }
+  return `Your last edit to "${title}" was not saved: ${why}`
 }
 
 const refusalMessage = (err) => (err && err.response && err.response.data && err.response.data.error) || 'Could not save the correction.'
@@ -87,6 +111,12 @@ export const createAutosaver = ({ send, correction = null, delay = 1500, onChang
       if (timer) clearTimeout(timer)
       timer = setTimeout(fire, delay)
       if (!inFlight) set({ status: 'pending' })
+    },
+    // The {id, revision} the next save or a revert is based on; both null for no Correction.
+    base: () => ({ id, revision }),
+    // Change the body of an edit that still waits.
+    amend(change) {
+      if (waiting) waiting = change(waiting)
     },
     // Send a waiting edit now (the editor is closing).
     flush() {

@@ -667,3 +667,42 @@ export const laughterOf = (ctx) =>
 // row with an embedding exists. A Clip with no voice at all (embedding not done) has none to compare.
 export const isAddedInEditor = (speakers, label) =>
   (speakers || []).some((s) => s.has_voice) && !(speakers || []).some((s) => s.label === label && s.has_voice)
+
+// Names on the first Correction of a Clip. `base` is {label: personId}: the names as the editor
+// last knew the server to have them.
+const spokenIn = (words, label) => words.some((w) => w.speaker === label)
+const personAt = (persons, label) => (persons[label] == null ? null : persons[label])
+
+// What the save that starts a Correction says about Persons -> {body, untouched: labels left out}.
+// A name the editor did not touch is left out, so that the server keeps the one the Speaker has
+// by then; one it cleared is stated as null.
+export const firstSave = (body, base) => {
+  const persons = { ...body.persons }
+  const untouched = []
+  for (const label of Object.keys(base)) {
+    if (base[label] == null || !spokenIn(body.words, label)) continue
+    if (persons[label] === base[label]) {
+      delete persons[label]
+      untouched.push(label)
+    } else if (persons[label] == null) persons[label] = null
+  }
+  return { body: { ...body, persons }, untouched }
+}
+
+// `persons` with the names the server kept ({label: personId or null}), wherever they still are
+// what `base` says, that is, unchanged by the editor.
+export const adoptPersons = (persons, base, kept) => {
+  const out = { ...persons }
+  for (const [label, personId] of Object.entries(kept)) {
+    if (personAt(persons, label) !== personAt(base, label)) continue
+    if (personId == null) delete out[label]
+    else out[label] = personId
+  }
+  return out
+}
+
+// The same for every doc of an editing session, so that undo doesn't take a kept name away.
+export const adoptSession = (session, base, kept) => {
+  const adopt = (doc) => ({ ...doc, persons: adoptPersons(doc.persons, base, kept) })
+  return { ...session, doc: adopt(session.doc), history: session.history.map(adopt), future: session.future.map(adopt) }
+}

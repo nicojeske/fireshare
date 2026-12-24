@@ -71,8 +71,10 @@ def set_speaker_person(video_id, label):
             return jsonify(error='Person not found.'), 404
     corrections.lock_writes()  # a Correction started or saved meanwhile must not be missed
     correction = corrections.get(video_id)
-    written = None
+    written = previous = None
     if correction is not None:
+        if correction.saved_by_id != current_user.id:
+            previous = corrections.saved(correction)['saved_by']
         written = corrections.name_speaker(correction, label, person, current_user)
         if written is None:
             db.session.rollback()
@@ -84,7 +86,7 @@ def set_speaker_person(video_id, label):
             return jsonify(error='Speaker not found.'), 404
         review.edited(video_id, current_user)  # committed by set_person
         set_person(row, person)
-    return jsonify(**speaker_views(video, [label])[0], correction=written)
+    return jsonify(**speaker_views(video, [label])[0], correction=written, previous_saved_by=previous)
 
 
 @voices_api.route('/identify', methods=['POST'])

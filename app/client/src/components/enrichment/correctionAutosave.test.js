@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAutosaver, outdatedNotice } from './correctionAutosave'
+import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE } from './correctionAutosave'
 
 const body = (n) => ({ words: [{ text: `v${n}`, start: 0, end: 1, speaker: 'speaker_0' }], persons: {} })
 const refusal = (status, data) => Object.assign(new Error('refused'), { response: { status, data } })
@@ -142,5 +142,70 @@ describe('outdatedNotice', () => {
 
   it('says someone when the account is gone', () => {
     expect(outdatedNotice({ saved_by: null, saved_at: null })).toMatch(/^Someone changed this clip\./)
+  })
+})
+
+describe('a notice never names the signed-in person', () => {
+  const mine = { code: OUTDATED_CODE, by_you: true, saved_by: { username: 'me01', display_name: 'Me' }, saved_at: '2026-01-02T03:04:05Z' }
+  const tim = { username: 'tim01', display_name: 'Tim' }
+
+  it('says who else changed the Clip, when that is known', () => {
+    expect(outdatedNotice(mine, tim)).toBe('Tim changed this clip since you loaded it. The editor loaded the current version; your last edit was not saved.')
+  })
+
+  it('else says only that the Clip was changed', () => {
+    expect(outdatedNotice(mine)).toBe('This clip was changed since you loaded it. The editor loaded the current version; your last edit was not saved.')
+  })
+})
+
+describe('lostEditNotice', () => {
+  const theirs = { code: OUTDATED_CODE, by_you: false, saved_by: { username: 'tim01', display_name: 'Tim' }, saved_at: '2026-01-02T03:04:05Z' }
+
+  it('names the Clip and who changed it', () => {
+    const notice = lostEditNotice('Ambush', theirs)
+    expect(notice).toContain('Your last edit to "Ambush" was not saved: Tim changed the clip (')
+    expect(notice).toContain('2026')
+  })
+
+  it('never names the signed-in person', () => {
+    const mine = { ...theirs, by_you: true, saved_by: { username: 'me01', display_name: 'Me' } }
+    expect(lostEditNotice('Ambush', mine)).toBe('Your last edit to "Ambush" was not saved: the clip was changed since you loaded it.')
+    expect(lostEditNotice('Ambush', mine, { username: 'ana' })).toBe('Your last edit to "Ambush" was not saved: ana changed the clip since you loaded it.')
+  })
+
+  it('says when the correction was reset', () => {
+    expect(lostEditNotice('Ambush', { code: RESET_CODE })).toContain('its correction was reset')
+  })
+
+  it('passes on any other failure', () => {
+    expect(lostEditNotice('Ambush', { error: 'Could not save the correction.' })).toBe('Your last edit to "Ambush" was not saved: Could not save the correction.')
+  })
+})
+
+describe('what a revert is based on, and names taken over', () => {
+  it('knows the id and revision it is based on', async () => {
+    const server = fakeServer()
+    const saver = createAutosaver({ send: server.send, correction: { id: 'c1', revision: 3 } })
+    expect(saver.base()).toEqual({ id: 'c1', revision: 3 })
+    saver.edit(body(1))
+    saver.flush()
+    server.calls[0].resolve({ id: 'c1', revision: 4 })
+    await saver.settled()
+    expect(saver.base()).toEqual({ id: 'c1', revision: 4 })
+  })
+
+  it('amends an edit still waiting', () => {
+    const server = fakeServer()
+    const saver = createAutosaver({ send: server.send })
+    saver.edit(body(1))
+    saver.amend((b) => ({ ...b, persons: { speaker_0: 2 } }))
+    saver.flush()
+    expect(server.calls[0].body.persons).toEqual({ speaker_0: 2 })
+    saver.amend((b) => b) // nothing waiting
+  })
+
+  it('words a refused revert as one', () => {
+    const theirs = { saved_by: { username: 'tim' }, saved_at: null }
+    expect(outdatedNotice(theirs, null, 'nothing was reverted')).toBe('tim changed this clip. The editor loaded that version; nothing was reverted.')
   })
 })

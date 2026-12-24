@@ -14,7 +14,7 @@ Mark/Unmark need the review right (`User.can_review`): 401 anonymous, 403 otherw
 
 GET    /api/clips/<video_id>/review-video   The video to review the Clip with (`video.review_file`
        chooses the file), for those with the review right: ETag, ranges, If-Range. 404 {error}
-       when there is no file. Session or API token.
+       when there is no file. API token only: in the browser the uncut original takes edit rights.
 
 PUT    /api/clips/<video_id>/reviewing  The caller has the Clip open; repeat every 30 s, a report counts for 2 minutes
        -> 200 {reported, reviewing: [{username, display_name, name, avatar_url}]}, the others reviewing it now.
@@ -36,8 +36,8 @@ from flask import Blueprint, jsonify, request, send_file
 from flask_login import current_user, login_required
 
 from .. import db
-from ..api.decorators import reviewable_clip, strict_admin_required
-from ..api.upload_tokens import accepts_api_token
+from ..api.decorators import find_clip, reviewable_clip, strict_admin_required
+from ..api.upload_tokens import accepts_api_token, api_token_only
 from ..corrections import Correction
 from ..enrichment.models import EnrichmentStep
 from ..models import Video
@@ -103,12 +103,9 @@ def leave_reviewing(video_id):
 
 
 @review_api.route('/<video_id>/review-video')
-@accepts_api_token
-@login_required
+@api_token_only
 def review_video(video_id):
-    video, error = reviewable_clip(video_id)
-    if error:
-        return error
+    video = find_clip(video_id)  # the decorator answered 404 and 403
     path = review_file(video)
     if path is None:
         return jsonify(error='There is no video file for this clip.'), 404

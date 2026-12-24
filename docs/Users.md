@@ -53,7 +53,8 @@ the forced Scribe re-run still need edit or delete rights on the clip, and **Ski
 review** is for administrators. One thing to know: the transcript and the waveform in
 the editor cover the whole recording, also what the uploader trimmed away. So does the
 video a tool such as SteamReplay downloads with an [API token](./ApiTokens.md#the-review-video)
-to review a trimmed clip: it is the uncut original.
+to review a trimmed clip: it is the uncut original. Only a token gets that video; in the
+browser, downloading the uncut original still takes edit rights.
 
 ### Presets
 

@@ -28,6 +28,7 @@ import AuthWrapper from './components/utils/AuthWrapper'
 import LandingRoute from './components/utils/LandingRoute'
 import MainNavbar from './components/nav/MainNavbar'
 import GlobalDragDropOverlay from './components/utils/GlobalDragDropOverlay'
+import LostEditNotices from './components/enrichment/LostEditNotices'
 
 const muitheme = createTheme(darkTheme)
 
@@ -42,6 +43,7 @@ export default function App() {
     <Router>
       <ThemeProvider theme={muitheme}>
         <CssBaseline />
+        <LostEditNotices />
         <GlobalDragDropOverlay>
           <Routes>
             {/* "/" is not a page of its own: it forwards to whichever page the

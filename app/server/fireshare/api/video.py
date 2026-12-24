@@ -989,7 +989,7 @@ def get_video_audio():
     The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
     It is cut from the uncut original, so it carries the audio of anything the owner
-    cropped out. The transcript covers that too, so whoever may review the video may have
+    cropped out. The transcript covers that too, so whoever may review the Clip may have
     it; the original itself still takes edit permission.
     """
     video_id = request.args.get('id')
