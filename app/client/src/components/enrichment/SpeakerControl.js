@@ -10,14 +10,14 @@ export const describeSpeaker = (s) => {
 
 // Shared Speaker control, used by the Details tab (and reusable by the Transcript tab).
 // speaker: {label, name, person_id, status: confirmed | suggested | anonymous, score}
-// persons: [{id, name}], canEdit: show Confirm/Change/Clear, busy: disable them,
-// onSet(label, personId|null): called to name, confirm or clear. Read-only without canEdit.
-const SpeakerControl = ({ speaker, persons = [], canEdit = false, busy = false, onSet }) => {
+// persons: [{id, name}], canName: show Confirm/Change/Clear, busy: disable them,
+// onSet(label, personId|null): called to name, confirm or clear. Read-only without canName.
+const SpeakerControl = ({ speaker, persons = [], canName = false, busy = false, onSet }) => {
   const [anchor, setAnchor] = React.useState(null)
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }} data-testid={`speaker-${speaker.label}`}>
       <Typography sx={{ fontSize: 14, color: '#FFFFFFB3' }}>{describeSpeaker(speaker)}</Typography>
-      {canEdit && (
+      {canName && (
         <>
           {speaker.status === 'suggested' && (
             <Button size="small" disabled={busy} onClick={() => onSet(speaker.label, speaker.person_id)}>

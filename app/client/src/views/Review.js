@@ -11,7 +11,7 @@ import { mmss, personName, whenText } from '../components/enrichment/clipContext
 import { isInteractive, isTyping } from '../components/enrichment/keyGuards'
 import { speakerColour } from '../components/enrichment/speakerStyle'
 import { groupQueue, excerpt, FILTERS, neighbour, REVIEW_PERMISSIONS } from '../components/review/reviewQueue'
-import { reviewingText } from '../components/review/reviewing'
+import { REVIEWING_COLOUR, reviewingText } from '../components/review/reviewing'
 
 const MUTED = '#FFFFFF80'
 const REFRESH_MS = 30000
@@ -45,7 +45,7 @@ const QueueRow = React.memo(({ clip: c, selected, onSelect, onOpen }) => {
         <Typography sx={{ fontSize: 12, color: MUTED }} noWrap>
           {personName(c.uploader) || 'Unknown uploader'} · {whenText(c.held_at)}
         </Typography>
-        {reviewing && <Typography sx={{ fontSize: 12, color: '#4FC3F7' }} noWrap data-testid="review-entry-reviewing">{reviewing}</Typography>}
+        {reviewing && <Typography sx={{ fontSize: 12, color: REVIEWING_COLOUR }} noWrap data-testid="review-entry-reviewing">{reviewing}</Typography>}
       </Box>
     </ListItemButton>
   )
@@ -260,7 +260,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
                     )}
                   </Typography>
                   {reviewingText(sel.reviewing) && (
-                    <Typography sx={{ fontSize: 14, color: '#4FC3F7' }} data-testid="review-reviewing">{reviewingText(sel.reviewing)} this clip now</Typography>
+                    <Typography sx={{ fontSize: 14, color: REVIEWING_COLOUR }} data-testid="review-reviewing">{reviewingText(sel.reviewing)} this clip now</Typography>
                   )}
                   <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
                     <Button variant="contained" size="large" startIcon={<EditNoteIcon />} onClick={() => setOpenId(sel.video_id)}>

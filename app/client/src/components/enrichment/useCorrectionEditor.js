@@ -1,8 +1,9 @@
 import React from 'react'
 import { ClipEnrichmentService } from '../../services'
-import { createAutosaver, outdatedNotice } from './correctionAutosave'
+import { createAutosaver, lostEditNotice, OUTDATED_CODE, outdatedNotice, RESET_CODE } from './correctionAutosave'
+import { lostEdits } from './lostEdits'
 import { REVIEW_STATE } from './clipContextFormat'
-import { canRedo, canUndo, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
+import { adoptPersons, adoptSession, canRedo, canUndo, firstSave, fromTranscript, isAddedInEditor, laughterOf, record, redo, saveRoute, startSession, suggestionsOf, toSave, trimSelfOverlaps, undo } from './correctionModel'
 
 const AUTOSAVE_MS = 1500
 
@@ -15,7 +16,8 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 // Speaker route; the first word or Speaker-label edit starts a Correction, and from then on every
 // edit autosaves as the whole Correction. A refusal because the Correction was reset, or because
 // somebody else changed it since, reloads the Clip as a new session (no undo back over their
-// version) and sets `notice`.
+// version) and sets `notice`. A save that fails once the editor is gone is told through
+// `lostEdits` instead, naming the Clip by `title`.
 // A load that is answered after a newer one started is dropped.
 // -> {ctx, doc, persons, suggestions, loadError, save: {status, error, correctionId}, notice,
 //     dismissNotice(), apply(op), undo(), canUndo, redo(), canRedo,
@@ -25,7 +27,7 @@ export const RESET_NOTICE = 'The correction was reset (reverted, or replaced by 
 //     review, reviewBusy, reviewError, setReviewed(on), revert()}
 // Review actions (setReviewed, revert) store edits first and refuse, with `reviewError`, when an
 // edit failed to save or the Correction was reset.
-export const useCorrectionEditor = (videoId) => {
+export const useCorrectionEditor = (videoId, title) => {
   const [ctx, setCtx] = React.useState(null)
   const [persons, setPersons] = React.useState([])
   const [loadError, setLoadError] = React.useState(null)
@@ -40,12 +42,18 @@ export const useCorrectionEditor = (videoId) => {
   const startedRef = React.useRef(false) // a Correction save was asked for since the last load
   const namesRef = React.useRef({ queue: Promise.resolve(), pending: 0 })
   const failedNames = React.useRef(new Set()) // Speaker labels whose name could not be stored
+  const otherSaver = React.useRef(null) // somebody else whose save a name was written into
+  const knownNames = React.useRef({}) // {label: personId} as this editor knows the server to have them
+  const titleRef = React.useRef(title)
+  titleRef.current = title
   const loadSeq = React.useRef(0)
   const alive = React.useRef(true)
 
   // The server reopens a reviewed/skipped Clip when an edit or a name is stored.
   const reopen = () =>
     setReview((r) => (r && (r.state === REVIEW_STATE.REVIEWED || r.state === REVIEW_STATE.SKIPPED) ? { ...r, state: REVIEW_STATE.AWAITING, by: null, automatic: false } : r))
+
+  const tellLost = (failure) => lostEdits.post(lostEditNotice(titleRef.current, failure, otherSaver.current))
 
   const load = React.useCallback(() => {
     if (saverRef.current) saverRef.current.dispose()
@@ -60,32 +68,56 @@ export const useCorrectionEditor = (videoId) => {
         const c = r.data
         startedRef.current = false
         failedNames.current.clear()
+        otherSaver.current = null
         const s = startSession(trimSelfOverlaps(fromTranscript(c.transcript, seq)))
         const correction = (c.transcript && c.transcript.correction) || null
         const correctionId = correction ? correction.id : null
         sessionRef.current = s
-        saverRef.current = createAutosaver({
+        knownNames.current = { ...s.doc.persons }
+        // The save that starts the Correction: names the editor didn't touch are the server's to
+        // keep, and the editor takes over what it kept, so that its later saves don't undo that.
+        const start = async (body) => {
+          const first = firstSave(body, knownNames.current)
+          const stored = (await ClipEnrichmentService.saveCorrection(videoId, first.body)).data
+          const kept = { ...Object.fromEntries(first.untouched.map((label) => [label, null])), ...stored.kept_persons }
+          const known = knownNames.current
+          knownNames.current = adoptPersons(known, known, kept)
+          saver.amend((waiting) => ({ ...waiting, persons: adoptPersons(waiting.persons, known, kept) }))
+          if (current()) {
+            sessionRef.current = adoptSession(sessionRef.current, known, kept)
+            setSession(sessionRef.current)
+          }
+          return stored
+        }
+        const saver = createAutosaver({
           // Names still on their way go first: one arriving after this save started a Correction
           // would be written into it, and make our own next save outdated.
-          send: (body) => namesRef.current.queue.then(() => ClipEnrichmentService.saveCorrection(videoId, body)).then((res) => res.data),
+          send: (body) =>
+            namesRef.current.queue.then(async () =>
+              body.extends === null ? start(body) : (await ClipEnrichmentService.saveCorrection(videoId, body)).data,
+            ),
           correction,
           delay: AUTOSAVE_MS,
           onChange: (st) => {
-            if (!current()) return
+            if (!current()) {
+              if (st.status === 'error') tellLost({ error: st.error })
+              return
+            }
             setSave({ status: st.status, error: st.error, correctionId: st.correctionId })
             if (st.status === 'saved') reopen()
           },
           onReset: () => {
-            if (!current()) return
+            if (!current()) return tellLost({ code: RESET_CODE })
             setNotice(RESET_NOTICE)
             load()
           },
           onOutdated: (theirs) => {
-            if (!current()) return
-            setNotice(outdatedNotice(theirs))
+            if (!current()) return tellLost({ ...theirs, code: OUTDATED_CODE })
+            setNotice(outdatedNotice(theirs, otherSaver.current))
             load()
           },
         })
+        saverRef.current = saver
         setCtx(c)
         setReview(c.review || null)
         setSession(s)
@@ -125,8 +157,11 @@ export const useCorrectionEditor = (videoId) => {
       n.queue = n.queue
         .then(() => ClipEnrichmentService.setSpeakerPerson(videoId, label, personId))
         .then(
-          () => {
+          (res) => {
             n.pending -= 1
+            // The first one stays: a later name is written over our own.
+            otherSaver.current = otherSaver.current || res.data.previous_saved_by
+            knownNames.current = { ...knownNames.current, [label]: personId }
             failedNames.current.delete(label)
             if (!alive.current) return
             reopen()
@@ -135,7 +170,9 @@ export const useCorrectionEditor = (videoId) => {
           (err) => {
             n.pending -= 1
             failedNames.current.add(label)
-            if (alive.current) setSave((s) => ({ ...s, status: 'error', error: err.response?.data?.error || 'Could not name the Speaker.' }))
+            const error = err.response?.data?.error || 'Could not name the Speaker.'
+            if (!alive.current) return tellLost({ error })
+            setSave((s) => ({ ...s, status: 'error', error }))
           },
         )
     }
@@ -194,7 +231,7 @@ export const useCorrectionEditor = (videoId) => {
         if (saver) {
           saver.flush()
           const st = await saver.settled()
-          if (st.status === 'outdated') throw refusal('Someone else changed this clip; the editor loaded their version. Check it first.')
+          if (st.status === 'outdated') throw refusal('This clip was changed since you loaded it; the editor loaded the current version. Check it first.')
           if (requireStored && st.status === 'error') throw refusal(`Your last edit was not saved (${st.error}). Redo it before changing the Review state.`)
           if (requireStored && st.status === 'reset') throw refusal('The correction was reset; the editor reloaded the Transcript. Check it before changing the Review state.')
         }
@@ -225,7 +262,13 @@ export const useCorrectionEditor = (videoId) => {
       // The Correction is discarded, so an edit that failed to save does not matter.
       reviewAction(
         async () => {
-          await ClipEnrichmentService.revertCorrection(videoId)
+          try {
+            await ClipEnrichmentService.revertCorrection(videoId, saverRef.current.base())
+          } catch (err) {
+            const theirs = err.response?.status === 409 ? err.response.data : null
+            if (theirs?.code !== OUTDATED_CODE) throw err
+            if (alive.current) setNotice(outdatedNotice(theirs, otherSaver.current, 'nothing was reverted'))
+          }
           if (alive.current) load()
         },
         { requireStored: false },

@@ -57,6 +57,7 @@ import MediaModalShell, {
 import { GameField, TagsField } from './MediaEditFields'
 import DateField from './DateField'
 import ClipContextCard from '../enrichment/ClipContextCard'
+import { dialogOpen } from '../enrichment/keyGuards'
 import { createPlayhead, trimFromInfo } from '../enrichment/clipSeek'
 
 const URL = getUrl()
@@ -123,6 +124,8 @@ const VideoModal = ({
     if (!open || editMode) return
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+      // With a dialog over the pop-up (the transcript editor), the keys are the dialog's.
+      if (dialogOpen()) return
       // Arrows on a tab switch tabs (Clip Context), not videos.
       if (e.target.getAttribute('role') === 'tab') return
       if (e.key === 'ArrowRight') onNext?.()

@@ -14,8 +14,15 @@ export const isTyping = (el = document.activeElement) =>
 // The element is, or sits in, something a key activates (a button, a link, a chip, a picker).
 export const isInteractive = (el) => Boolean(el && (isTyping(el) || (el.closest && el.closest(INTERACTIVE))))
 
-// Another MUI Modal than `ownModal` is open (a dialog, a Select's or Menu's popover; a closed
-// one kept mounted, like the navigation drawer, does not count), or the
-// element is inside an open listbox/menu: those take the keys.
-export const overlayOpen = (el, ownModal, doc = document) =>
-  Boolean((el && el.closest && el.closest(POPUP)) || [...doc.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].some((m) => m !== ownModal))
+// Another MUI Modal is open above `ownModal` (a dialog, a Select's or Menu's popover; a closed
+// one kept mounted, like the navigation drawer, does not count), or the element is inside an
+// open listbox/menu: those take the keys. Modals are in the document in the order they opened,
+// so one under `ownModal` (the video pop-up the editor was opened from) is not in the way.
+export const overlayOpen = (el, ownModal, doc = document) => {
+  if (el && el.closest && el.closest(POPUP)) return true
+  const modals = [...doc.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')]
+  return modals.slice(modals.indexOf(ownModal) + 1).length > 0
+}
+
+// A dialog is on screen (the transcript editor is one).
+export const dialogOpen = (doc = document) => Boolean(doc.querySelector('.MuiDialog-root:not(.MuiModal-hidden)'))

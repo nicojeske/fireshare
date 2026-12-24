@@ -57,8 +57,10 @@ const service = {
     return Api().put(`/api/clips/${videoId}/skipped`)
   },
   // Revert to Scribe: delete the Correction (204, idempotent). The server also clears the reviewed mark.
-  revertCorrection(videoId) {
-    return Api().delete(`/api/clips/${videoId}/correction`)
+  // `base` {id, revision}: what the editor shows. 409 {code: 'correction_outdated', ...} when the
+  // Correction has changed since.
+  revertCorrection(videoId, base) {
+    return Api().delete(`/api/clips/${videoId}/correction`, { params: { extends: base.id, revision: base.revision } })
   },
 }
 

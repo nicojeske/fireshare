@@ -51,7 +51,7 @@ import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
-import { reviewingText } from '../review/reviewing'
+import { REVIEWING_COLOUR, reviewingText } from '../review/reviewing'
 import { useReviewing } from '../review/useReviewing'
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
@@ -107,7 +107,8 @@ const StageVideo = ({ src, videoRef, playhead }) => {
 
 // `others`: who else is reviewing the Clip now.
 const EditorBody = ({ videoId, details, others, onClose }) => {
-  const ed = useCorrectionEditor(videoId)
+  const title = details.info?.title || 'Clip'
+  const ed = useCorrectionEditor(videoId, title)
   const waveform = useWaveformAudio(videoId)
   const videoRef = React.useRef(null)
   const laneRef = React.useRef(null) // the Speakers lane's {zoomBy, fit}, for the zoom keys
@@ -456,21 +457,22 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
     toggleCheatSheet,
   })
 
-  const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
   const alsoHere = reviewingText(others)
   const alsoHereChip = (display) =>
     alsoHere && (
       <Tooltip title={`${alsoHere} this clip too`}>
-        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: { xs: 'flex-start', md: 'center' }, bgcolor: '#4FC3F7', color: '#0B132B' }} />
+        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: { xs: 'flex-start', md: 'center' }, bgcolor: REVIEWING_COLOUR, color: '#0B132B' }} />
       </Tooltip>
     )
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
     <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
+      {/* One row; on a phone three: title and close, then the chips, then the actions. */}
+      <Box sx={{ display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Typography sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 0, fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
+        <Box sx={{ order: { xs: 2, md: 0 }, flexBasis: { xs: '100%', md: 'auto' }, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1 }}>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
         {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
         {summary && summary.label && (
@@ -479,7 +481,9 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
           </Tooltip>
         )}
         {alsoHereChip({ xs: 'none', md: 'inline-flex' })}
-        <Box sx={{ flex: 1 }} />
+        </Box>
+        <Box sx={{ flex: 1, display: { xs: 'none', md: 'block' } }} />
+        <Box sx={{ order: { xs: 3, md: 0 }, flexBasis: { xs: '100%', md: 'auto' }, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, justifyContent: 'flex-end', alignItems: 'center', gap: 1 }}>
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
         {ed.doc && (
           <>
@@ -509,12 +513,13 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
             </Tooltip>
           </>
         )}
+        </Box>
         <Tooltip title="Close (Esc)">
-          <span>
+          <Box component="span" sx={{ order: { xs: 1, md: 0 }, flex: 'none' }}>
             <IconButton onClick={close} disabled={closing} aria-label="Close the editor" sx={{ color: '#fff' }}>
               <CloseIcon />
             </IconButton>
-          </span>
+          </Box>
         </Tooltip>
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
