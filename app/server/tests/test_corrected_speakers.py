@@ -104,10 +104,10 @@ def test_speaker_put_on_a_corrected_clip_refuses_labels_not_in_the_correction(en
     assert confirm_speaker(admin_client, vid, "speaker_0", 9999).status_code == 404
 
 
-def test_speaker_put_on_a_corrected_clip_needs_edit_rights(enriched, admin_client, user_client, client, person):
+def test_speaker_put_on_a_corrected_clip_needs_the_review_right(app, enriched, admin_client, client, person):
     ana = person("ana")
     vid = enriched("a", TWO, {})
     save(admin_client, vid, SPLIT)
-    assert confirm_speaker(user_client, vid, "speaker_0", ana["id"]).status_code == 403
+    assert confirm_speaker(editor_client(app, "viewer", ("view_private",)), vid, "speaker_0", ana["id"]).status_code == 403
     assert confirm_speaker(client, vid, "speaker_0", ana["id"]).status_code == 401
     assert listed(admin_client, vid)["speaker_0"]["status"] == "anonymous"

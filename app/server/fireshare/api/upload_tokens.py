@@ -47,7 +47,7 @@ from ..ip_whitelist import get_client_ip
 from ..models import (CustomTag, FolderRule, GameMetadata, Image, ImageFolderRule, ImageInfo,
                       ImageTagLink, UploadToken, User, Video, VideoInfo, VideoTagLink)
 from . import api
-from .decorators import editable_clip, json_body, require_perm
+from .decorators import json_body, require_perm, reviewable_clip
 from .helpers import parse_client_mtime, sanitize_upload_folder, secure_filename
 from .image import SUPPORTED_IMAGE_TYPES, _launch_scan_image
 from .upload import (_check_upload_size, _launch_scan_video, _parse_chunk_numbers, _parse_upload_metadata,
@@ -282,8 +282,8 @@ def accepts_api_token(f):
     token is judged by the token alone, whatever session it also has: the owner becomes
     `current_user` for that one request (no session is started), so the view and
     everything it calls act as the owner. The token does not need the `upload`
-    permission here. On a route with a `video_id` it needs the owner's
-    `can_modify(clip, 'edit')`, re-read on every call, for reads as well as writes.
+    permission here as such. On a route with a `video_id` it needs the owner's
+    `can_review(clip)`, re-read on every call, for reads as well as writes.
     A request without a token falls through to the session check untouched.
 
     Only routes that carry this decorator accept a token; every other route, forced
@@ -314,7 +314,7 @@ def accepts_api_token(f):
         g._login_user = user
         video_id = kwargs.get('video_id')
         if video_id is not None:
-            _, error = editable_clip(video_id)  # as the owner: g._login_user is set
+            _, error = reviewable_clip(video_id)  # as the owner: g._login_user is set
             if error:
                 return error
         return f(*args, **kwargs)

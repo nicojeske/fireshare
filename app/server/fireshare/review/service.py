@@ -110,7 +110,7 @@ def section(video):
 
 
 def queue(user):
-    """Entries for the review page: Clips awaiting review that `user` may edit, longest
+    """Entries for the review page: Clips awaiting review that `user` may review, longest
     waiting first. {video_id, title, game, duration, uploader, held_at, saved_by, saved_at}."""
     from sqlalchemy.orm import joinedload
     from ..corrections.service import Correction, saved
@@ -127,7 +127,7 @@ def queue(user):
     out = []
     for row in rows:
         video = videos.get(row.video_id)
-        if video is None or not user.can_modify(video, 'edit'):
+        if video is None or not user.can_review(video):
             continue
         correction = corrections.get(row.video_id)
         out.append({

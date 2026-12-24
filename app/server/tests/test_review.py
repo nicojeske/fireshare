@@ -148,8 +148,8 @@ def test_the_library_api_serves_the_review_section(enriched, admin_client, clien
 CONTRIBUTOR = ("view_private", "upload", "edit_own")
 
 
-def test_mark_and_unmark_need_edit_rights(app, enriched, admin_client, user_client, client, make_clip,
-                                          scribe_client):
+def test_mark_and_unmark_need_the_review_right(app, enriched, admin_client, client, make_clip,
+                                               scribe_client):
     from test_corrections import editor_client, upload_as
     others = enriched("others", TWO, {})
     contributor = editor_client(app, "contributor", CONTRIBUTOR)
@@ -158,12 +158,13 @@ def test_mark_and_unmark_need_edit_rights(app, enriched, admin_client, user_clie
 
     assert client.put(REVIEWED.format(others)).status_code == 401
     assert client.delete(REVIEWED.format(others)).status_code == 401
-    for refused in (user_client, contributor):  # no edit rights; edit_own on someone else's clip
+    for refused in (editor_client(app, "viewer", ("view_private",)),
+                    editor_client(app, "own-only", ("edit_own",))):  # someone else's clip
         assert refused.put(REVIEWED.format(others)).status_code == 403
         assert refused.delete(REVIEWED.format(others)).status_code == 403
     assert review(admin_client, others)["state"] == "awaiting_review"
 
-    for allowed, vid in ((contributor, own), (curator, others), (admin_client, others)):
+    for allowed, vid in ((contributor, own), (contributor, others), (curator, others), (admin_client, others)):
         assert allowed.put(REVIEWED.format(vid)).status_code == 200
         assert allowed.delete(REVIEWED.format(vid)).status_code == 200
     assert admin_client.put(REVIEWED.format("nosuchclip")).status_code == 404
@@ -227,19 +228,25 @@ def test_with_the_setting_off_new_clips_are_not_held(app, admin_client, upload_c
 QUEUE = "/api/clips/awaiting-review"
 
 
-def test_the_queue_lists_exactly_the_awaiting_clips_the_user_may_edit(app, enriched, admin_client, user_client,
-                                                                      client, make_clip, scribe_client):
-    from test_corrections import editor_client, upload_as, CONTRIBUTOR
+def test_the_queue_lists_exactly_the_awaiting_clips_the_user_may_review(app, enriched, admin_client, user_client,
+                                                                        client):
+    from test_corrections import editor_client
+    from test_api_token_routes import give_clip_to
+    from fireshare.models import User
     others = enriched("others", TWO, {})
-    contributor = editor_client(app, "contributor", CONTRIBUTOR)
-    own = upload_as(app, contributor, make_clip, scribe_client, "own")
+    viewer = editor_client(app, "viewer", ("view_private",))
+    own_only = editor_client(app, "own-only", ("edit_own",))
+    own = enriched("own", TWO, {})
+    with app.app_context():
+        give_clip_to(app, own, User.query.filter_by(username="own-only").one().id)
     done = enriched("done", TWO, {})
     admin_client.put(REVIEWED.format(done))
     silent = enriched("silent", [], {})  # skipped automatically
 
     assert client.get(QUEUE).status_code == 401
-    assert user_client.get(QUEUE).get_json() == []
-    assert [c["video_id"] for c in contributor.get(QUEUE).get_json()] == [own]
+    assert viewer.get(QUEUE).get_json() == []
+    assert [c["video_id"] for c in own_only.get(QUEUE).get_json()] == [own]
+    assert {c["video_id"] for c in user_client.get(QUEUE).get_json()} == {others, own}  # may upload
     ids = {c["video_id"] for c in admin_client.get(QUEUE).get_json()}
     assert ids == {others, own}
     assert done not in ids and silent not in ids
