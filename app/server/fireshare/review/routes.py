@@ -6,13 +6,13 @@ PUT    /api/clips/<video_id>/reviewed   Mark reviewed -> 200 Clip Context `revie
 DELETE /api/clips/<video_id>/reviewed   Unmark: back to awaiting review -> 200 `review` section.
 PUT    /api/clips/<video_id>/skipped    Skip review (admin, session only): state skipped -> 200 section.
 GET    /api/clips/awaiting-review       The review page's list (any signed-in user): [{video_id, title, game,
-       duration, uploader, held_at, saved_by, saved_at}] of the Clips awaiting review that the user may edit.
-Mark/Unmark need edit rights on the Clip (edit_own / edit_any): 401 anonymous, 403 otherwise,
+       duration, uploader, held_at, saved_by, saved_at}] of the Clips awaiting review that the user may review.
+Mark/Unmark need the review right (`User.can_review`): 401 anonymous, 403 otherwise,
 404 for an unknown Clip.
 
 POST   /api/clips/review-states   body {video_ids: [id, ...]} (1-500 strings, may be empty)
        -> 200 {clips: [{video_id, scribe_status, review_state, has_correction}]} in request
-       order, only for Clips the caller may edit; unknown and non-editable ids (and repeats)
+       order, only for Clips the caller may review; unknown and other ids (and repeats)
        are left out. scribe_status: the scribe step's pending|running|done|failed, or null
        without one. review_state: awaiting_review|reviewed|skipped, or null. 400 {error}
        on a malformed body. Session or API token (`accepts_api_token`).
@@ -21,7 +21,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
-from ..api.decorators import editable_clip, strict_admin_required
+from ..api.decorators import reviewable_clip, strict_admin_required
 from ..api.upload_tokens import accepts_api_token
 from ..corrections import Correction
 from ..enrichment.models import EnrichmentStep
@@ -43,7 +43,7 @@ def awaiting_review():
 @accepts_api_token
 @login_required
 def mark_reviewed(video_id):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     service.mark_reviewed(video.video_id, current_user)
@@ -54,7 +54,7 @@ def mark_reviewed(video_id):
 @accepts_api_token
 @login_required
 def unmark_reviewed(video_id):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     service.unmark_reviewed(video.video_id, current_user)
@@ -71,13 +71,13 @@ def review_states():
         return jsonify(error=f'video_ids must be a list of at most {MAX_BATCH} clip ids.'), 400
     ids = list(dict.fromkeys(ids))
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_(ids))}
-    editable = [i for i in ids if i in videos and current_user.can_modify(videos[i], 'edit')]
+    reviewable = [i for i in ids if i in videos and current_user.can_review(videos[i])]
     scribe = dict(db.session.query(EnrichmentStep.video_id, EnrichmentStep.status)
-                  .filter(EnrichmentStep.step == 'scribe', EnrichmentStep.video_id.in_(editable)))
-    states = dict(db.session.query(Review.video_id, Review.state).filter(Review.video_id.in_(editable)))
-    corrected = {v for (v,) in db.session.query(Correction.video_id).filter(Correction.video_id.in_(editable))}
+                  .filter(EnrichmentStep.step == 'scribe', EnrichmentStep.video_id.in_(reviewable)))
+    states = dict(db.session.query(Review.video_id, Review.state).filter(Review.video_id.in_(reviewable)))
+    corrected = {v for (v,) in db.session.query(Correction.video_id).filter(Correction.video_id.in_(reviewable))}
     return jsonify(clips=[{'video_id': i, 'scribe_status': scribe.get(i), 'review_state': states.get(i),
-                           'has_correction': i in corrected} for i in editable])
+                           'has_correction': i in corrected} for i in reviewable])
 
 
 @review_api.route('/<video_id>/skipped', methods=['PUT'])

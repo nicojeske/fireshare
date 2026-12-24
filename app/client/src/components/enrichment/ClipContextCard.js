@@ -47,7 +47,7 @@ const ClipContextCard = ({ videoId, playerRef, playhead, trim }) => {
   return <LoadedCard key={videoId} ctx={ctx} videoId={videoId} playerRef={playerRef} playhead={playhead} trim={trim} open={open} setOpen={setOpen} tab={tab} setTab={setTab} marked={marked} setMarked={setMarked} reload={reload} />
 }
 
-// What users with edit rights get in place of the read-only Transcript: the way into the editor.
+// What reviewers get in place of the read-only Transcript: the way into the editor.
 const EditorEntry = ({ ctx, onOpen }) => {
   const words = ctx.transcript?.words || []
   const unsure = words.filter((w) => w.unsure).length
@@ -128,14 +128,14 @@ const LoadedCard = ({ ctx, videoId, playerRef, playhead, trim, open, setOpen, ta
             </Tabs>
             <Box sx={{ pt: 1.5 }}>
               {tab === 'transcript' &&
-                (editing.canEdit ? <EditorEntry ctx={ctx} onOpen={openEditor} /> : <ClipContextTranscript ctx={ctx} editing={editing} />)}
+                (editing.canReview ? <EditorEntry ctx={ctx} onOpen={openEditor} /> : <ClipContextTranscript ctx={ctx} editing={editing} />)}
               {tab === 'summaries' && <ClipContextSummaries ctx={ctx} />}
               {tab === 'details' && <ClipContextDetails ctx={ctx} editing={editing} videoId={videoId} onChanged={reload} />}
             </Box>
           </Box>
         </ClipPlayerProvider>
       </Collapse>
-      {editing.canEdit && <TranscriptEditor videoId={videoId} open={editorOpen} onClose={closeEditor} />}
+      {editing.canReview && <TranscriptEditor videoId={videoId} open={editorOpen} onClose={closeEditor} />}
     </Box>
   )
 }

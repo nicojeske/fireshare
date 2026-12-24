@@ -18,12 +18,13 @@ A save or revert sends a reviewed or skipped Clip back to awaiting review.
 POST   /api/clips/<video_id>/scribe/force-rerun   The forced Scribe re-run -> 200 {count}. Deletes the
        Clip's Correction, sets awaiting review (gemini held again) and re-runs scribe and its
        dependents. Session only (a token is 401); 400 for a Highlight Compilation.
-All need edit rights on the Clip (edit_own / edit_any): 403 otherwise, 404 for an unknown Clip.
+A save or revert needs the review right on the Clip (`User.can_review`), the forced re-run edit
+rights (edit_own / edit_any): 403 otherwise, 404 for an unknown Clip.
 """
 from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
-from ..api.decorators import editable_clip
+from ..api.decorators import editable_clip, reviewable_clip
 from ..api.upload_tokens import accepts_api_token
 from ..enrichment import admin
 from . import service
@@ -38,7 +39,7 @@ OUTDATED = 'correction_outdated'
 @accepts_api_token
 @login_required
 def save_correction(video_id):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     data = request.get_json(silent=True)
@@ -68,7 +69,7 @@ def save_correction(video_id):
 @accepts_api_token
 @login_required
 def revert_correction(video_id):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     service.revert(video.video_id, current_user)

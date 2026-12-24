@@ -5,7 +5,7 @@ PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> v
 A view is {label, name, person_id, status: confirmed|suggested|anonymous, score}.
 Labels are those of the effective Transcript (the Correction's, if the Clip has one).
 PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
-needs edit rights on the Clip (edit_own / edit_any), like the other clip edits. On a Clip
+needs the review right on the Clip (`User.can_review`). On a Clip
 with a Correction it writes the Person into the Correction as a save (who and when) and
 leaves the Speaker rows alone; otherwise it sets the Speaker row's Person. It is never refused
 as outdated. `correction` in the answer is the Correction it wrote into, with its new revision:
@@ -25,7 +25,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
-from ..api.decorators import editable_clip, find_clip
+from ..api.decorators import find_clip, reviewable_clip
 from ..api.upload_tokens import accepts_api_token
 from ..corrections import service as corrections
 from ..persons import Person
@@ -58,7 +58,7 @@ def list_speakers(video_id):
 @accepts_api_token
 @login_required
 def set_speaker_person(video_id, label):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     data = request.get_json(silent=True) or {}

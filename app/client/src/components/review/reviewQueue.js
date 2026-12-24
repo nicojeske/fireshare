@@ -2,9 +2,13 @@ import { groupTurns } from '../enrichment/clipTranscript'
 
 // Pure helpers for the review page.
 
+// Any one of these gives an account Clips to review. The server decides Clip by Clip
+// (`User.can_review`); this only decides who is offered the review page.
+export const REVIEW_PERMISSIONS = ['upload', 'edit_own', 'edit_any']
+
 // Filter chips above the list. `me` is the signed-in username.
 export const FILTERS = [
-  { key: 'all', label: 'All I may edit', keep: () => true },
+  { key: 'all', label: 'All I may review', keep: () => true },
   { key: 'mine', label: 'My uploads', keep: (c, me) => !!me && c.uploader?.username === me },
   { key: 'started', label: 'Started', keep: (c) => !!c.saved_at },
 ]

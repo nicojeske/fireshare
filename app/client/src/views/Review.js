@@ -10,7 +10,7 @@ import { speakerName } from '../components/enrichment/clipTranscript'
 import { mmss, personName, whenText } from '../components/enrichment/clipContextFormat'
 import { isInteractive, isTyping } from '../components/enrichment/keyGuards'
 import { speakerColour } from '../components/enrichment/speakerStyle'
-import { groupQueue, excerpt, FILTERS, neighbour } from '../components/review/reviewQueue'
+import { groupQueue, excerpt, FILTERS, neighbour, REVIEW_PERMISSIONS } from '../components/review/reviewQueue'
 
 const MUTED = '#FFFFFF80'
 
@@ -103,10 +103,10 @@ const Preview = ({ ctx, error }) => {
   )
 }
 
-// Clips the signed-in user may edit that are awaiting review: an inbox on the left, a preview of
+// Clips the signed-in user may review that are awaiting review: an inbox on the left, a preview of
 // the selected Clip on the right. J/K move, Enter opens the timeline editor.
 const Review = ({ isAdmin, currentUser, can }) => {
-  const allowed = Boolean(can && (can('edit_own') || can('edit_any')))
+  const allowed = Boolean(can && REVIEW_PERMISSIONS.some((p) => can(p)))
   const me = currentUser?.username
   const [items, setItems] = React.useState(null)
   const [loadError, setLoadError] = React.useState(null)
@@ -182,7 +182,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
     }
   }
 
-  if (!allowed) return <Alert severity="info" data-testid="review-no-access">You do not have access to the review queue. It is for users who may edit clips.</Alert>
+  if (!allowed) return <Alert severity="info" data-testid="review-no-access">You do not have access to the review queue. It is for users who may upload or edit clips.</Alert>
   if (loadError && !items) return <Alert severity="error">{loadError}</Alert>
   if (!items) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>
 
@@ -192,7 +192,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
         <Box sx={{ textAlign: 'center', py: 12, color: '#FFFFFF99' }} data-testid="review-empty">
           <TaskAltIcon sx={{ fontSize: 64, color: '#81C784' }} />
           <Typography variant="h6" sx={{ mt: 1, color: '#fff' }}>Nothing to review</Typography>
-          <Typography>Every clip you may edit has been reviewed or skipped.</Typography>
+          <Typography>Every clip you may review has been reviewed or skipped.</Typography>
         </Box>
       ) : (
         <Box sx={{ display: 'flex', height: 'calc(100vh - 100px)', minHeight: 480, border: '1px solid #FFFFFF1A', borderRadius: 2, overflow: 'hidden' }}>

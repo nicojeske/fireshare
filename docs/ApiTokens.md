@@ -3,7 +3,7 @@
 API tokens let a script, a capture box, or any other tool push videos and
 images into Fireshare without a password and without a browser session. They
 also let such a tool, SteamReplay for one, read and correct the transcripts of
-the clips its owner may edit (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
+the clips its owner may review (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
 
 A token belongs to one user and carries nothing of its own: every request re-reads
 that account, so the upload lands with the owner's name on it and obeys whatever
@@ -382,10 +382,12 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | `POST /api/clips/review-states` | review state of many clips, see below |
 | `POST /api/voices/identify` | which Person speaks in each audio excerpt, see below |
 
-On the clip routes the token does not need the `upload` permission. It needs its
-owner's right to edit the clip (`edit_own` for their own uploads, `edit_any` for
-all), checked on every call, reads included. Without it the call is `403`
-`{"error": "You can only edit your own uploads."}`; an unknown clip is `404`
+On the clip routes the token needs its owner's right to review the clip, checked on
+every call, reads included: the owner may edit the clip (`edit_own` for their own
+uploads, `edit_any` for all), or holds `upload` and either uploaded the clip, the clip
+isn't private, or they hold `view_private` (see [Reviewing clips](./Users.md#reviewing-clips)).
+Without it the call is `403`
+`{"error": "Your account may not review this clip."}`; an unknown clip is `404`
 `{"error": "Clip not found."}`. A missing or wrong token is `401`
 `{"error": "Invalid API token."}`, and too many wrong ones `429` with a
 `Retry-After` header.
@@ -445,8 +447,8 @@ curl -X POST https://fireshare.example.com/api/clips/review-states \
 ]}
 ```
 
-Up to 500 ids (`400` otherwise). Only clips the token's owner may edit come back, in
-request order; unknown ids and clips the owner may not edit are left out.
+Up to 500 ids (`400` otherwise). Only clips the token's owner may review come back, in
+request order; unknown ids and clips the owner may not review are left out.
 `scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
 with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
 or `null` for a clip with no review state yet. A browser session may call it too.

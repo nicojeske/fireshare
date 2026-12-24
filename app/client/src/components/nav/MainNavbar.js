@@ -54,6 +54,7 @@ import PersonIcon from '@mui/icons-material/Person'
 import RateReviewIcon from '@mui/icons-material/RateReview'
 import VersionBox from './VersionBox'
 import ReleaseNotesDialog from '../modal/ReleaseNotesDialog'
+import { REVIEW_PERMISSIONS } from '../review/reviewQueue'
 
 const drawerWidth = 240
 const minimizedDrawerWidth = 57
@@ -272,7 +273,7 @@ function MainNavbar({
       matchPage: '/profile',
       private: true,
     }
-    const review = { title: 'Review', icon: <RateReviewIcon />, href: '/review', private: true, permAny: ['edit_own', 'edit_any'] }
+    const review = { title: 'Review', icon: <RateReviewIcon />, href: '/review', private: true, permAny: REVIEW_PERMISSIONS }
     return [...allPages.slice(0, insertAt), review, entry, ...allPages.slice(insertAt)]
   }, [currentUser?.username])
 

@@ -92,6 +92,24 @@ class User(UserMixin, db.Model):
             and owner_id == self.id
         )
 
+    def can_review(self, video):
+        """Whether this user may review a Clip: correct its words, name its Speakers, mark it
+        reviewed or not, revert to Scribe. Reviewing gives no other right over the Clip.
+
+        Everyone who may edit the Clip may review it. So may everyone who may upload, if the
+        Clip is their own, isn't private, or they may see private Clips. A Clip whose privacy
+        is unknown counts as private.
+        """
+        if self.can_modify(video, 'edit'):
+            return True
+        if not self.can(perms.UPLOAD):
+            return False
+        return (
+            (video.uploaded_by is not None and video.uploaded_by == self.id)
+            or (video.info is not None and video.info.private is False)
+            or self.can(perms.VIEW_PRIVATE)
+        )
+
     @property
     def has_avatar(self):
         return bool(self.avatar_version)

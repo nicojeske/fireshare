@@ -2,7 +2,7 @@ import Api from './Api'
 
 // Enrichment of one Clip, for the clip page (session auth).
 const service = {
-  // {status: not_enriched | in_progress | done | failed, can_edit}
+  // {status: not_enriched | in_progress | done | failed, can_edit, can_review}
   status(videoId) {
     return Api().get(`/api/clips/${videoId}/enrichment`)
   },
@@ -37,7 +37,7 @@ const service = {
     return Api().delete(`/api/clips/${videoId}/reviewed`)
   },
   // The review page's list: [{video_id, title, game, duration, uploader, held_at, saved_by, saved_at}]
-  // of the Clips awaiting review that the user may edit, longest waiting first.
+  // of the Clips awaiting review that the user may review, longest waiting first.
   awaitingReview() {
     return Api().get('/api/clips/awaiting-review')
   },

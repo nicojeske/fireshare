@@ -19,7 +19,7 @@ def set_status(app, vid, status):
 
 def test_not_enriched_without_step_rows(admin_client, upload_clip):  # noqa: F811
     vid = upload_clip("a")  # no API keys: no rows are created
-    assert get(admin_client, vid).get_json() == {"status": "not_enriched", "can_edit": True}
+    assert get(admin_client, vid).get_json() == {"status": "not_enriched", "can_edit": True, "can_review": True}
 
 
 def test_in_progress_done_failed(app, admin_client, upload_clip, enrichment_keys, scribe_client):  # noqa: F811
