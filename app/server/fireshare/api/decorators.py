@@ -104,3 +104,14 @@ def editable_clip(video_id):
     if not current_user.can_modify(video, 'edit'):
         return None, (jsonify(error='You can only edit your own uploads.'), 403)
     return video, None
+
+
+def reviewable_clip(video_id):
+    """(video, None) when the current user may review the Clip (`User.can_review`), else
+    (None, error response): 404 for an unknown Clip, 403 without the review right."""
+    video = find_clip(video_id)
+    if video is None:
+        return None, (jsonify(error='Clip not found.'), 404)
+    if not current_user.can_review(video):
+        return None, (jsonify(error='Your account may not review this clip.'), 403)
+    return video, None

@@ -121,7 +121,7 @@ const ClipContextTranscript = ({ ctx, editing }) => {
   const control = (label) => {
     const s = speakerByLabel.get(label) || { label, status: 'anonymous' }
     return (
-      <SpeakerControl speaker={s} persons={editing.persons} canEdit={editing.canEdit} busy={editing.busy} onSet={editing.onSet} />
+      <SpeakerControl speaker={s} persons={editing.persons} canEdit={editing.canReview} busy={editing.busy} onSet={editing.onSet} />
     )
   }
 
