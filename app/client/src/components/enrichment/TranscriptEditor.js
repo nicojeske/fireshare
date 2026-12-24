@@ -51,6 +51,8 @@ import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
+import { reviewingText } from '../review/reviewing'
+import { useReviewing } from '../review/useReviewing'
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
@@ -103,7 +105,8 @@ const StageVideo = ({ src, videoRef, playhead }) => {
   )
 }
 
-const EditorBody = ({ videoId, details, onClose }) => {
+// `others`: who else is reviewing the Clip now.
+const EditorBody = ({ videoId, details, others, onClose }) => {
   const ed = useCorrectionEditor(videoId)
   const waveform = useWaveformAudio(videoId)
   const videoRef = React.useRef(null)
@@ -455,6 +458,13 @@ const EditorBody = ({ videoId, details, onClose }) => {
 
   const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
+  const alsoHere = reviewingText(others)
+  const alsoHereChip = (display) =>
+    alsoHere && (
+      <Tooltip title={`${alsoHere} this clip too`}>
+        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: { xs: 'flex-start', md: 'center' }, bgcolor: '#4FC3F7', color: '#0B132B' }} />
+      </Tooltip>
+    )
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
@@ -468,6 +478,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
             <Chip size="small" variant="outlined" color={summary.color} label={summary.label} data-testid="editor-review-state" />
           </Tooltip>
         )}
+        {alsoHereChip({ xs: 'none', md: 'inline-flex' })}
         <Box sx={{ flex: 1 }} />
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
         {ed.doc && (
@@ -507,6 +518,7 @@ const EditorBody = ({ videoId, details, onClose }) => {
         </Tooltip>
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {alsoHereChip({ xs: 'inline-flex', md: 'none' }) /* no room for it above on a phone */}
         {ed.notice && (
           <Alert severity="warning" onClose={ed.dismissNotice} data-testid="editor-reset-notice">
             {ed.notice}
@@ -703,9 +715,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
 
 // Full-screen timeline editor for a Clip's Transcript (variant E). Plays the Clip on its own
 // stage; every edit autosaves as the Clip's Correction. onClose runs once the last edit is stored.
+// While open it reports the Clip as being reviewed; when someone else is reviewing it, it asks first.
 const TranscriptEditor = ({ videoId, open, onClose }) => {
   const [details, setDetails] = React.useState(null)
   const [error, setError] = React.useState(null)
+  const reviewing = useReviewing(videoId, open)
+  const ready = details && reviewing.status === 'open'
 
   React.useEffect(() => {
     if (!open) return undefined
@@ -723,12 +738,24 @@ const TranscriptEditor = ({ videoId, open, onClose }) => {
   return (
     <Dialog fullScreen open={open} onClose={onClose} disableEscapeKeyDown PaperProps={{ sx: { bgcolor: '#0A1229', backgroundImage: 'none' } }}>
       {error && <Alert severity="error" onClose={onClose}>{error}</Alert>}
-      {!error && !details && (
+      {!error && !ready && (
         <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
           <CircularProgress />
         </Box>
       )}
-      {details && <EditorBody videoId={videoId} details={details} onClose={onClose} />}
+      {ready && <EditorBody videoId={videoId} details={details} others={reviewing.others} onClose={onClose} />}
+      <Dialog open={open && !error && reviewing.status === 'taken'} onClose={onClose} data-testid="editor-taken">
+        <DialogTitle>{reviewingText(reviewing.others)} this clip</DialogTitle>
+        <DialogContent>
+          <DialogContentText>If you change the transcript at the same time, an edit may be lost.</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="contained" onClick={reviewing.openAnyway} data-testid="editor-open-anyway">
+            Open anyway
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   )
 }

@@ -43,6 +43,11 @@ A media password never stops a signed-in account from reviewing. The clips waiti
 review that an account may review are on the **Review** page in the menu; the transcript
 editor also opens from **Clip Context** on the clip's page.
 
+Whoever has a clip open in the transcript editor, here or in SteamReplay, is shown on it
+on the Review page. Opening a clip someone else is reviewing asks first, but never
+refuses. The name goes away when they close it, or within two minutes if their browser
+or computer stops.
+
 Reviewing gives nothing else. Title, trim, privacy, poster, dynamic range, deletion and
 the forced Scribe re-run still need edit or delete rights on the clip, and **Skip
 review** is for administrators. One thing to know: the transcript and the waveform in

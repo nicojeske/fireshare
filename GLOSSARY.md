@@ -88,6 +88,10 @@ _Avoid_: Status, approval
 An account that may review a clip (correct its words, name its Speakers, set its Review state, revert to Scribe): every account that may edit the clip, and every account that may upload if the clip is its own, isn't private, or it may see private clips. Reviewing gives no other right over the clip.
 _Avoid_: Editor (may also change title, trim and privacy), approver
 
+**Reviewing now**:
+An account has the clip open for review, as its client last reported within two minutes. Shown to other Reviewers so they pick another clip; it is information, never a lock, and not a Review state.
+_Avoid_: Lock, claim, presence
+
 **Voice Profile**:
 How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own. It also answers SteamReplay's lookups (`POST /api/voices/identify`: who speaks in each excerpt of an audio file), and learns nothing from them.
 _Avoid_: Voiceprint, speaker model

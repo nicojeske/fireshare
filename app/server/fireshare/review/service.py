@@ -111,10 +111,12 @@ def section(video):
 
 def queue(user):
     """Entries for the review page: Clips awaiting review that `user` may review, longest
-    waiting first. {video_id, title, game, duration, uploader, own, held_at, saved_by, saved_at}."""
+    waiting first. {video_id, title, game, duration, uploader, own, held_at, saved_by,
+    saved_at, reviewing} (`reviewing`: who else is reviewing the Clip now)."""
     from sqlalchemy.orm import joinedload
     from ..corrections.service import Correction, saved
     from ..models import Video, VideoGameLink
+    from . import reviewing
     rows = (db.session.query(Review).filter_by(state=AWAITING).order_by(Review.at, Review.video_id).all())
     videos = {v.video_id: v for v in Video.query.filter(Video.video_id.in_([r.video_id for r in rows]))
               .options(joinedload(Video.info), joinedload(Video.uploader)).all()}
@@ -124,6 +126,7 @@ def queue(user):
     for link in (VideoGameLink.query.filter(VideoGameLink.video_id.in_(list(videos)))
                  .options(joinedload(VideoGameLink.game)).order_by(VideoGameLink.id)):
         games.setdefault(link.video_id, link.game.name if link.game else None)
+    others = reviewing.others(list(videos), user)
     out = []
     for row in rows:
         video = videos.get(row.video_id)
@@ -139,5 +142,6 @@ def queue(user):
             'own': video.uploaded_by == user.id,
             'held_at': iso(row.at),
             **saved(correction),
+            'reviewing': others.get(row.video_id, []),
         })
     return out

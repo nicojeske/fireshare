@@ -1,4 +1,5 @@
 import Api from './Api'
+import { getUrl } from '../common/utils'
 
 // Enrichment of one Clip, for the clip page (session auth).
 const service = {
@@ -36,7 +37,17 @@ const service = {
   unmarkReviewed(videoId) {
     return Api().delete(`/api/clips/${videoId}/reviewed`)
   },
-  // The review page's list: [{video_id, title, game, duration, uploader, held_at, saved_by, saved_at}]
+  // Say that this account has the Clip open for review (repeat every 30 s) -> {reported, reviewing: [user]},
+  // the others reviewing it now. With onlyIfFree nothing is reported when there are any. Gives up
+  // early: opening the Clip waits for the first answer.
+  reportReviewing(videoId, onlyIfFree) {
+    return Api().put(`/api/clips/${videoId}/reviewing`, { only_if_free: onlyIfFree }, { timeout: 5000 })
+  },
+  // The account left the Clip. A keepalive fetch, so that it also arrives while the page goes away.
+  leaveReviewing(videoId) {
+    return fetch(`${getUrl()}/api/clips/${videoId}/reviewing`, { method: 'DELETE', credentials: 'include', keepalive: true })
+  },
+  // The review page's list: [{video_id, title, game, duration, uploader, own, held_at, saved_by, saved_at, reviewing}]
   // of the Clips awaiting review that the user may review, longest waiting first.
   awaitingReview() {
     return Api().get('/api/clips/awaiting-review')
