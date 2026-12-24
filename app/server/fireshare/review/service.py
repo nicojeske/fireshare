@@ -111,7 +111,7 @@ def section(video):
 
 def queue(user):
     """Entries for the review page: Clips awaiting review that `user` may review, longest
-    waiting first. {video_id, title, game, duration, uploader, held_at, saved_by, saved_at}."""
+    waiting first. {video_id, title, game, duration, uploader, own, held_at, saved_by, saved_at}."""
     from sqlalchemy.orm import joinedload
     from ..corrections.service import Correction, saved
     from ..models import Video, VideoGameLink
@@ -136,6 +136,7 @@ def queue(user):
             'game': games.get(row.video_id),
             'duration': video.info.duration if video.info else None,
             'uploader': video.uploader.mention_json() if video.uploader else None,
+            'own': video.uploaded_by == user.id,
             'held_at': iso(row.at),
             **saved(correction),
         })
