@@ -92,7 +92,7 @@ def test_confirm_change_clear(enriched, admin_client, person):
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     r = confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert r.get_json() == {"label": "speaker_0", "name": "ana", "person_id": ana["id"],
-                            "status": "confirmed", "score": None, "has_voice": True}
+                            "status": "confirmed", "score": None, "has_voice": True, "correction": None}
     assert confirm_speaker(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     cleared = confirm_speaker(admin_client, a, "speaker_0", None).get_json()
