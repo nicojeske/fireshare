@@ -3,7 +3,7 @@
 API tokens let a script, a capture box, or any other tool push videos and
 images into Fireshare without a password and without a browser session. They
 also let such a tool, SteamReplay for one, read and correct the transcripts of
-the clips its owner may edit (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
+the clips its owner may review (see [Reading and correcting transcripts](#reading-and-correcting-transcripts)).
 
 A token belongs to one user and carries nothing of its own: every request re-reads
 that account, so the upload lands with the owner's name on it and obeys whatever
@@ -374,24 +374,80 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | --- | --- |
 | `GET /api/clips/<id>/context` | the clip's Clip Context |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
-| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}` |
-| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "words": [...], "persons": {...}}` |
-| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204) |
+| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
+| `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
+| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204), see below |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
+| `PUT /api/clips/<id>/reviewing` | say that you have the clip open for review, see below |
+| `DELETE /api/clips/<id>/reviewing` | say that you left it (204) |
 | `POST /api/clips/review-states` | review state of many clips, see below |
+| `GET /api/clips/awaiting-review` | the queue of clips awaiting review, see below |
+| `GET /api/clips/<id>/review-video` | the video to review a clip with, see below |
 | `POST /api/voices/identify` | which Person speaks in each audio excerpt, see below |
 
-On the clip routes the token does not need the `upload` permission. It needs its
-owner's right to edit the clip (`edit_own` for their own uploads, `edit_any` for
-all), checked on every call, reads included. Without it the call is `403`
-`{"error": "You can only edit your own uploads."}`; an unknown clip is `404`
+On the clip routes the token needs its owner's right to review the clip, checked on
+every call, reads included: the owner may edit the clip (`edit_own` for their own
+uploads, `edit_any` for all), or holds `upload` and either uploaded the clip, the clip
+isn't private, or they hold `view_private` (see [Reviewing clips](./Users.md#reviewing-clips)).
+Without it the call is `403`
+`{"error": "Your account may not review this clip."}`; an unknown clip is `404`
 `{"error": "Clip not found."}`. A missing or wrong token is `401`
 `{"error": "Invalid API token."}`, and too many wrong ones `429` with a
 `Retry-After` header.
 
 A forced re-run and Skip review stay web-only: a token is refused there. The
 read-only library tokens (`fsr_`) gain no write route.
+
+### Saving a correction
+
+A correction has a `revision`. It starts at 1 and goes up with every save and with every
+speaker naming that writes into it. The Clip Context (`transcript.correction`, `null` for
+none), the answer to a save and the answer to a naming (`correction`) all carry it:
+
+```json
+{"id": "5f0c...", "revision": 4, "created_at": "2026-12-01T19:02:11+00:00",
+ "saved_by": {"username": "tim", "display_name": "Tim", "name": "Tim", "avatar_url": null},
+ "saved_at": "2026-12-01T19:20:45+00:00"}
+```
+
+State the version your words are based on, so that a save can't erase what somebody else
+stored in the meantime:
+
+| Based on | Send |
+| --- | --- |
+| a correction | `"extends": "<its id>", "revision": <its revision>` |
+| the Scribe transcript, no correction yet | `"extends": null, "revision": null` |
+
+Any other pairing is a `400`. A save can be refused with `409`, and then stores nothing:
+
+* `"code": "correction_outdated"`: somebody saved, named a speaker or started a
+  correction since. The body also has the fields above for the correction as it is now, so
+  `saved_by` (`null` if that account is gone) and `saved_at` say who and when. Read the Clip
+  Context again and go on from there. `by_you` is `true` when the token's owner saved it
+  last (from another PC, say): don't tell them that they changed it themselves.
+* `"code": "correction_reset"`: the correction in `extends` no longer exists. It was
+  reverted, or replaced by another one.
+
+A save without the `revision` key is never refused as outdated; the last one wins.
+
+The save that starts a correction (`"extends": null`) doesn't erase names by leaving them
+out: a speaker with words that `persons` says nothing about keeps the Person it has by then,
+also one somebody gave after you loaded the clip. Send `null` for a name your user cleared.
+When the server took names over, the answer has `"kept_persons": {"speaker_0": 3}`. Add them to
+what you send from then on: later saves are whole, so a label left out there is unnamed.
+
+A revert can say what it is based on, so that it can't delete what somebody else stored in the
+meantime: `DELETE /api/clips/<id>/correction?extends=<id>&revision=<n>` (`revision=null` for
+"I saw no correction"; `extends` is optional). If the correction there is now is another one or
+has another revision, the answer is the same `409` `correction_outdated` as for a save, and
+nothing is deleted. If there is no correction any more, it is `204`. Without `revision` a
+revert always deletes.
+
+Naming a speaker sets one label and is never refused as outdated. Take over the revision
+from its answer only if the `id` is yours and the `revision` is exactly one above yours.
+Otherwise somebody else has saved in between: keep your old one, and the next save is
+refused as it should be.
 
 ### Review states of many clips
 
@@ -403,17 +459,97 @@ curl -X POST https://fireshare.example.com/api/clips/review-states \
 ```
 
 ```json
-{"clips": [
+{"token_queue": true, "clips": [
   {"video_id": "0a1b2c3d4e5f", "scribe_status": "done",
    "review_state": "awaiting_review", "has_correction": false}
 ]}
 ```
 
-Up to 500 ids (`400` otherwise). Only clips the token's owner may edit come back, in
-request order; unknown ids and clips the owner may not edit are left out.
+Up to 500 ids (`400` otherwise). Only clips the token's owner may review come back, in
+request order; unknown ids and clips the owner may not review are left out.
 `scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
 with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
 or `null` for a clip with no review state yet. A browser session may call it too.
+
+`token_queue` says that this server has the queue and the review video below for API
+tokens. It is there whatever the ids, also for `{"video_ids": []}`. A Fireshare without it
+has neither (and answers `401` to a token on the queue), so ask before calling them.
+
+### The queue of clips awaiting review
+
+```bash
+curl https://fireshare.example.com/api/clips/awaiting-review \
+  -H "Authorization: Bearer fsk_your_token_here"
+```
+
+```json
+[
+  {"video_id": "0a1b2c3d4e5f", "title": "Back door ambush", "game": "Hunt: Showdown",
+   "duration": 42.5, "uploader": {"username": "lukas", "display_name": null, "name": "lukas", "avatar_url": null},
+   "own": false, "held_at": "2026-12-20T19:00:00+00:00", "saved_by": null, "saved_at": null,
+   "reviewing": []}
+]
+```
+
+The clips awaiting review that the token's owner may review, longest waiting first.
+Clips without a review state are not in it. `own` says that the owner uploaded the clip.
+`duration` is the length of the whole recording in seconds, also of a trimmed clip.
+`saved_by` and `saved_at` are the last save of a correction, `null` without one.
+`reviewing` names who else is reviewing the clip now (see below), empty when nobody is.
+
+### The review video
+
+Unlike the other routes here, this one takes an API token only: a browser session without
+one is `401`. In the browser, the uncut original of a clip takes edit rights.
+
+```bash
+curl -OJ https://fireshare.example.com/api/clips/0a1b2c3d4e5f/review-video \
+  -H "Authorization: Bearer fsk_your_token_here"
+```
+
+Fireshare chooses the file, so that its second 0 is always second 0 of the transcript:
+
+* an untrimmed clip: the 720p copy, else the 1080p copy, else the 480p copy, else the original;
+* a trimmed clip: always the uncut original, because the copies are cut from the trim.
+
+The original comes in whatever format it was uploaded in; `Content-Type` says which. A clip
+with no such file is `404` `{"error": "There is no video file for this clip."}`.
+
+The answer has an `ETag`, which changes when the served file does: a new copy, a new trim.
+An interrupted download goes on with `Range: bytes=<have>-` and `If-Range: <etag>`: `206`
+with the rest, or `200` with the whole new file if the served one is another by now.
+`If-None-Match: <etag>` is answered `304` while a cached file is still current.
+
+### Who is reviewing a clip
+
+While a tool has a clip open for review, it says so, and others see the owner's name on
+the clip. It is information, not a lock: nothing is refused because of it, and the
+review state doesn't change.
+
+```bash
+curl -X PUT https://fireshare.example.com/api/clips/0a1b2c3d4e5f/reviewing \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"only_if_free": true}'
+```
+
+```json
+{"reported": false, "reviewing": [
+  {"username": "tim", "display_name": "Tim", "name": "Tim", "avatar_url": null}
+]}
+```
+
+`reviewing` names the others who are reviewing the clip now, never the token's own
+account, also when that account has the clip open twice. The body is optional. With
+`only_if_free`, the report isn't made (`reported` is `false`) if someone else is
+reviewing the clip, so a tool can ask its user first and then report without it.
+
+A report counts for 2 minutes. Repeat it every 30 seconds without `only_if_free` while
+the clip is open, and send the `DELETE` when it closes. There is one report per clip and
+account: leaving on one computer withdraws it for the other until that one renews.
+
+The queue has the same `reviewing` list on every entry. A Fireshare that sends
+`token_queue` has these routes too.
 
 ### Identifying voices
 

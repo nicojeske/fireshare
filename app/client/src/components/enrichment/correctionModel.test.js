@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   acceptAll,
+  adoptPersons,
+  adoptSession,
+  firstSave,
   addSpeaker,
   buildTurns,
   clashMessage,
@@ -77,6 +80,12 @@ describe('fromTranscript / toSave', () => {
       persons: { speaker_0: 3 },
     })
   })
+})
+
+it("an edit aimed at a word of an earlier load never lands on a word of the reloaded Transcript", () => {
+  const before = insertAfter(fromTranscript(transcript, 1), fromTranscript(transcript, 1).words[0].id, 'neu')
+  const reloaded = insertAfter(fromTranscript(transcript, 2), fromTranscript(transcript, 2).words[0].id, 'neu')
+  for (const w of before.words) expect(editWord(reloaded, w.id, 'mine')).toBe(reloaded)
 })
 
 const doc = fromTranscript(transcript)
@@ -1038,5 +1047,39 @@ describe('turnBoundaries', () => {
     expect(turnBoundaries(run)).toEqual([])
     const same = buildTurns([cw('a', 'speaker_0', 0, 1), cw('a2', 'speaker_0', 5, 6)])
     expect(turnBoundaries(same)).toEqual([])
+  })
+})
+
+describe('names on the first Correction of a Clip', () => {
+  const words = [
+    { text: 'a', start: 0, end: 1, speaker: 'speaker_0' },
+    { text: 'b', start: 1, end: 2, speaker: 'speaker_1' },
+    { text: 'c', start: 2, end: 3, speaker: 'speaker_2' },
+  ]
+
+  it('leaves out names the editor did not touch, and says which', () => {
+    const body = { extends: null, revision: null, words, persons: { speaker_0: 1, speaker_1: 2, speaker_9: null } }
+    expect(firstSave(body, { speaker_0: 1, speaker_9: null })).toEqual({
+      body: { ...body, persons: { speaker_1: 2, speaker_9: null } },
+      untouched: ['speaker_0'],
+    })
+  })
+
+  it('states null for a name the editor cleared, but not for a Speaker left without words', () => {
+    const body = { extends: null, revision: null, words, persons: {} }
+    expect(firstSave(body, { speaker_0: 1, speaker_7: 2 }).body.persons).toEqual({ speaker_0: null })
+  })
+
+  it('takes over what the server kept, only where the editor changed nothing since', () => {
+    const base = { speaker_0: 1 }
+    const kept = { speaker_0: null, speaker_1: 3, speaker_2: 4 }
+    expect(adoptPersons({ speaker_0: 1, speaker_2: 5 }, base, kept)).toEqual({ speaker_1: 3, speaker_2: 5 })
+  })
+
+  it('takes it over in the undo history too', () => {
+    const doc = { words, persons: {} }
+    const session = { doc, history: [doc], future: [{ words, persons: { speaker_1: 5 } }] }
+    const next = adoptSession(session, {}, { speaker_1: 3 })
+    expect([next.doc, next.history[0], next.future[0]].map((d) => d.persons)).toEqual([{ speaker_1: 3 }, { speaker_1: 3 }, { speaker_1: 5 }])
   })
 })

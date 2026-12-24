@@ -182,8 +182,8 @@ def upload_as(app, client, make_clip, scribe_client, name):
                 if v["info"]["title"] == name)
 
 
-def test_save_and_revert_need_edit_rights_on_the_clip(app, enriched, admin_client, user_client, client,
-                                                     make_clip, scribe_client):
+def test_save_and_revert_need_the_review_right_on_the_clip(app, enriched, admin_client, client,
+                                                          make_clip, scribe_client):
     others = enriched("others", TWO, {})
     contributor = editor_client(app, "contributor", CONTRIBUTOR)
     curator = editor_client(app, "curator", CURATOR)
@@ -191,12 +191,13 @@ def test_save_and_revert_need_edit_rights_on_the_clip(app, enriched, admin_clien
 
     assert save(client, others, FIXED).status_code == 401
     assert client.delete(CORRECTION.format(others)).status_code == 401
-    for refused in (user_client, contributor):  # no edit rights; edit_own on someone else's clip
+    for refused in (editor_client(app, "viewer", ("view_private",)),
+                    editor_client(app, "own-only", ("edit_own",))):  # someone else's clip
         assert save(refused, others, FIXED).status_code == 403
         assert refused.delete(CORRECTION.format(others)).status_code == 403
     assert transcript(admin_client, others)["correction"] is None
 
-    for allowed, vid in ((contributor, own), (curator, others), (admin_client, others)):
+    for allowed, vid in ((contributor, own), (contributor, others), (curator, others), (admin_client, others)):
         assert save(allowed, vid, FIXED).status_code in (200, 201)
         assert allowed.delete(CORRECTION.format(vid)).status_code == 204
     assert save(admin_client, "nosuchclip", FIXED).status_code == 404

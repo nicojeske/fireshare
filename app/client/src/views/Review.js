@@ -10,9 +10,11 @@ import { speakerName } from '../components/enrichment/clipTranscript'
 import { mmss, personName, whenText } from '../components/enrichment/clipContextFormat'
 import { isInteractive, isTyping } from '../components/enrichment/keyGuards'
 import { speakerColour } from '../components/enrichment/speakerStyle'
-import { groupQueue, excerpt, FILTERS, neighbour } from '../components/review/reviewQueue'
+import { groupQueue, excerpt, FILTERS, neighbour, REVIEW_PERMISSIONS } from '../components/review/reviewQueue'
+import { REVIEWING_COLOUR, reviewingText } from '../components/review/reviewing'
 
 const MUTED = '#FFFFFF80'
+const REFRESH_MS = 30000
 
 const Poster = ({ videoId, sx }) => (
   <Box sx={{ borderRadius: 1, bgcolor: '#FFFFFF14', background: `url(${getPosterUrl(videoId)}) center/cover, #FFFFFF14`, ...sx }} />
@@ -23,6 +25,7 @@ const Poster = ({ videoId, sx }) => (
 // rows (hundreds of MUI items with posters) are not rendered again on every keypress.
 const QueueRow = React.memo(({ clip: c, selected, onSelect, onOpen }) => {
   const ref = React.useRef(null)
+  const reviewing = reviewingText(c.reviewing)
   React.useEffect(() => {
     if (selected && ref.current) ref.current.scrollIntoView({ block: 'nearest' })
   }, [selected])
@@ -42,6 +45,7 @@ const QueueRow = React.memo(({ clip: c, selected, onSelect, onOpen }) => {
         <Typography sx={{ fontSize: 12, color: MUTED }} noWrap>
           {personName(c.uploader) || 'Unknown uploader'} · {whenText(c.held_at)}
         </Typography>
+        {reviewing && <Typography sx={{ fontSize: 12, color: REVIEWING_COLOUR }} noWrap data-testid="review-entry-reviewing">{reviewing}</Typography>}
       </Box>
     </ListItemButton>
   )
@@ -103,10 +107,10 @@ const Preview = ({ ctx, error }) => {
   )
 }
 
-// Clips the signed-in user may edit that are awaiting review: an inbox on the left, a preview of
+// Clips the signed-in user may review that are awaiting review: an inbox on the left, a preview of
 // the selected Clip on the right. J/K move, Enter opens the timeline editor.
 const Review = ({ isAdmin, currentUser, can }) => {
-  const allowed = Boolean(can && (can('edit_own') || can('edit_any')))
+  const allowed = Boolean(can && REVIEW_PERMISSIONS.some((p) => can(p)))
   const me = currentUser?.username
   const [items, setItems] = React.useState(null)
   const [loadError, setLoadError] = React.useState(null)
@@ -119,21 +123,42 @@ const Review = ({ isAdmin, currentUser, can }) => {
   const [toast, setToast] = React.useState(null)
   const [skipping, setSkipping] = React.useState(false)
 
+  const loadSeq = React.useRef(0)
   const load = React.useCallback(async () => {
+    const seq = ++loadSeq.current // an answer overtaken by a newer read is dropped
     try {
-      setItems((await ClipEnrichmentService.awaitingReview()).data)
+      const { data } = await ClipEnrichmentService.awaitingReview()
+      if (seq !== loadSeq.current) return
+      setItems(data)
       setLoadError(null)
     } catch {
-      setLoadError('Could not load the review queue.')
+      if (seq === loadSeq.current) setLoadError('Could not load the review queue.')
     }
   }, [])
   React.useEffect(() => {
     if (allowed) load()
   }, [allowed, load])
+  // Read again while the list is on screen, so that it shows who is reviewing what now.
+  React.useEffect(() => {
+    if (!allowed || openId) return undefined
+    const refresh = () => {
+      if (!document.hidden) load()
+    }
+    const timer = setInterval(refresh, REFRESH_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [allowed, openId, load])
 
   const { groups, flat } = React.useMemo(() => groupQueue(items || [], filter, me), [items, filter, me])
   const sel = flat.find((c) => c.video_id === selId) || flat[0] || null
   const selVideoId = sel?.video_id
+  // Keep the clip on show selected when a refresh reorders the list above it.
+  React.useEffect(() => {
+    if (selVideoId && !items.some((c) => c.video_id === selId)) setSelId(selVideoId)
+  }, [items, selId, selVideoId])
 
   React.useEffect(() => {
     setCtx(null)
@@ -182,7 +207,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
     }
   }
 
-  if (!allowed) return <Alert severity="info" data-testid="review-no-access">You do not have access to the review queue. It is for users who may edit clips.</Alert>
+  if (!allowed) return <Alert severity="info" data-testid="review-no-access">You do not have access to the review queue. It is for users who may upload or edit clips.</Alert>
   if (loadError && !items) return <Alert severity="error">{loadError}</Alert>
   if (!items) return <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}><CircularProgress /></Box>
 
@@ -192,7 +217,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
         <Box sx={{ textAlign: 'center', py: 12, color: '#FFFFFF99' }} data-testid="review-empty">
           <TaskAltIcon sx={{ fontSize: 64, color: '#81C784' }} />
           <Typography variant="h6" sx={{ mt: 1, color: '#fff' }}>Nothing to review</Typography>
-          <Typography>Every clip you may edit has been reviewed or skipped.</Typography>
+          <Typography>Every clip you may review has been reviewed or skipped.</Typography>
         </Box>
       ) : (
         <Box sx={{ display: 'flex', height: 'calc(100vh - 100px)', minHeight: 480, border: '1px solid #FFFFFF1A', borderRadius: 2, overflow: 'hidden' }}>
@@ -234,6 +259,9 @@ const Review = ({ isAdmin, currentUser, can }) => {
                       <span style={{ color: '#FFB74D' }}> · last saved{personName(sel.saved_by) ? ` by ${personName(sel.saved_by)}` : ''} {whenText(sel.saved_at)}</span>
                     )}
                   </Typography>
+                  {reviewingText(sel.reviewing) && (
+                    <Typography sx={{ fontSize: 14, color: REVIEWING_COLOUR }} data-testid="review-reviewing">{reviewingText(sel.reviewing)} this clip now</Typography>
+                  )}
                   <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
                     <Button variant="contained" size="large" startIcon={<EditNoteIcon />} onClick={() => setOpenId(sel.video_id)}>
                       {sel.saved_at ? 'Continue in timeline editor' : 'Open timeline editor'}

@@ -92,7 +92,7 @@ def test_confirm_change_clear(enriched, admin_client, person):
     a = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     r = confirm_speaker(admin_client, a, "speaker_0", ana["id"])
     assert r.get_json() == {"label": "speaker_0", "name": "ana", "person_id": ana["id"],
-                            "status": "confirmed", "score": None, "has_voice": True}
+                            "status": "confirmed", "score": None, "has_voice": True, "correction": None, "previous_saved_by": None}
     assert confirm_speaker(admin_client, a, "speaker_0", ben["id"]).get_json()["name"] == "ben"
     assert speakers_of(admin_client, a)["speaker_0"]["status"] == "confirmed"
     cleared = confirm_speaker(admin_client, a, "speaker_0", None).get_json()
@@ -110,10 +110,9 @@ def test_listing_gives_views_and_persons(enriched, admin_client, person):
     assert body["persons"] == [{"id": ana["id"], "name": "ana"}]
 
 
-def test_permissions(app, enriched, admin_client, user_client, client, person, make_clip):
+def test_permissions(app, enriched, client, person):
     ana = person("ana")
     a = enriched("a", TWO, {})
-    assert confirm_speaker(user_client, a, "speaker_0", ana["id"]).status_code == 403  # no edit rights
     assert confirm_speaker(client, a, "speaker_0", ana["id"]).status_code == 401
     assert client.get(SPK.format(a)).status_code == 401
 
@@ -121,14 +120,15 @@ def test_permissions(app, enriched, admin_client, user_client, client, person, m
     from fireshare import db
     from fireshare.models import User
     with app.app_context():
-        for name, perms in (("editor", ["edit_any"]), ("owner", ["upload", "edit_own"])):
+        for name, perms in (("editor", ["edit_any"]), ("viewer", ["view_private"]), ("owner", ["edit_own"])):
             db.session.add(User(username=name, admin=False, permissions=json.dumps(perms),
                                 password=generate_password_hash("pw-" + name, method="pbkdf2:sha256")))
         db.session.commit()
-    editor, owner = app.test_client(), app.test_client()
-    for c, n in ((editor, "editor"), (owner, "owner")):
+    editor, viewer, owner = app.test_client(), app.test_client(), app.test_client()
+    for c, n in ((editor, "editor"), (viewer, "viewer"), (owner, "owner")):
         assert c.post("/api/login", json={"username": n, "password": "pw-" + n}).status_code == 200
     assert confirm_speaker(editor, a, "speaker_0", ana["id"]).status_code == 200
+    assert confirm_speaker(viewer, a, "speaker_0", ana["id"]).status_code == 403  # may not review
     # edit_own covers only the user's own uploads
     assert confirm_speaker(owner, a, "speaker_0", ana["id"]).status_code == 403
 

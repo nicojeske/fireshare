@@ -1,13 +1,15 @@
 """Session-authenticated Speaker endpoints (used by the clip page's Speaker control).
 
 GET  /api/clips/<video_id>/speakers            -> {speakers: [view], persons: [{id, name}]}
-PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> view
+PUT  /api/clips/<video_id>/speakers/<label>    body {person_id: int | null} -> view + {correction}
 A view is {label, name, person_id, status: confirmed|suggested|anonymous, score}.
 Labels are those of the effective Transcript (the Correction's, if the Clip has one).
 PUT confirms, changes (a different person_id) or clears (null) the Speaker's Person; it
-needs edit rights on the Clip (edit_own / edit_any), like the other clip edits. On a Clip
+needs the review right on the Clip (`User.can_review`). On a Clip
 with a Correction it writes the Person into the Correction as a save (who and when) and
-leaves the Speaker rows alone; otherwise it sets the Speaker row's Person.
+leaves the Speaker rows alone; otherwise it sets the Speaker row's Person. It is never refused
+as outdated. `correction` in the answer is the Correction it wrote into, with its new revision:
+{id, revision, created_at, saved_by, saved_at}, or null on a Clip without one.
 404 for an unknown Clip, label or Person. Naming sends a reviewed or skipped Clip back to
 awaiting review.
 
@@ -23,7 +25,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user, login_required
 
 from .. import db
-from ..api.decorators import editable_clip, find_clip
+from ..api.decorators import find_clip, reviewable_clip
 from ..api.upload_tokens import accepts_api_token
 from ..corrections import service as corrections
 from ..persons import Person
@@ -56,7 +58,7 @@ def list_speakers(video_id):
 @accepts_api_token
 @login_required
 def set_speaker_person(video_id, label):
-    video, error = editable_clip(video_id)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     data = request.get_json(silent=True) or {}
@@ -67,17 +69,24 @@ def set_speaker_person(video_id, label):
             and not isinstance(person_id, bool) else None
         if person is None:
             return jsonify(error='Person not found.'), 404
+    corrections.lock_writes()  # a Correction started or saved meanwhile must not be missed
     correction = corrections.get(video_id)
+    written = previous = None
     if correction is not None:
-        if not corrections.name_speaker(correction, label, person, current_user):
+        if correction.saved_by_id != current_user.id:
+            previous = corrections.saved(correction)['saved_by']
+        written = corrections.name_speaker(correction, label, person, current_user)
+        if written is None:
+            db.session.rollback()
             return jsonify(error='Speaker not found.'), 404
     else:
         row = Speaker.query.filter_by(video_id=video_id, label=label).first()
         if row is None:
+            db.session.rollback()
             return jsonify(error='Speaker not found.'), 404
         review.edited(video_id, current_user)  # committed by set_person
         set_person(row, person)
-    return jsonify(speaker_views(video, [label])[0])
+    return jsonify(**speaker_views(video, [label])[0], correction=written, previous_saved_by=previous)
 
 
 @voices_api.route('/identify', methods=['POST'])

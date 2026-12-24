@@ -1,17 +1,20 @@
 import { labelNumber } from './speakerStyle'
 
 // Pure correction model under the timeline editor. A doc is the Transcript being corrected:
-// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq}.
+// {words: [{id, text, start, end, speaker, logprob?, unsure, touched?}], persons: {label: personId|null}, known, seq, load}.
 // `known` lists every Speaker label the Clip has had (never shrinks), so a new Speaker gets a
 // label no Speaker row has, and with it no stale suggestion.
 // Ops return a new doc and never mutate. Times are source seconds; words stay sorted by start.
 
+const loadTag = (load) => (load ? `@${load}` : '')
+
 // The doc for a Clip Context transcript section. Persons are the confirmed Speakers' (a
 // suggestion is not part of a Correction until someone accepts it); a Speaker with no words
-// keeps its place with a null Person.
-export const fromTranscript = (transcript) => {
+// keeps its place with a null Person. `load` numbers the editor's loads and goes into every word
+// id, so a text field or selection left over from an earlier load never hits a word of this one.
+export const fromTranscript = (transcript, load = 0) => {
   const words = ((transcript && transcript.words) || []).map((w, i) => {
-    const word = { id: `w${i}`, text: w.text, start: w.start, end: w.end, speaker: w.speaker, unsure: !!w.unsure }
+    const word = { id: `w${i}${loadTag(load)}`, text: w.text, start: w.start, end: w.end, speaker: w.speaker, unsure: !!w.unsure }
     if (typeof w.logprob === 'number') word.logprob = w.logprob
     return word
   })
@@ -23,7 +26,7 @@ export const fromTranscript = (transcript) => {
     else if (!spoken.has(s.label)) persons[s.label] = null
   }
   const known = [...new Set([...speakers.map((s) => s.label), ...spoken])]
-  return { words, persons, known, seq: words.length }
+  return { words, persons, known, seq: words.length, load }
 }
 
 // The body of a Correction save, minus `extends`: whole word list and the Speakers' Persons.
@@ -125,7 +128,7 @@ const markAdded = (w) => ({ ...w, added: true })
 
 // The id the next added word gets (drawWord's new word, when it runs on `doc`); `k` counts the ones
 // added in the same op.
-const newId = (doc, k = 0) => `n${doc.seq + k}`
+const newId = (doc, k = 0) => `n${doc.seq + k}${loadTag(doc.load)}`
 export const nextWordId = (doc) => newId(doc)
 
 // A word an op adds to `doc` as its `k`-th new one: placed by nobody yet, so `added` and touched.
@@ -664,3 +667,42 @@ export const laughterOf = (ctx) =>
 // row with an embedding exists. A Clip with no voice at all (embedding not done) has none to compare.
 export const isAddedInEditor = (speakers, label) =>
   (speakers || []).some((s) => s.has_voice) && !(speakers || []).some((s) => s.label === label && s.has_voice)
+
+// Names on the first Correction of a Clip. `base` is {label: personId}: the names as the editor
+// last knew the server to have them.
+const spokenIn = (words, label) => words.some((w) => w.speaker === label)
+const personAt = (persons, label) => (persons[label] == null ? null : persons[label])
+
+// What the save that starts a Correction says about Persons -> {body, untouched: labels left out}.
+// A name the editor did not touch is left out, so that the server keeps the one the Speaker has
+// by then; one it cleared is stated as null.
+export const firstSave = (body, base) => {
+  const persons = { ...body.persons }
+  const untouched = []
+  for (const label of Object.keys(base)) {
+    if (base[label] == null || !spokenIn(body.words, label)) continue
+    if (persons[label] === base[label]) {
+      delete persons[label]
+      untouched.push(label)
+    } else if (persons[label] == null) persons[label] = null
+  }
+  return { body: { ...body, persons }, untouched }
+}
+
+// `persons` with the names the server kept ({label: personId or null}), wherever they still are
+// what `base` says, that is, unchanged by the editor.
+export const adoptPersons = (persons, base, kept) => {
+  const out = { ...persons }
+  for (const [label, personId] of Object.entries(kept)) {
+    if (personAt(persons, label) !== personAt(base, label)) continue
+    if (personId == null) delete out[label]
+    else out[label] = personId
+  }
+  return out
+}
+
+// The same for every doc of an editing session, so that undo doesn't take a kept name away.
+export const adoptSession = (session, base, kept) => {
+  const adopt = (doc) => ({ ...doc, persons: adoptPersons(doc.persons, base, kept) })
+  return { ...session, doc: adopt(session.doc), history: session.history.map(adopt), future: session.future.map(adopt) }
+}

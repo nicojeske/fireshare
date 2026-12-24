@@ -15,7 +15,7 @@ The account a clip was uploaded through. Often a shared account, so it says noth
 _Avoid_: Owner, author
 
 **API token**:
-A secret that lets a tool such as SteamReplay act as one account: upload clips, and read and correct their Clip Context, within that account's rights.
+A secret that lets a tool such as SteamReplay act as one account: upload clips, and read their Clip Context and review clips, within that account's rights.
 _Avoid_: Upload token
 
 **Library token**:
@@ -83,6 +83,14 @@ _Avoid_: Override, edit, fix
 **Review state**:
 Whether a person has checked a clip's Transcript: awaiting review, reviewed or skipped.
 _Avoid_: Status, approval
+
+**Reviewer**:
+An account that may review a clip (correct its words, name its Speakers, set its Review state, revert to Scribe): every account that may edit the clip, and every account that may upload if the clip is its own, isn't private, or it may see private clips. Reviewing gives no other right over the clip.
+_Avoid_: Editor (may also change title, trim and privacy), approver
+
+**Reviewing now**:
+An account has the clip open for review, as its client last reported within two minutes. Shown to other Reviewers so they pick another clip; it is information, never a lock, and not a Review state.
+_Avoid_: Lock, claim, presence
 
 **Voice Profile**:
 How a person's voice sounds, learned only from the Speakers of reviewed clips that a human named as that person. It suggests names for new Speakers and never names anyone on its own. It also answers SteamReplay's lookups (`POST /api/voices/identify`: who speaks in each excerpt of an audio file), and learns nothing from them.

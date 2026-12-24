@@ -72,7 +72,7 @@ def test_acting_user_is_the_token_owner(client, editor, clip):
     assert body["saved_by"]["username"] == "editor"
 
 
-def test_token_refused_on_a_clip_its_owner_may_not_edit(app, client, clip):
+def test_token_refused_on_a_clip_its_owner_may_not_review(app, client, clip):
     _, other = make_user(app, "other", ["edit_own"])
     h = bearer(other)
     assert client.get(CONTEXT.format(clip), headers=h).status_code == 403
@@ -82,10 +82,10 @@ def test_token_refused_on_a_clip_its_owner_may_not_edit(app, client, clip):
     assert client.put(REVIEWED.format(clip), headers=h).status_code == 403
     assert client.delete(REVIEWED.format(clip), headers=h).status_code == 403
     assert client.put(SPEAKERS.format(clip) + "/speaker_0", headers=h, json={"person_id": None}).status_code == 403
-    assert client.get(CONTEXT.format(clip), headers=h).get_json() == {"error": "You can only edit your own uploads."}
+    assert client.get(CONTEXT.format(clip), headers=h).get_json() == {"error": "Your account may not review this clip."}
 
 
-def test_edit_rights_are_rechecked_on_every_call(app, client, clip):
+def test_the_review_right_is_rechecked_on_every_call(app, client, clip):
     user_id, secret = make_user(app, "own", ["edit_own"])
     h = bearer(secret)
     assert client.get(CONTEXT.format(clip), headers=h).status_code == 403
@@ -157,14 +157,18 @@ def test_the_token_route_list_is_explicit(app):
         ("/api/clips/<video_id>/correction", "DELETE"),
         ("/api/clips/<video_id>/reviewed", "PUT"),
         ("/api/clips/<video_id>/reviewed", "DELETE"),
+        ("/api/clips/<video_id>/reviewing", "PUT"),
+        ("/api/clips/<video_id>/reviewing", "DELETE"),
         ("/api/clips/review-states", "POST"),
+        ("/api/clips/awaiting-review", "GET"),
+        ("/api/clips/<video_id>/review-video", "GET"),
         ("/api/voices/identify", "POST"),
     ])
 
 
 # --- batch review-state route -------------------------------------------------------------
 
-def test_batch_returns_scribe_review_and_correction_per_editable_clip(enriched, client, editor, admin_client):
+def test_batch_returns_scribe_review_and_correction_per_reviewable_clip(enriched, client, editor, admin_client):
     a = enriched("a", TWO, {})
     b = enriched("b", TWO, {})
     admin_client.put(CORRECTION.format(b), json=save_body())
@@ -172,13 +176,13 @@ def test_batch_returns_scribe_review_and_correction_per_editable_clip(enriched, 
     assert mark_reviewed_state == "reviewed"
     resp = client.post(BATCH, headers=editor, json={"video_ids": [a, b, "ghost"]})
     assert resp.status_code == 200
-    assert resp.get_json() == {"clips": [
+    assert resp.get_json() == {"token_queue": True, "clips": [
         {"video_id": a, "scribe_status": "done", "review_state": "awaiting_review", "has_correction": False},
         {"video_id": b, "scribe_status": "done", "review_state": "reviewed", "has_correction": True},
     ]}
 
 
-def test_batch_leaves_out_clips_the_caller_may_not_edit(app, enriched, client, admin_client):
+def test_batch_leaves_out_clips_the_caller_may_not_review(app, enriched, client, admin_client):
     a = enriched("a", TWO, {})
     b = enriched("b", TWO, {})
     user_id, secret = make_user(app, "own", ["edit_own"])
@@ -203,7 +207,7 @@ def test_batch_rejects_a_malformed_body(admin_client, client):
         resp = admin_client.post(BATCH, json=body)
         assert resp.status_code == 400 and "error" in resp.get_json()
     assert client.post(BATCH, json={"video_ids": []}).status_code == 401
-    assert admin_client.post(BATCH, json={"video_ids": []}).get_json() == {"clips": []}
+    assert admin_client.post(BATCH, json={"video_ids": []}).get_json() == {"token_queue": True, "clips": []}
 
 
 def test_token_is_refused_on_skip_review(client, editor, clip, admin_client):

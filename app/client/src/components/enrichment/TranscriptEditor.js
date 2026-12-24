@@ -51,6 +51,8 @@ import TranscriptEditorLane from './TranscriptEditorLane'
 import TranscriptEditorPanel from './TranscriptEditorPanel'
 import TranscriptEditorSpeakers from './TranscriptEditorSpeakers'
 import SpeakerPicker, { commonSpeaker } from './SpeakerPicker'
+import { REVIEWING_COLOUR, reviewingText } from '../review/reviewing'
+import { useReviewing } from '../review/useReviewing'
 
 const SAVE_LABEL = { pending: 'Saving…', saving: 'Saving…', saved: 'Saved' }
 
@@ -103,8 +105,10 @@ const StageVideo = ({ src, videoRef, playhead }) => {
   )
 }
 
-const EditorBody = ({ videoId, details, onClose }) => {
-  const ed = useCorrectionEditor(videoId)
+// `others`: who else is reviewing the Clip now.
+const EditorBody = ({ videoId, details, others, onClose }) => {
+  const title = details.info?.title || 'Clip'
+  const ed = useCorrectionEditor(videoId, title)
   const waveform = useWaveformAudio(videoId)
   const videoRef = React.useRef(null)
   const laneRef = React.useRef(null) // the Speakers lane's {zoomBy, fit}, for the zoom keys
@@ -408,7 +412,15 @@ const EditorBody = ({ videoId, details, onClose }) => {
     if (closingRef.current) return
     closingRef.current = true
     setClosing(true)
-    ed.flushAndSettle().finally(onClose)
+    ed.flushAndSettle().then(
+      (st) => {
+        if (!st || st.status !== 'outdated') return onClose()
+        // The last edit was refused: stay open, so that the notice is seen.
+        closingRef.current = false
+        setClosing(false)
+      },
+      onClose,
+    )
   }, [ed, onClose])
 
   const reviewed = Boolean(ed.review && ed.review.state === REVIEW_STATE.REVIEWED)
@@ -445,14 +457,22 @@ const EditorBody = ({ videoId, details, onClose }) => {
     toggleCheatSheet,
   })
 
-  const title = details.info?.title || 'Clip'
   const summary = reviewSummary(ed.review)
+  const alsoHere = reviewingText(others)
+  const alsoHereChip = (display) =>
+    alsoHere && (
+      <Tooltip title={`${alsoHere} this clip too`}>
+        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: { xs: 'flex-start', md: 'center' }, bgcolor: REVIEWING_COLOUR, color: '#0B132B' }} />
+      </Tooltip>
+    )
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
 
   return (
     <Box ref={rootRef} sx={{ height: '100%', display: 'grid', gridTemplateRows: 'auto auto minmax(0, 1fr) auto auto', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1, p: 1.5, boxSizing: 'border-box', color: '#fff' }} data-testid="transcript-editor">
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-        <Typography sx={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
+      {/* One row; on a phone three: title and close, then the chips, then the actions. */}
+      <Box sx={{ display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Typography sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 0, fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
+        <Box sx={{ order: { xs: 2, md: 0 }, flexBasis: { xs: '100%', md: 'auto' }, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1 }}>
         <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
         {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
         {summary && summary.label && (
@@ -460,7 +480,10 @@ const EditorBody = ({ videoId, details, onClose }) => {
             <Chip size="small" variant="outlined" color={summary.color} label={summary.label} data-testid="editor-review-state" />
           </Tooltip>
         )}
-        <Box sx={{ flex: 1 }} />
+        {alsoHereChip({ xs: 'none', md: 'inline-flex' })}
+        </Box>
+        <Box sx={{ flex: 1, display: { xs: 'none', md: 'block' } }} />
+        <Box sx={{ order: { xs: 3, md: 0 }, flexBasis: { xs: '100%', md: 'auto' }, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, justifyContent: 'flex-end', alignItems: 'center', gap: 1 }}>
         {flash && <Chip size="small" label={flash} color="info" variant="outlined" />}
         {ed.doc && (
           <>
@@ -490,15 +513,17 @@ const EditorBody = ({ videoId, details, onClose }) => {
             </Tooltip>
           </>
         )}
+        </Box>
         <Tooltip title="Close (Esc)">
-          <span>
+          <Box component="span" sx={{ order: { xs: 1, md: 0 }, flex: 'none' }}>
             <IconButton onClick={close} disabled={closing} aria-label="Close the editor" sx={{ color: '#fff' }}>
               <CloseIcon />
             </IconButton>
-          </span>
+          </Box>
         </Tooltip>
       </Box>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        {alsoHereChip({ xs: 'inline-flex', md: 'none' }) /* no room for it above on a phone */}
         {ed.notice && (
           <Alert severity="warning" onClose={ed.dismissNotice} data-testid="editor-reset-notice">
             {ed.notice}
@@ -695,9 +720,12 @@ const EditorBody = ({ videoId, details, onClose }) => {
 
 // Full-screen timeline editor for a Clip's Transcript (variant E). Plays the Clip on its own
 // stage; every edit autosaves as the Clip's Correction. onClose runs once the last edit is stored.
+// While open it reports the Clip as being reviewed; when someone else is reviewing it, it asks first.
 const TranscriptEditor = ({ videoId, open, onClose }) => {
   const [details, setDetails] = React.useState(null)
   const [error, setError] = React.useState(null)
+  const reviewing = useReviewing(videoId, open)
+  const ready = details && reviewing.status === 'open'
 
   React.useEffect(() => {
     if (!open) return undefined
@@ -715,12 +743,24 @@ const TranscriptEditor = ({ videoId, open, onClose }) => {
   return (
     <Dialog fullScreen open={open} onClose={onClose} disableEscapeKeyDown PaperProps={{ sx: { bgcolor: '#0A1229', backgroundImage: 'none' } }}>
       {error && <Alert severity="error" onClose={onClose}>{error}</Alert>}
-      {!error && !details && (
+      {!error && !ready && (
         <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
           <CircularProgress />
         </Box>
       )}
-      {details && <EditorBody videoId={videoId} details={details} onClose={onClose} />}
+      {ready && <EditorBody videoId={videoId} details={details} others={reviewing.others} onClose={onClose} />}
+      <Dialog open={open && !error && reviewing.status === 'taken'} onClose={onClose} data-testid="editor-taken">
+        <DialogTitle>{reviewingText(reviewing.others)} this clip</DialogTitle>
+        <DialogContent>
+          <DialogContentText>If you change the transcript at the same time, an edit may be lost.</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="contained" onClick={reviewing.openAnyway} data-testid="editor-open-anyway">
+            Open anyway
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Dialog>
   )
 }

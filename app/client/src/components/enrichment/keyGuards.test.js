@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isInteractive, isTyping, overlayOpen } from './keyGuards'
+import { dialogOpen, isInteractive, isTyping, overlayOpen } from './keyGuards'
 
 const el = (tagName, closestMatch = false, extra = {}) => ({ tagName, closest: () => (closestMatch ? {} : null), ...extra })
 
@@ -39,7 +39,20 @@ describe('overlayOpen', () => {
   it('is true while another modal (a dialog, a Select popover) is open', () => {
     expect(overlayOpen(el('DIV'), own, doc(own, {}))).toBe(true)
   })
+  it('ignores a modal under the editor (the video pop-up it was opened from)', () => {
+    const popup = {}
+    expect(overlayOpen(el('DIV'), own, doc(popup, own))).toBe(false)
+    expect(overlayOpen(el('DIV'), own, doc(popup, own, {}))).toBe(true)
+  })
   it('is true for a target inside a listbox or menu', () => {
     expect(overlayOpen(el('LI', true), own, doc(own))).toBe(true)
+  })
+})
+
+describe('dialogOpen', () => {
+  const doc = (found) => ({ querySelector: (sel) => (sel.startsWith('.MuiDialog-root') ? found : null) })
+  it('is true while a dialog is on screen', () => {
+    expect(dialogOpen(doc({}))).toBe(true)
+    expect(dialogOpen(doc(null))).toBe(false)
   })
 })

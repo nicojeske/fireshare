@@ -33,7 +33,7 @@ from .helpers import (
     resolve_media_subfolder,
     viewer_sees_private,
 )
-from .decorators import demo_restrict, require_perm
+from .decorators import demo_restrict, require_perm, reviewable_clip
 from .upload_tokens import accepts_api_token
 
 
@@ -989,12 +989,15 @@ def get_video_audio():
     The extract is created on first request and cached at derived/{id}/{id}-audio.mp3.
     Much smaller than the full video, so WaveSurfer loads and decodes it much faster.
     It is cut from the uncut original, so it carries the audio of anything the owner
-    cropped out, and asks for the same edit permission as the original itself.
+    cropped out. The transcript covers that too, so whoever may review the Clip may have
+    it; the original itself still takes edit permission.
     """
     video_id = request.args.get('id')
     if not video_id:
         return Response(status=400)
-    video, error = _uncut_original_access(video_id)
+    if not current_user.is_authenticated:
+        return Response(status=403)
+    video, error = reviewable_clip(video_id)
     if error:
         return error
     try:

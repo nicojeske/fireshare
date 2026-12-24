@@ -1,12 +1,14 @@
 import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 
-// Speaker editing state for a Clip: Speakers, persons (admins only), can_edit and the onSet handler
-// for SpeakerControl. `initial` is ctx.transcript.speakers.
+// Speaker editing state for a Clip: Speakers, persons (reviewers only), what the user may do and the onSet
+// handler for SpeakerControl. canReview: name Speakers and open the editor; canEdit: force a Scribe re-run.
+// `initial` is ctx.transcript.speakers.
 export const useSpeakerEditing = (videoId, initial) => {
   const [speakers, setSpeakers] = React.useState(initial || [])
   const [persons, setPersons] = React.useState([])
-  const [canEdit, setCanEdit] = React.useState(false)
+  const [rights, setRights] = React.useState({ canReview: false, canEdit: false })
+  const { canReview, canEdit } = rights
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState(null)
 
@@ -18,7 +20,7 @@ export const useSpeakerEditing = (videoId, initial) => {
   React.useEffect(() => {
     let live = true
     ClipEnrichmentService.status(videoId)
-      .then((r) => live && setCanEdit(Boolean(r.data.can_edit)))
+      .then((r) => live && setRights({ canReview: Boolean(r.data.can_review), canEdit: Boolean(r.data.can_edit) }))
       .catch(() => {})
     return () => {
       live = false
@@ -26,7 +28,7 @@ export const useSpeakerEditing = (videoId, initial) => {
   }, [videoId])
 
   React.useEffect(() => {
-    if (!canEdit) return undefined
+    if (!canReview) return undefined
     let live = true
     ClipEnrichmentService.speakers(videoId)
       .then((r) => {
@@ -38,7 +40,7 @@ export const useSpeakerEditing = (videoId, initial) => {
     return () => {
       live = false
     }
-  }, [videoId, canEdit])
+  }, [videoId, canReview])
 
   const onSet = React.useCallback(
     async (label, personId) => {
@@ -56,5 +58,5 @@ export const useSpeakerEditing = (videoId, initial) => {
     [videoId],
   )
 
-  return { speakers, persons, canEdit, busy, error, onSet }
+  return { speakers, persons, canReview, canEdit, busy, error, onSet }
 }

@@ -13,7 +13,7 @@ individual permissions.
 | Permission | What it allows |
 | --- | --- |
 | `view_private` | See private videos and images in feeds, folders, tags, and games |
-| `upload` | Upload videos and images |
+| `upload` | Upload videos and images, and [review clips](#reviewing-clips), also other people's |
 | `edit_own` | Edit titles, descriptions, privacy, crops, and posters on **their own** uploads |
 | `delete_own` | Delete **their own** uploads |
 | `edit_any` | Edit any media, including content with no uploader |
@@ -25,6 +25,36 @@ individual permissions.
 
 Server configuration and user management are administrator-only and cannot be
 granted individually — that is what keeps "administrator" a meaningful role.
+
+### Reviewing clips
+
+Reviewing a clip means checking its transcript: correct words, name speakers, mark it
+reviewed or take that back, and revert to the Scribe transcript. It comes with
+permissions an account already has; there is none of its own.
+
+An account may review a clip if it may edit the clip, or if it holds `upload` and one
+of these is true:
+
+- it uploaded the clip itself,
+- the clip isn't private,
+- it also holds `view_private`.
+
+A media password never stops a signed-in account from reviewing. The clips waiting for
+review that an account may review are on the **Review** page in the menu; the transcript
+editor also opens from **Clip Context** on the clip's page.
+
+Whoever has a clip open in the transcript editor, here or in SteamReplay, is shown on it
+on the Review page. Opening a clip someone else is reviewing asks first, but never
+refuses. The name goes away when they close it, or within two minutes if their browser
+or computer stops.
+
+Reviewing gives nothing else. Title, trim, privacy, poster, dynamic range, deletion and
+the forced Scribe re-run still need edit or delete rights on the clip, and **Skip
+review** is for administrators. One thing to know: the transcript and the waveform in
+the editor cover the whole recording, also what the uploader trimmed away. So does the
+video a tool such as SteamReplay downloads with an [API token](./ApiTokens.md#the-review-video)
+to review a trimmed clip: it is the uncut original. Only a token gets that video; in the
+browser, downloading the uncut original still takes edit rights.
 
 ### Presets
 
