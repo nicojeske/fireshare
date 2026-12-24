@@ -379,6 +379,8 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204) |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
+| `PUT /api/clips/<id>/reviewing` | say that you have the clip open for review, see below |
+| `DELETE /api/clips/<id>/reviewing` | say that you left it (204) |
 | `POST /api/clips/review-states` | review state of many clips, see below |
 | `POST /api/voices/identify` | which Person speaks in each audio excerpt, see below |
 
@@ -452,6 +454,37 @@ request order; unknown ids and clips the owner may not review are left out.
 `scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
 with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
 or `null` for a clip with no review state yet. A browser session may call it too.
+
+### Who is reviewing a clip
+
+While a tool has a clip open for review, it says so, and others see the owner's name on
+the clip. It is information, not a lock: nothing is refused because of it, and the
+review state doesn't change.
+
+```bash
+curl -X PUT https://fireshare.example.com/api/clips/0a1b2c3d4e5f/reviewing \
+  -H "Authorization: Bearer fsk_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"only_if_free": true}'
+```
+
+```json
+{"reported": false, "reviewing": [
+  {"username": "tim", "display_name": "Tim", "name": "Tim", "avatar_url": null}
+]}
+```
+
+`reviewing` names the others who are reviewing the clip now, never the token's own
+account, also when that account has the clip open twice. The body is optional. With
+`only_if_free`, the report isn't made (`reported` is `false`) if someone else is
+reviewing the clip, so a tool can ask its user first and then report without it.
+
+A report counts for 2 minutes. Repeat it every 30 seconds without `only_if_free` while
+the clip is open, and send the `DELETE` when it closes. There is one report per clip and
+account: leaving on one computer withdraws it for the other until that one renews.
+
+The list of clips awaiting review (`GET /api/clips/awaiting-review`) has the same
+`reviewing` list on every entry, empty when nobody else has the clip open.
 
 ### Identifying voices
 

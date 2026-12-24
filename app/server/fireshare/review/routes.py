@@ -6,9 +6,16 @@ PUT    /api/clips/<video_id>/reviewed   Mark reviewed -> 200 Clip Context `revie
 DELETE /api/clips/<video_id>/reviewed   Unmark: back to awaiting review -> 200 `review` section.
 PUT    /api/clips/<video_id>/skipped    Skip review (admin, session only): state skipped -> 200 section.
 GET    /api/clips/awaiting-review       The review page's list (any signed-in user): [{video_id, title, game,
-       duration, uploader, held_at, saved_by, saved_at}] of the Clips awaiting review that the user may review.
+       duration, uploader, held_at, saved_by, saved_at, reviewing}] of the Clips awaiting review that the user may
+       review. reviewing: who else is reviewing the Clip now.
 Mark/Unmark need the review right (`User.can_review`): 401 anonymous, 403 otherwise,
 404 for an unknown Clip.
+
+PUT    /api/clips/<video_id>/reviewing  The caller has the Clip open; repeat every 30 s, a report counts for 2 minutes
+       -> 200 {reported, reviewing: [{username, display_name, name, avatar_url}]}, the others reviewing it now.
+       With body {only_if_free: true} nothing is stored (reported false) when someone else is reviewing it.
+DELETE /api/clips/<video_id>/reviewing  The caller left the Clip -> 204, also without a report.
+Both need the review right; session or API token.
 
 POST   /api/clips/review-states   body {video_ids: [id, ...]} (1-500 strings, may be empty)
        -> 200 {clips: [{video_id, scribe_status, review_state, has_correction}]} in request
@@ -26,7 +33,7 @@ from ..api.upload_tokens import accepts_api_token
 from ..corrections import Correction
 from ..enrichment.models import EnrichmentStep
 from ..models import Video
-from . import Review, service
+from . import Review, reviewing, service
 
 review_api = Blueprint('review_api', __name__, url_prefix='/api/clips')
 
@@ -59,6 +66,30 @@ def unmark_reviewed(video_id):
         return error
     service.unmark_reviewed(video.video_id, current_user)
     return jsonify(service.section(video))
+
+
+@review_api.route('/<video_id>/reviewing', methods=['PUT'])
+@accepts_api_token
+@login_required
+def report_reviewing(video_id):
+    video, error = reviewable_clip(video_id)
+    if error:
+        return error
+    data = request.get_json(silent=True)
+    only_if_free = isinstance(data, dict) and data.get('only_if_free') is True
+    reported, others = reviewing.report(video.video_id, current_user, only_if_free)
+    return jsonify(reported=reported, reviewing=others)
+
+
+@review_api.route('/<video_id>/reviewing', methods=['DELETE'])
+@accepts_api_token
+@login_required
+def leave_reviewing(video_id):
+    video, error = reviewable_clip(video_id)
+    if error:
+        return error
+    reviewing.leave(video.video_id, current_user)
+    return '', 204
 
 
 @review_api.route('/review-states', methods=['POST'])
