@@ -47,7 +47,7 @@ const service = {
   leaveReviewing(videoId) {
     return fetch(`${getUrl()}/api/clips/${videoId}/reviewing`, { method: 'DELETE', credentials: 'include', keepalive: true })
   },
-  // The review page's list: [{video_id, title, game, duration, uploader, held_at, saved_by, saved_at, reviewing}]
+  // The review page's list: [{video_id, title, game, duration, uploader, own, held_at, saved_by, saved_at, reviewing}]
   // of the Clips awaiting review that the user may review, longest waiting first.
   awaitingReview() {
     return Api().get('/api/clips/awaiting-review')
