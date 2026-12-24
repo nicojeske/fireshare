@@ -44,7 +44,7 @@ def test_person_on_a_speaker_row_does_not_show_once_corrected(enriched, admin_cl
     ana = person("ana")
     vid = enriched("a", TWO, {})
     confirm_speaker(admin_client, vid, "speaker_0", ana["id"])
-    save(admin_client, vid, SPLIT)
+    save(admin_client, vid, SPLIT, persons={"speaker_0": None})  # cleared; left out, it would be kept
     assert listed(admin_client, vid)["speaker_0"]["status"] != "confirmed"
 
 
@@ -52,7 +52,7 @@ def test_overlap_carry_over_never_sets_a_person_on_a_corrected_clip(app, enriche
     ana = person("ana")
     vid = enriched("a", TWO, {"speaker_0": [1, 0, 0, 0]})
     confirm_speaker(admin_client, vid, "speaker_0", ana["id"])
-    save(admin_client, vid, SPLIT)
+    save(admin_client, vid, SPLIT, persons={"speaker_0": None})  # cleared; left out, it would be kept
     assert admin_client.post("/api/admin/enrichment/rerun",
                              json={"step": "embed", "video_ids": [vid]}).status_code == 200
     run_enrichment(app)  # embed rebuilds the rows; speaker_0's spans match the old row 100%
@@ -73,7 +73,9 @@ def test_speaker_put_on_a_corrected_clip_writes_into_the_correction(app, enriche
     assert r.status_code == 200
     t = transcript(admin_client, vid)
     assert r.get_json() == {"label": "speaker_2", "name": "ana", "person_id": ana["id"], "status": "confirmed",
-                            "score": None, "has_voice": False, "correction": t["correction"]}
+                            "score": None, "has_voice": False, "correction": t["correction"],
+                            "previous_saved_by": r.get_json()["previous_saved_by"]}
+    assert r.get_json()["previous_saved_by"]["username"] == "admin"
     assert t["correction"]["id"] == cid and t["correction"]["saved_by"]["username"] == "editor"
     assert [w["text"] for w in t["words"]] == ["eins", "zwei", "drei", "vier"]  # words untouched
     assert listed(admin_client, vid)["speaker_2"]["name"] == "ana"

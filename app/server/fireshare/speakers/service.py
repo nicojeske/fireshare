@@ -92,6 +92,13 @@ def speaker_views(video, labels):
     return views
 
 
+def persons_of_rows(video_id, labels):
+    """{label: person id} of the named Speaker rows among `labels`."""
+    rows = Speaker.query.filter(Speaker.video_id == video_id, Speaker.label.in_(labels),
+                                Speaker.person_id.isnot(None))
+    return {row.label: row.person_id for row in rows}
+
+
 def set_person(speaker, person):
     """Confirm (or change to) `person`, or clear with None. Writes no voice sample: Voice
     Profiles learn only at Mark reviewed (`learn`)."""

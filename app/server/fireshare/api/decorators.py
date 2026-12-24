@@ -95,23 +95,24 @@ def find_clip(video_id):
     return cache[video_id]
 
 
-def editable_clip(video_id):
-    """(video, None) when the current user may edit the Clip, else (None, error response):
-    404 for an unknown Clip, 403 without edit rights (edit_own on own uploads, edit_any)."""
+def _clip_if(video_id, allowed, message):
+    """(video, None) when `allowed(video)`, else (None, error response): 404 for an unknown
+    Clip, 403 with `message` otherwise."""
     video = find_clip(video_id)
     if video is None:
         return None, (jsonify(error='Clip not found.'), 404)
-    if not current_user.can_modify(video, 'edit'):
-        return None, (jsonify(error='You can only edit your own uploads.'), 403)
+    if not allowed(video):
+        return None, (jsonify(error=message), 403)
     return video, None
+
+
+def editable_clip(video_id):
+    """`_clip_if` the current user may edit the Clip (edit_own on own uploads, edit_any)."""
+    return _clip_if(video_id, lambda video: current_user.can_modify(video, 'edit'),
+                    'You can only edit your own uploads.')
 
 
 def reviewable_clip(video_id):
-    """(video, None) when the current user may review the Clip (`User.can_review`), else
-    (None, error response): 404 for an unknown Clip, 403 without the review right."""
-    video = find_clip(video_id)
-    if video is None:
-        return None, (jsonify(error='Clip not found.'), 404)
-    if not current_user.can_review(video):
-        return None, (jsonify(error='Your account may not review this clip.'), 403)
-    return video, None
+    """`_clip_if` the current user may review the Clip (`User.can_review`)."""
+    return _clip_if(video_id, lambda video: current_user.can_review(video),
+                    'Your account may not review this clip.')

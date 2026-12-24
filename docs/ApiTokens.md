@@ -374,9 +374,9 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | --- | --- |
 | `GET /api/clips/<id>/context` | the clip's Clip Context |
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
-| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null` |
+| `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
 | `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
-| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204) |
+| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204), see below |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
 | `PUT /api/clips/<id>/reviewing` | say that you have the clip open for review, see below |
@@ -424,11 +424,25 @@ Any other pairing is a `400`. A save can be refused with `409`, and then stores 
 * `"code": "correction_outdated"`: somebody saved, named a speaker or started a
   correction since. The body also has the fields above for the correction as it is now, so
   `saved_by` (`null` if that account is gone) and `saved_at` say who and when. Read the Clip
-  Context again and go on from there.
+  Context again and go on from there. `by_you` is `true` when the token's owner saved it
+  last (from another PC, say): don't tell them that they changed it themselves.
 * `"code": "correction_reset"`: the correction in `extends` no longer exists. It was
   reverted, or replaced by another one.
 
 A save without the `revision` key is never refused as outdated; the last one wins.
+
+The save that starts a correction (`"extends": null`) doesn't erase names by leaving them
+out: a speaker with words that `persons` says nothing about keeps the Person it has by then,
+also one somebody gave after you loaded the clip. Send `null` for a name your user cleared.
+When the server took names over, the answer has `"kept_persons": {"speaker_0": 3}`. Add them to
+what you send from then on: later saves are whole, so a label left out there is unnamed.
+
+A revert can say what it is based on, so that it can't delete what somebody else stored in the
+meantime: `DELETE /api/clips/<id>/correction?extends=<id>&revision=<n>` (`revision=null` for
+"I saw no correction"; `extends` is optional). If the correction there is now is another one or
+has another revision, the answer is the same `409` `correction_outdated` as for a save, and
+nothing is deleted. If there is no correction any more, it is `204`. Without `revision` a
+revert always deletes.
 
 Naming a speaker sets one label and is never refused as outdated. Take over the revision
 from its answer only if the `id` is yours and the `revision` is exactly one above yours.
@@ -484,6 +498,9 @@ Clips without a review state are not in it. `own` says that the owner uploaded t
 `reviewing` names who else is reviewing the clip now (see below), empty when nobody is.
 
 ### The review video
+
+Unlike the other routes here, this one takes an API token only: a browser session without
+one is `401`. In the browser, the uncut original of a clip takes edit rights.
 
 ```bash
 curl -OJ https://fireshare.example.com/api/clips/0a1b2c3d4e5f/review-video \

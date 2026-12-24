@@ -225,3 +225,114 @@ def test_corrections_from_before_the_update_get_a_revision(app, clip, admin_clie
     assert (base["id"], base["revision"]) == (cid, 1)
     assert len(texts(admin_client, clip)) == 4
     assert save_on(admin_client, clip, FIXED[:2], base).get_json()["revision"] == 2
+
+
+def test_an_outdated_refusal_says_whether_the_callers_own_account_saved_last(clip, admin_client, tim):
+    assert save_on(admin_client, clip, FIXED, None).status_code == 201
+    assert save_on(tim, clip, FIXED[:3], None).get_json()["by_you"] is False
+    assert save_on(admin_client, clip, FIXED[:3], None).get_json()["by_you"] is True
+
+
+def test_naming_into_a_correction_says_whose_save_it_wrote_over(clip, admin_client, tim, person):
+    ana = person("Ana")
+    assert save_on(admin_client, clip, FIXED, None).status_code == 201
+    first = confirm_speaker(tim, clip, "speaker_0", ana["id"]).get_json()
+    assert first["previous_saved_by"]["username"] == "admin"
+    # The last save is now the caller's own: nobody else to name.
+    assert confirm_speaker(tim, clip, "speaker_1", ana["id"]).get_json()["previous_saved_by"] is None
+
+
+def test_naming_without_a_correction_wrote_over_nobody(clip, admin_client, person):
+    answer = confirm_speaker(admin_client, clip, "speaker_0", person("Ana")["id"]).get_json()
+    assert answer["previous_saved_by"] is None
+
+
+# --- Revert to Scribe states what it is based on ----------------------------------------------
+
+def revert_on(client, vid, **query):
+    return client.delete(CORRECTION.format(vid), query_string=query)
+
+
+def test_an_outdated_revert_is_refused_like_a_save_and_deletes_nothing(clip, admin_client, tim):
+    base = save_on(admin_client, clip, FIXED, None).get_json()
+    theirs = save_on(tim, clip, FIXED[:3], base).get_json()
+    refused = revert_on(admin_client, clip, extends=base["id"], revision=base["revision"])
+    assert refused.status_code == 409
+    body = refused.get_json()
+    assert body.pop("error") and body.pop("code") == "correction_outdated" and body.pop("by_you") is False
+    assert body == theirs
+    assert transcript(admin_client, clip)["correction"] == theirs
+    assert revert_on(admin_client, clip, extends=theirs["id"], revision=theirs["revision"]).status_code == 204
+    assert transcript(admin_client, clip)["correction"] is None
+
+
+def test_a_revert_of_a_replaced_correction_is_refused_although_the_revision_matches(clip, admin_client, tim):
+    base = save_on(admin_client, clip, FIXED, None).get_json()
+    assert tim.delete(CORRECTION.format(clip)).status_code == 204
+    save_on(tim, clip, FIXED[:3], None)
+    assert revert_on(admin_client, clip, extends=base["id"], revision=base["revision"]).status_code == 409
+    assert revert_on(admin_client, clip, revision="null").status_code == 409
+    assert transcript(admin_client, clip)["correction"] is not None
+
+
+def test_a_revert_of_a_correction_already_gone_stays_204(clip, admin_client):
+    base = save_on(admin_client, clip, FIXED, None).get_json()
+    assert revert_on(admin_client, clip).status_code == 204
+    assert revert_on(admin_client, clip, extends=base["id"], revision=base["revision"]).status_code == 204
+
+
+@pytest.mark.parametrize("revision", ["", "one", "1.5", "-1"])
+def test_a_malformed_revert_revision_is_400_and_deletes_nothing(clip, admin_client, revision):
+    save_on(admin_client, clip, FIXED, None)
+    assert revert_on(admin_client, clip, revision=revision).status_code == 400
+    assert transcript(admin_client, clip)["correction"] is not None
+
+
+# --- a name given by someone else survives the first Correction -------------------------------
+
+def named(client, vid):
+    return {s["label"]: s["person_id"] for s in transcript_speakers(client, vid) if s["status"] == "confirmed"}
+
+
+def transcript_speakers(client, vid):
+    return client.get(CONTEXT.format(vid)).get_json()["transcript"]["speakers"]
+
+
+@pytest.mark.parametrize("revision_stated", [True, False], ids=["website", "older SteamReplay"])
+def test_a_name_given_before_the_first_save_is_kept(clip, admin_client, tim, person, revision_stated):
+    ana = person("Ana")
+    confirm_speaker(tim, clip, "speaker_0", ana["id"])  # after the saver loaded the Clip
+    body = {"extends": None, "words": FIXED, "persons": {}}
+    if revision_stated:
+        body["revision"] = None
+    answer = admin_client.put(CORRECTION.format(clip), json=body)
+    assert answer.status_code == 201
+    assert answer.get_json()["kept_persons"] == {"speaker_0": ana["id"]}
+    assert named(admin_client, clip) == {"speaker_0": ana["id"]}
+
+
+def test_a_name_given_after_the_first_save_is_written_into_it_and_the_next_save_is_refused(
+        clip, admin_client, tim, person):
+    ana = person("Ana")
+    base = save_on(admin_client, clip, FIXED, None).get_json()
+    assert "kept_persons" not in base
+    assert confirm_speaker(tim, clip, "speaker_0", ana["id"]).status_code == 200
+    assert save_on(admin_client, clip, FIXED[:3], base).status_code == 409
+    assert named(admin_client, clip) == {"speaker_0": ana["id"]}
+
+
+@pytest.mark.parametrize("sent", ["cleared", "changed"])
+def test_the_savers_own_clearing_or_change_of_a_name_wins(clip, admin_client, tim, person, sent):
+    ana, ben = person("Ana"), person("Ben")
+    confirm_speaker(tim, clip, "speaker_0", ana["id"])
+    theirs = None if sent == "cleared" else ben["id"]
+    answer = save_on(admin_client, clip, FIXED, None, {"speaker_0": theirs})
+    assert answer.status_code == 201 and "kept_persons" not in answer.get_json()
+    assert named(admin_client, clip) == ({} if theirs is None else {"speaker_0": theirs})
+
+
+def test_a_name_of_a_speaker_the_first_save_leaves_without_words_is_not_kept(clip, admin_client, tim, person):
+    confirm_speaker(tim, clip, "speaker_1", person("Ana")["id"])
+    only_first = [w for w in FIXED if w["speaker"] == "speaker_0"]
+    assert save_on(admin_client, clip, only_first, None).status_code == 201
+    assert [s["label"] for s in transcript_speakers(admin_client, clip)] == ["speaker_0"]
