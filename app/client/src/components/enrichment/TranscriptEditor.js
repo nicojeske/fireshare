@@ -462,7 +462,7 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
   const alsoHereChip = (display) =>
     alsoHere && (
       <Tooltip title={`${alsoHere} this clip too`}>
-        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: 'flex-start', bgcolor: '#4FC3F7', color: '#0B132B' }} />
+        <Chip size="small" label={alsoHere} data-testid="editor-reviewing" sx={{ display, minWidth: 0, alignSelf: { xs: 'flex-start', md: 'center' }, bgcolor: '#4FC3F7', color: '#0B132B' }} />
       </Tooltip>
     )
   const saveChip = ed.save.status === 'error' ? null : SAVE_LABEL[ed.save.status]
