@@ -16,7 +16,7 @@ const bodyText = { fontSize: 13, color: '#fff' }
 const STEP_COLOR = { done: 'success', failed: 'error', missing: 'default' }
 
 // Details tab: step status, Source Note, Speakers table and model/language info.
-// Speakers are read-only here: users with edit rights name them in the transcript editor.
+// Speakers are read-only here: reviewers name them in the transcript editor.
 const ClipContextDetails = ({ ctx, editing, videoId, onChanged }) => {
   const { speakers, canEdit } = editing
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupQueue, excerpt, FILTERS, neighbour } from './reviewQueue'
+import { groupQueue, excerpt, FILTERS, neighbour, REVIEW_PERMISSIONS } from './reviewQueue'
 
 const clip = (id, o = {}) => ({ video_id: id, title: id, held_at: '2026-01-01T10:00:00', uploader: { username: 'ann' }, saved_at: null, ...o })
 
@@ -28,7 +28,13 @@ describe('groupQueue', () => {
   })
 
   it('offers the chips from the chosen layout', () => {
-    expect(FILTERS.map((f) => f.key)).toEqual(['all', 'mine', 'started'])
+    expect(FILTERS.map((f) => f.label)).toEqual(['All I may review', 'My uploads', 'Started'])
+  })
+})
+
+describe('REVIEW_PERMISSIONS', () => {
+  it('offers the page to whoever may upload or edit clips', () => {
+    expect([...REVIEW_PERMISSIONS].sort()).toEqual(['edit_any', 'edit_own', 'upload'])
   })
 })
 
