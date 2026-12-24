@@ -11,6 +11,10 @@ GET    /api/clips/awaiting-review       The review page's list (any signed-in us
 Mark/Unmark need the review right (`User.can_review`): 401 anonymous, 403 otherwise,
 404 for an unknown Clip.
 
+GET    /api/clips/<video_id>/review-video   The video to review the Clip with (`video.review_file`
+       chooses the file), for those with the review right: ETag, ranges, If-Range. 404 {error}
+       when there is no file. Session or API token.
+
 POST   /api/clips/review-states   body {video_ids: [id, ...]} (1-500 strings, may be empty)
        -> 200 {token_queue: true, clips: [{video_id, scribe_status, review_state, has_correction}]}
        (`token_queue`: this server lets an API token read the queue) with `clips` in request
@@ -19,7 +23,9 @@ POST   /api/clips/review-states   body {video_ids: [id, ...]} (1-500 strings, ma
        without one. review_state: awaiting_review|reviewed|skipped, or null. 400 {error}
        on a malformed body. Session or API token (`accepts_api_token`).
 """
-from flask import Blueprint, jsonify, request
+import mimetypes
+
+from flask import Blueprint, jsonify, request, send_file
 from flask_login import current_user, login_required
 
 from .. import db
@@ -29,6 +35,7 @@ from ..corrections import Correction
 from ..enrichment.models import EnrichmentStep
 from ..models import Video
 from . import Review, service
+from .video import review_file
 
 review_api = Blueprint('review_api', __name__, url_prefix='/api/clips')
 
@@ -62,6 +69,22 @@ def unmark_reviewed(video_id):
         return error
     service.unmark_reviewed(video.video_id, current_user)
     return jsonify(service.section(video))
+
+
+@review_api.route('/<video_id>/review-video')
+@accepts_api_token
+@login_required
+def review_video(video_id):
+    video, error = reviewable_clip(video_id)
+    if error:
+        return error
+    path = review_file(video)
+    if path is None:
+        return jsonify(error='There is no video file for this clip.'), 404
+    # nginx passes /api/ through, Range and If-Range included, so Flask answers them.
+    response = send_file(path, mimetype=mimetypes.guess_type(path.name)[0] or 'video/mp4', conditional=True)
+    response.headers['Accept-Ranges'] = 'bytes'  # also on a whole answer, so a client knows it can resume
+    return response
 
 
 @review_api.route('/review-states', methods=['POST'])
