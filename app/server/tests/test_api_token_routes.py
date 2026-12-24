@@ -158,6 +158,8 @@ def test_the_token_route_list_is_explicit(app):
         ("/api/clips/<video_id>/reviewed", "PUT"),
         ("/api/clips/<video_id>/reviewed", "DELETE"),
         ("/api/clips/review-states", "POST"),
+        ("/api/clips/awaiting-review", "GET"),
+        ("/api/clips/<video_id>/review-video", "GET"),
         ("/api/voices/identify", "POST"),
     ])
 
@@ -172,7 +174,7 @@ def test_batch_returns_scribe_review_and_correction_per_reviewable_clip(enriched
     assert mark_reviewed_state == "reviewed"
     resp = client.post(BATCH, headers=editor, json={"video_ids": [a, b, "ghost"]})
     assert resp.status_code == 200
-    assert resp.get_json() == {"clips": [
+    assert resp.get_json() == {"token_queue": True, "clips": [
         {"video_id": a, "scribe_status": "done", "review_state": "awaiting_review", "has_correction": False},
         {"video_id": b, "scribe_status": "done", "review_state": "reviewed", "has_correction": True},
     ]}
@@ -203,7 +205,7 @@ def test_batch_rejects_a_malformed_body(admin_client, client):
         resp = admin_client.post(BATCH, json=body)
         assert resp.status_code == 400 and "error" in resp.get_json()
     assert client.post(BATCH, json={"video_ids": []}).status_code == 401
-    assert admin_client.post(BATCH, json={"video_ids": []}).get_json() == {"clips": []}
+    assert admin_client.post(BATCH, json={"video_ids": []}).get_json() == {"token_queue": True, "clips": []}
 
 
 def test_token_is_refused_on_skip_review(client, editor, clip, admin_client):

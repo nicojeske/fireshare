@@ -380,6 +380,8 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
 | `POST /api/clips/review-states` | review state of many clips, see below |
+| `GET /api/clips/awaiting-review` | the queue of clips awaiting review, see below |
+| `GET /api/clips/<id>/review-video` | the video to review a clip with, see below |
 | `POST /api/voices/identify` | which Person speaks in each audio excerpt, see below |
 
 On the clip routes the token needs its owner's right to review the clip, checked on
@@ -441,7 +443,7 @@ curl -X POST https://fireshare.example.com/api/clips/review-states \
 ```
 
 ```json
-{"clips": [
+{"token_queue": true, "clips": [
   {"video_id": "0a1b2c3d4e5f", "scribe_status": "done",
    "review_state": "awaiting_review", "has_correction": false}
 ]}
@@ -452,6 +454,50 @@ request order; unknown ids and clips the owner may not review are left out.
 `scribe_status` is `pending`, `running`, `done` or `failed`, or `null` for a clip
 with no scribe step. `review_state` is `awaiting_review`, `reviewed` or `skipped`,
 or `null` for a clip with no review state yet. A browser session may call it too.
+
+`token_queue` says that this server has the queue and the review video below for API
+tokens. It is there whatever the ids, also for `{"video_ids": []}`. A Fireshare without it
+has neither (and answers `401` to a token on the queue), so ask before calling them.
+
+### The queue of clips awaiting review
+
+```bash
+curl https://fireshare.example.com/api/clips/awaiting-review \
+  -H "Authorization: Bearer fsk_your_token_here"
+```
+
+```json
+[
+  {"video_id": "0a1b2c3d4e5f", "title": "Back door ambush", "game": "Hunt: Showdown",
+   "duration": 42.5, "uploader": {"username": "lukas", "display_name": null, "name": "lukas", "avatar_url": null},
+   "own": false, "held_at": "2026-12-20T19:00:00+00:00", "saved_by": null, "saved_at": null}
+]
+```
+
+The clips awaiting review that the token's owner may review, longest waiting first.
+Clips without a review state are not in it. `own` says that the owner uploaded the clip.
+`duration` is the length of the whole recording in seconds, also of a trimmed clip.
+`saved_by` and `saved_at` are the last save of a correction, `null` without one.
+
+### The review video
+
+```bash
+curl -OJ https://fireshare.example.com/api/clips/0a1b2c3d4e5f/review-video \
+  -H "Authorization: Bearer fsk_your_token_here"
+```
+
+Fireshare chooses the file, so that its second 0 is always second 0 of the transcript:
+
+* an untrimmed clip: the 720p copy, else the 1080p copy, else the 480p copy, else the original;
+* a trimmed clip: always the uncut original, because the copies are cut from the trim.
+
+The original comes in whatever format it was uploaded in; `Content-Type` says which. A clip
+with no such file is `404` `{"error": "There is no video file for this clip."}`.
+
+The answer has an `ETag`, which changes when the served file does: a new copy, a new trim.
+An interrupted download goes on with `Range: bytes=<have>-` and `If-Range: <etag>`: `206`
+with the rest, or `200` with the whole new file if the served one is another by now.
+`If-None-Match: <etag>` is answered `304` while a cached file is still current.
 
 ### Identifying voices
 
