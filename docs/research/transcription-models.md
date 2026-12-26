@@ -4,9 +4,32 @@ Researched 2026-12-26. Follows [transcription-diarization](https://github.com/ni
 
 Tags: **[independent]** third-party benchmark, **[vendor]** self-reported, **[derived]** my own inference or arithmetic, **[unverified]** seen only second-hand or not confirmed.
 
-## Verdict
+## Test result (2026-12-26)
 
-**Probably yes: test MAI-Transcribe-2.5 first.** No benchmark covers German friends shouting over game sound, so nothing is proven on audio like ours. But on the nearest proxy, German conversation with both speakers mixed into one track, Scribe v3 is far behind three models our bake-off did not include:
+**Do not switch yet. Nemotron is out; MAI-Transcribe-2.5 against Scribe v3 is undecided.** The large lead MAI has in the benchmark below did not show up on our clips.
+
+10 clips, 753 scored reference words, 3 runs each through OpenRouter with `data_collection: deny`, German, production's keyterms. Total cost about $0.11.
+
+| Model | WER | Range | WER ignoring word order | Dropped words | Invented words | Speaker count off by |
+|---|---|---|---|---|---|---|
+| Scribe v3, direct API (2 runs of 2026-12-16; the references were seeded from the first) | 10.7% | 10.2 to 11.2 | 10.2% | 25.5 | 8.5 | 0.90 |
+| Scribe v3 via OpenRouter | 14.1% | 13.1 to 15.3 | 11.9% | 18.3 | 32.3 | 0.60 |
+| MAI-Transcribe-2.5 | 18.3% | 17.9 to 18.6 | 14.3% | 20.3 | 46.7 | 0.40 |
+| Nemotron 3.5 Transcribe (Morph) | 38.1% | 37.3 to 38.6 | 27.4% | 47.7 | 96.0 | 0.20 |
+
+Scoring unifies spoken short forms, keeps each Speaker's sentence whole and collapses repetition loops. Word counts are per run. Speaker counts cover only 5 clips.
+
+- **The references cannot settle MAI against Scribe.** They started as Scribe output. Where two *Scribe* runs differ (the seed and one OpenRouter run), the reference sides with the seed 34 to 10. Where MAI and the OpenRouter Scribe run differ (79 spots), it sides with Scribe 41 to 29. So the bias is at least as large as the gap being measured.
+- **The references miss speech.** 33 words are absent from them although two different models hear them in every run. Some "invented" words are therefore real.
+- **Nemotron's gap is too large for that bias**, even ignoring word order. It counts speakers best, but breaks crosstalk into fragments (73 segments in one 37 s clip).
+- The "ha, ha" loop appeared in both direct Scribe runs, 3 of 30 Nemotron replies, and none of the 60 replies from MAI and from Scribe via OpenRouter.
+- MAI details: it rejected 3 of our 10 Opus files as malformed (FLAC works), masks swearing unless `provider.options.azure.profanityFilterMode` is `None`, and returns no word confidence, so the unsure-word flags would be lost.
+
+Next: a blind check of those 79 spots by ear, with the model names hidden. That decides between MAI and Scribe.
+
+## Verdict before the test
+
+**Test MAI-Transcribe-2.5 first.** No benchmark covers German friends shouting over game sound, so nothing is proven on audio like ours. But on the nearest proxy, German conversation with both speakers mixed into one track, Scribe v3 is far behind three models our bake-off did not include:
 
 | [DAIS-2](https://research.withdavid.ai/blog/dais), German **[independent]** | WER, each speaker separate | cpWER, mixed into one track |
 |---|---|---|
