@@ -6,12 +6,18 @@ Tags: **[independent]** third-party benchmark, **[vendor]** self-reported, **[de
 
 ## Verdict
 
-**Possibly, and it is worth a test. Nothing is proven better on audio like ours.** No benchmark covers German friends shouting over game sound. On the nearest proxies, two models that came out after our bake-off beat Scribe v3:
+**Probably yes: test MAI-Transcribe-2.5 first.** No benchmark covers German friends shouting over game sound, so nothing is proven on audio like ours. But on the nearest proxy, German conversation with both speakers mixed into one track, Scribe v3 is far behind three models our bake-off did not include:
 
-- **MAI-Transcribe-2.5** (Microsoft) has a lower German conversational error rate (5.2% vs 8.5%) and fewer speaker errors on a single-microphone meeting set.
-- **Nemotron 3.5 Transcribe** (NVIDIA, open weights) is clearly ahead on speaker attribution, but slightly behind on German words.
+| [DAIS-2](https://research.withdavid.ai/blog/dais), German **[independent]** | WER, each speaker separate | cpWER, mixed into one track |
+|---|---|---|
+| **MAI-Transcribe-2.5** (Microsoft) | 5.22 | **6.15** |
+| Voxtral Small Transcribe 3.1 (Mistral) | 5.96 | 7.85 |
+| Nemotron 3.5 Transcribe (NVIDIA, open weights) | 9.99 | 11.88 |
+| Scribe v3 (current) | 8.47 | 15.76 |
 
-Expect modest gains at best. Shouted lines under crosstalk stay hard for everything: on English single-mic meetings, even the best API puts 17% of words under the wrong speaker.
+cpWER also counts a word as wrong when it is given to the wrong speaker. Scribe's error nearly doubles once the voices share a track; the others barely move. The mixed-track values come from the data embedded in the page (`metric: cpwer, channel: mono, language: de`), read 2026-12-26.
+
+The data has two speakers and no game noise, so the gain on our clips may be smaller. Shouted crosstalk stays hard for everything: on English single-mic meetings, even the best API puts 17% of words under the wrong speaker.
 
 Also check now, independent of any switch: ElevenLabs [trains on non-Enterprise data by default](https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models) unless "Improve the models for everyone" is switched off. The page does not say how API traffic is treated, so look at the toggle on the account that owns the production key.
 
@@ -19,15 +25,16 @@ Also check now, independent of any switch: ElevenLabs [trains on non-Enterprise 
 
 | # | Candidate | Why it might fix our failures | Main uncertainty |
 |---|---|---|---|
-| 1 | **MAI-Transcribe-2.5** | Best German conversational WER found; better than Scribe v3 on overlap-heavy meetings; speakers, word times, keyterms, all on OpenRouter | German figure is from two-speaker audio; Azure returns speaker *segments*, so behaviour under crosstalk is open |
-| 2 | **Nemotron 3.5 Transcribe** | Best speaker attribution by a wide margin (our "too few speakers"); takes context terms | German words worse than MAI (10.0% vs 8.5% Scribe v3); documented speaker tags only go to 4 |
+| 1 | **MAI-Transcribe-2.5** | Best German conversational WER found, separate and mixed; better than Scribe v3 on overlap-heavy meetings; speakers, word times, keyterms, all on OpenRouter | German figures are from two-speaker audio without game noise; Azure returns speaker *segments*, so behaviour under crosstalk is open |
+| 2 | **Nemotron 3.5 Transcribe** | Best speaker attribution by a wide margin (our "too few speakers"); takes context terms | On separate channels its German words are worse than Scribe's (10.0% vs 8.5%), on the mixed track better (11.9% vs 15.8% cpWER); documented speaker tags only go to 4 |
 | 3 | **Scribe v3 + Gemini 3.8 Flash as corrector**, audio attached, only on flagged spans | Fixes slang and names with context; Gemini already receives every clip, so no new recipient | An LLM can write plausible German that nobody said, which is our worst failure |
 | 4 | **Disagreement voting**: Scribe v3 + MAI + Nemotron | Independent errors can outvote a single wrong guess; disagreement flags errors that logprob misses | Untested **[derived]**; voting can raise plain WER |
-| 5 | **Voxtral Small Transcribe 3.1** (text only) | Second-tier German WER (6.0%), context biasing | Cannot return word times with speakers, so it only serves as a voter or a ceiling check |
+| 5 | **Voxtral Small Transcribe 3.1** (text only) | Second-best German on the mixed track (7.9% cpWER), context biasing | Cannot return word times with speakers, so it only serves as a voter or a ceiling check |
 
 ### 1. MAI-Transcribe-2.5
 
-- German WER on [David AI's DAIS-2 scoreboard](https://research.withdavid.ai/blog/dais) **[independent]**: MAI-2.5 **5.22%**, Voxtral Small 3.1 5.96, Scribe v2 8.21, Scribe v3 8.47, Nemotron 9.99, Gemini Transcribe 1 10.03, AssemblyAI STT-3.7 12.45, Whisper large-v3 21.04. The older v1 board ([mirror](https://benchlm.ai/voice-benchmarks/dai-asr-i18n)) agrees on the gap: MAI-2.5 4.64, Scribe v3 7.68. The data is unscripted two-person conversation recorded on separate microphones. Easier than ours.
+- German WER on [David AI's DAIS-2 scoreboard](https://research.withdavid.ai/blog/dais) **[independent]**: MAI-2.5 **5.22%**, Voxtral Small 3.1 5.96, Scribe v2 8.21, Scribe v3 8.47, Nemotron 9.99, Gemini Transcribe 1 10.03, AssemblyAI STT-3.7 12.45, Whisper large-v3 21.04. The older v1 board ([mirror](https://benchlm.ai/voice-benchmarks/dai-asr-i18n)) agrees on the gap: MAI-2.5 4.64, Scribe v3 7.68. The data is unscripted two-person conversation recorded on separate microphones. The headline WER is measured on separated channels. Easier than ours.
+- Same benchmark, German diarization error on the combined track: Nemotron 15.3%, MAI-2.5 18.6%, Scribe v3 19.7%. In conversations with at least 20% overlap: 17.8, 24.3, 26.3. So MAI's lead over Scribe is mostly in the words, Nemotron's in the speakers.
 - [Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming#diarization) **[independent, English]**, word diarization error on NOTSOFAR-1 (meetings on one shared mic): MAI-2.5 21.5%, Scribe v3 29.4%. Over the whole diarization index they are level (10.1 vs 10.4%). Word error index: [Scribe v3 1.87%, MAI-2.5 1.88%](https://artificialanalysis.ai/speech-to-text/non-streaming), a tie.
 - [Azure docs](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe): German, diarization, word timestamps, up to 10,000 bias words, "noise robustness" including overlapping speech **[vendor]**. Diarized requests have a shorter length limit than undiarized ones (irrelevant at 3 minutes).
 - [OpenRouter](https://openrouter.ai/microsoft/mai-transcribe-2.5/api) exposes `diarize`, word timestamps and `keyterms` for it, $0.10/h.
@@ -130,6 +137,6 @@ The 10 references hold 299 s of audio and about 790 words. At 10% WER that is ab
 
 ## Limits of this research
 
-- No source covers German plus game sound. The German figures are two-speaker separate-mic conversation; the overlap figures are English meetings.
-- It is unclear from the DAIS pages whether the headline WER uses separate or combined channels.
+- No source covers German plus game sound. The German figures are two-speaker conversation, recorded on separate mics and in part mixed down; the overlap figures are English meetings.
+- The DAIS mixed-track cpWER is not shown split by overlap for German, so the lead under heavy crosstalk is not measured.
 - Not verified: keyterm effect in German for MAI and Nemotron; how MAI assigns speakers to overlapped words; Azure and Morph data tiers on OpenRouter; Gemini Transcribe 1 price; Qwen German support; current Deepgram, Gladia and Google Chirp 3 German diarization (dropped on benchmark results, not checked in depth).
