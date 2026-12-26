@@ -9,13 +9,21 @@ def steps_section(video):
                      'prompt_version': r.prompt_version, 'lore_hash': r.lore_hash,
                      'transcript_hash': r.transcript_hash,
                      'finished_at': iso(r.finished_at),
-                     'error': r.last_error if r.status == FAILED else None}
+                     'error': r.last_error if r.status == FAILED else None,
+                     'warning': _warning(r)}
             for r in EnrichmentStep.query.filter_by(video_id=video.video_id)}
 
 
+def _warning(row):
+    """What a done step had to leave out, or None."""
+    if row.step == 'scribe' and row.status == DONE and (row.output or {}).get('scribe_error'):
+        return f"No laughter and no unsure words: {row.output['scribe_error']}"
+    return None
+
+
 def transcript_section(video):
-    """The effective Transcript (the Correction if there is one, else Scribe's); each Speaker
-    is confirmed, suggested or anonymous. A word Scribe was unsure about, and nobody has
+    """The effective Transcript (the Correction if there is one, else the transcribed one); each Speaker
+    is confirmed, suggested or anonymous. A word the transcription was unsure about, and nobody has
     touched since, carries `unsure: true`. `correction` is the Correction's
     {id, revision, created_at, saved_by, saved_at}, or None."""
     from ..corrections.service import effective_transcript, get, meta

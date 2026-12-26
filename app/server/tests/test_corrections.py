@@ -113,15 +113,29 @@ def test_starting_a_correction_when_one_exists_overwrites_it(enriched, admin_cli
     assert texts(admin_client, vid) == ["eins", "zwei"]
 
 
-def test_touched_words_never_show_as_unsure(enriched, admin_client):
-    doubtful = [{**w, "logprob": -2.0} for w in TWO]
-    vid = enriched("a", doubtful, {})
+def test_touched_words_never_show_as_unsure(app, enriched, admin_client):
+    from fireshare import db
+    from fireshare.enrichment.models import EnrichmentStep
+    vid = enriched("a", TWO, {})
+    with app.app_context():  # as Scribe alone wrote it, before MAI
+        row = EnrichmentStep.query.filter_by(video_id=vid, step="scribe").one()
+        row.output = {**row.output, "words": [{**w, "logprob": -2.0} for w in row.output["words"]]}
+        db.session.commit()
     assert all(w.get("unsure") for w in transcript(admin_client, vid)["words"])
     # "eins" untouched (keeps its logprob), "zwei" edited, "drei"/"vier" dropped, "elf" inserted
     save(admin_client, vid, [word("eins", 0.0, 1.0, "speaker_0", logprob=-2.0), word("zwo", 1.0, 2.0, "speaker_0"),
                              word("elf", 2.0, 3.0, "speaker_1")])
     assert [(w["text"], bool(w.get("unsure"))) for w in transcript(admin_client, vid)["words"]] == [
         ("eins", True), ("zwo", False), ("elf", False)]
+
+
+def test_a_correction_keeps_the_unsure_mark_of_untouched_words_only(enriched, admin_client, scribe_client):
+    scribe_client.scribe = {"text": "", "words": []}  # Scribe heard none of it
+    vid = enriched("a", TWO, {})
+    assert all(w.get("unsure") for w in transcript(admin_client, vid)["words"])
+    save(admin_client, vid, [word("eins", 0.0, 1.0, "speaker_0", unsure=True), word("zwo", 1.0, 2.0, "speaker_0"),
+                             word("elf", 2.0, 3.0, "speaker_1", unsure=False)])
+    assert [("unsure" in w) for w in transcript(admin_client, vid)["words"]] == [True, False, False]
 
 
 def test_clip_context_keeps_the_correction_while_scribe_reruns(app, enriched, admin_client, scribe_client):

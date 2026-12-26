@@ -165,7 +165,7 @@ def force_rerun_scribe(video_id, user):
 
 def renormalise_scribe():
     """Rebuild every done scribe output from its stored raw reply, so old Transcripts gain
-    fields `normalise` learned later (word confidence). No provider call; Speakers keep
+    what `normalise` learned later. No provider call; Speakers keep
     their labels, and a Correction is never touched (only Scribe's original is rewritten). Clips without a usable raw reply are left alone. Returns how many changed."""
     import json
     from . import storage

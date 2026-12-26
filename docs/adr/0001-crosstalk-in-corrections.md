@@ -1,5 +1,7 @@
 # Corrections may contain Crosstalk
 
+_Since [ADR 0002](0002-two-speech-models.md) the machine's Transcript can contain Crosstalk too._
+
 Scribe never outputs overlapping words, and the timeline editor used to keep every word clear of every other. Friends talk over each other all the time, though, so a Correction may now hold Crosstalk: words of different Speakers that overlap in time. One Speaker's own words still never overlap, and every edit that would make them overlap (drawing, retiming, moving to another Speaker, merging) is refused or stops at the neighbour. The server enforces the same rule on every Correction save, since API tokens can save Corrections too. Typing extra words into a word never makes Crosstalk: it only comes from placing words on the timeline on purpose.
 
 ## Consequences

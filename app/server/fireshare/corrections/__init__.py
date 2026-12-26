@@ -3,11 +3,11 @@
 At most one `correction` row per Clip. Its `id` is a fresh random hex string each time a
 Correction is started, so one that was deleted and started again is a different
 Correction (an integer key could be reused by SQLite). `words` is the full word list in
-the shape of Scribe's normalised output (`text`, `start`, `end`, `speaker`, and `logprob`
-only on words nobody touched); `persons` maps each Speaker label to a person id or None.
+the shape of the scribe step's output (`text`, `start`, `end`, `speaker`, and `unsure` or
+`logprob` only on words nobody touched); `persons` maps each Speaker label to a person id or None.
 `revision` starts at 1 and goes up with every save and every naming written into the row, so
 a save can say which state it is based on.
-Scribe's own output in the `scribe` step stays unchanged next to it (see `service`).
+The transcribed original in the `scribe` step stays unchanged next to it (see `service`).
 """
 import uuid
 

@@ -376,7 +376,7 @@ other. Send it the same way (`Authorization: Bearer fsk_...`).
 | `GET /api/clips/<id>/speakers` | `{speakers, persons}`: the speakers with Person suggestions, and the Persons to pick from |
 | `PUT /api/clips/<id>/speakers/<label>` | set a speaker's Person: `{"person_id": int \| null}`; the answer's `correction` is the correction it wrote into, or `null`; `previous_saved_by` is who had saved that one last, if not the token's owner, else `null` |
 | `PUT /api/clips/<id>/correction` | save a correction: `{"extends": id \| null, "revision": int \| null, "words": [...], "persons": {...}}`, see below |
-| `DELETE /api/clips/<id>/correction` | revert to the Scribe transcript (204), see below |
+| `DELETE /api/clips/<id>/correction` | revert to the automatic transcript (204), see below |
 | `PUT /api/clips/<id>/reviewed` | mark reviewed |
 | `DELETE /api/clips/<id>/reviewed` | unmark reviewed |
 | `PUT /api/clips/<id>/reviewing` | say that you have the clip open for review, see below |
@@ -417,7 +417,10 @@ stored in the meantime:
 | Based on | Send |
 | --- | --- |
 | a correction | `"extends": "<its id>", "revision": <its revision>` |
-| the Scribe transcript, no correction yet | `"extends": null, "revision": null` |
+| the automatic transcript, no correction yet | `"extends": null, "revision": null` |
+
+A word is `{"text", "start", "end", "speaker"}`. Send back `logprob` and `unsure` as the Clip
+Context gave them, but only on words nobody has touched.
 
 Any other pairing is a `400`. A save can be refused with `409`, and then stores nothing:
 

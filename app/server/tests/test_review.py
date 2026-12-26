@@ -79,7 +79,6 @@ def test_a_failed_scribe_gives_no_review_state_until_retried(app, upload_clip, e
 def test_clips_that_existed_before_the_gate_are_never_held(app, upload_clip, scribe_client, admin_client,
                                                           gemini_client, monkeypatch):
     vid = upload_clip("old")  # Enrichment off: the clip came in before any gate
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
     scribe_client.reply = {"language_code": "deu", "words": TWO}
     assert admin_client.post("/api/admin/enrichment/backfill").status_code == 200

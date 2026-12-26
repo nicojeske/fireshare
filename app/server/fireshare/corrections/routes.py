@@ -2,7 +2,8 @@
 
 PUT    /api/clips/<video_id>/correction
        body {extends: <correction id> | null, revision?: int | null, words: [word], persons: {label: person_id | null}}
-       A word is {text, start, end, speaker, logprob?}; send `logprob` only on untouched words.
+       A word is {text, start, end, speaker, logprob?, unsure?}; send `logprob` and `unsure`
+       only on untouched words.
        `extends: null` starts a Correction (201); if one exists already it is overwritten
        (last write wins, 200). `extends: <id>` overwrites that Correction (200), or, when it
        no longer exists (reverted, or replaced by a newer one), is refused with

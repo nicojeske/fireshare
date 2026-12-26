@@ -1,10 +1,14 @@
-"""scribe: ElevenLabs Scribe v3 speech-to-text -> Transcript (Speakers, turns, words, laughter).
+"""scribe: speech-to-text -> Transcript (Speakers, turns, words, laughter).
 
-Seams: `assemble_keyterms` (what Scribe is told to expect), `normalise` (raw reply ->
-our schema), and `ScribeClient.transcribe` (the HTTP call; tests swap `ADAPTER.client`).
-All times are source seconds. Scribe's own name inference is never requested and any
-`speaker_names` in a reply are dropped.
+Two models hear every Clip, both through OpenRouter: MAI-Transcribe-2.5 writes the words and
+Speakers; Scribe v3 adds what MAI does not return, laughter and a second opinion that marks
+unsure words. The step keeps the name it had when Scribe did all of it.
+
+Seams: `assemble_keyterms` (what the models are told to expect), `normalise` (raw replies ->
+our schema), and `OpenRouterClient.transcribe` (the HTTP call; tests swap `ADAPTER.client`).
+All times are source seconds. A model's own guesses at Speaker names are dropped.
 """
+import base64
 import os
 import re
 import subprocess
@@ -14,7 +18,7 @@ from pathlib import Path
 
 import requests
 
-from ... import db
+from ... import db, logger
 from ...models import VideoGameLink
 from ...review import service as review
 from ...speakers.overlap import speaker_spans
@@ -24,13 +28,20 @@ from ..models import EnrichmentStep
 from ..providers import Adapter
 from ..registry import register_step
 
-API_URL = 'https://api.elevenlabs.io/v1/speech-to-text'
-MODEL_ID = 'scribe_v3'
+API_URL = 'https://openrouter.ai/api/v1/audio/transcriptions'
+MAI = 'microsoft/mai-transcribe-2.5'
+SCRIBE = 'elevenlabs/scribe-v3'
+# Model -> (the only provider allowed to serve it, that provider's options).
+PROVIDERS = {
+    MAI: ('azure', {'profanityFilterMode': 'None'}),  # the default masks swearing as ****
+    SCRIBE: ('elevenlabs', {'secondary_language_codes': ['en'], 'tag_audio_events': True}),
+}
+SCRIBE_TRIES = 2  # a Clip without Scribe's reply is still transcribed, so it gets no step retry
 
 # ElevenLabs API reference for `keyterms` (speech-to-text convert): at most 1000 terms,
 # each at most 50 characters and at most 5 words, none containing < > { } [ ] \ .
 # The page states these for the endpoint, not per model, so they are the limits assumed
-# for Scribe v3. Change here if the provider says otherwise.
+# for Scribe v3 (MAI took the same lists in our tests). Change here if the provider says otherwise.
 MAX_KEYTERMS = 1000
 MAX_KEYTERM_CHARS = 50
 MAX_KEYTERM_WORDS = 5
@@ -39,13 +50,17 @@ _FORBIDDEN = re.compile(r'[<>{}\[\]\\]')
 _LAUGH = ('lach', 'laugh')  # "(lacht)", "(laughter)"
 UNKNOWN_SPEAKER = 'speaker_unknown'
 TURN_GAP_S = 2.0  # a pause this long within one Speaker starts a new turn
-# A word whose logprob is below this is shown as unsure. In the Scribe A/B test (10
-# hand-corrected clips, tools/scribe_ab) it caught 32 of 55 wrong words and flagged
-# 19 of 670 correct ones.
-UNSURE_LOGPROB = -0.5
+SENTENCE_GAP_S = 0.8  # a pause this long ends a sentence even without a full stop
+UNSURE_LOGPROB = -0.5  # Transcripts from Scribe alone: a word below this is shown as unsure
+ALIGN_WORDS = 500  # words compared at a time
+CONFIDENT = 0.6  # Scribe's `confidence` through OpenRouter is exp(logprob): the same threshold
 
 
 def is_unsure(word):
+    """Marked `unsure` (MAI and Scribe disagree) or, in a Transcript from Scribe alone, a low
+    `logprob`."""
+    if word.get('unsure') is True:
+        return True
     lp = word.get('logprob')
     return isinstance(lp, (int, float)) and lp < UNSURE_LOGPROB
 
@@ -91,10 +106,147 @@ def assemble_keyterms(lore_terms, person_names, game_title):
     return out[:MAX_KEYTERMS]
 
 
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _transcript(words, laughter, language):
+    words = sorted(words, key=lambda w: w['start'])
+    return {'language': language if isinstance(language, str) else None,
+            'speakers': sorted({w['speaker'] for w in words}),
+            'turns': group_turns(words), 'words': words, 'laughter': laughter}
+
+
+def _reply_words(raw, model):
+    """The timed word entries of an OpenRouter reply, by start. ValueError when it is not a
+    transcription; no speech is a valid empty list."""
+    if not isinstance(raw, dict) or not (isinstance(raw.get('words'), list) or isinstance(raw.get('text'), str)):
+        raise ValueError(f'{model} reply is not a transcription')
+    entries = raw.get('words') or []
+    if not entries and (raw.get('text') or '').strip():
+        raise ValueError(f'{model} reply has text but no words')
+    if not all(isinstance(w, dict) for w in entries):
+        raise ValueError(f'{model} reply has a malformed word entry')
+    return sorted((w for w in entries if isinstance(w.get('word'), str) and w['word'].strip()
+                   and _number(w.get('start')) and _number(w.get('end'))), key=lambda w: w['start'])
+
+
+def _mai_words(raw):
+    return [{'text': w['word'].strip(), 'start': round(w['start'], 3), 'end': round(max(w['start'], w['end']), 3),
+             'speaker': UNKNOWN_SPEAKER if w.get('speaker') is None else f"speaker_{w['speaker']}"}
+            for w in _reply_words(raw, 'MAI')]
+
+
+def _scribe_words(raw):
+    """(spoken words, laughter) of Scribe's reply. Audio events come between the words, as
+    text like "[lacht]"."""
+    words, laughter = [], []
+    for w in _reply_words(raw, 'Scribe'):
+        text = w['word'].strip()
+        if w.get('type') == 'audio_event' or re.fullmatch(r'\[.*\]|\(.*\)', text):
+            if any(k in text.lower() for k in _LAUGH):
+                laughter.append({'start': round(w['start'], 3), 'end': round(w['end'], 3)})
+        else:
+            words.append({'text': text, 'start': w['start'], 'confidence': w.get('confidence')})
+    return words, laughter
+
+
+def join_sentences(words):
+    """Keep sentences whole under Crosstalk. MAI never overlaps words: when two people talk at
+    once it alternates between them word by word, which would make every word its own turn. A
+    word that another Speaker interrupts mid-sentence is held until its Speaker's next word, so
+    the sentence stays one turn and overlaps the other one. `words` are sorted by start."""
+    starts = [w['start'] for w in words]
+    held, latest = {}, {}
+    for i, w in enumerate(words):
+        j = latest.get(w['speaker'])
+        latest[w['speaker']] = i
+        if j is None:
+            continue
+        prev = words[j]
+        if (0 < w['start'] - prev['end'] <= SENTENCE_GAP_S and prev['text'][-1] not in '.!?'
+                and any(u['speaker'] != w['speaker'] and u['end'] <= w['start']
+                        for u in words[bisect_left(starts, prev['end']):i])):
+            held[j] = w['start']
+    return [{**w, 'end': held[i]} if i in held else w for i, w in enumerate(words)]
+
+
+# Spellings of one spoken word, so that only words heard differently count as different.
+_SPOKEN = {'is': 'ist', 'nich': 'nicht', 'nix': 'nichts', 'n': 'ein', 'ne': 'eine', 'nen': 'einen',
+           'grade': 'gerade', 'zwo': 'zwei', 'ok': 'okay', 's': 'es', 'wollt': 'wollte', 'hab': 'habe', 'ey': 'hey',
+           **{str(i): t for i, t in enumerate(('null', 'eins', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben',
+                                               'acht', 'neun', 'zehn', 'elf', 'zwölf'))}}
+
+
+def _heard(text):
+    """A word reduced to what was heard: no case, punctuation or stretched letters ("ahhh")."""
+    t = re.sub(r'([^\W\d])\1{2,}', r'\1', re.sub(r'[\W_]+', '', text.lower()))
+    return _SPOKEN.get(t, t)
+
+
+def _align(mine, theirs):
+    """Minimal edit alignment of two word lists: for each of `mine` the index in `theirs` it
+    stands against, or None where `theirs` has no word."""
+    cost = [list(range(len(theirs) + 1))]
+    for i, a in enumerate(mine, 1):
+        above, row = cost[-1], [i]
+        for j, b in enumerate(theirs, 1):
+            row.append(min(above[j - 1] + (a != b), above[j] + 1, row[j - 1] + 1))
+        cost.append(row)
+    out, i, j = [None] * len(mine), len(mine), len(theirs)
+    while i:
+        if j and cost[i][j] == cost[i - 1][j - 1] + (mine[i - 1] != theirs[j - 1]):
+            i, j = i - 1, j - 1
+            out[i] = j
+        elif cost[i][j] == cost[i - 1][j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    return out
+
+
+def mark_unsure(words, scribe_words):
+    """Mark each word unsure where Scribe heard nothing, or another word and was sure of it.
+    Both lists are sorted by start. On 10 blind-checked Clips (3 runs each, tools/scribe_ab) this
+    marked 13% of the words and 66% of the wrong ones; 55% of the marks were on wrong words."""
+    mine = [(i, t) for i, w in enumerate(words) if (t := _heard(w['text']))]
+    theirs = [(w, t) for w in scribe_words if (t := _heard(w['text']))]
+    starts = [w['start'] for w, _ in theirs]
+    unsure, done = set(), 0
+    for k in range(0, len(mine), ALIGN_WORDS):  # in blocks: the alignment is quadratic
+        block, rest = mine[k:k + ALIGN_WORDS], mine[k + ALIGN_WORDS:]
+        end = bisect_left(starts, words[rest[0][0]]['start'], done) if rest else len(theirs)
+        other, done = theirs[done:end], end
+        for (i, heard), j in zip(block, _align([t for _, t in block], [t for _, t in other])):
+            if j is None or (other[j][1] != heard and _number(other[j][0]['confidence'])
+                             and other[j][0]['confidence'] >= CONFIDENT):
+                unsure.add(i)
+    return [{**w, 'unsure': True} if i in unsure else w for i, w in enumerate(words)]
+
+
 def normalise(raw):
-    """Scribe v3 reply -> {language, speakers, turns, words, laughter}; a word keeps Scribe's
-    `logprob` (its confidence) when the reply has one. Raises ValueError
-    on a reply that is not a transcription at all. No speech is a valid empty result."""
+    """Stored raw reply -> {language, speakers, turns, words, laughter}. `raw` is
+    {'mai': reply, 'scribe': reply or None, 'scribe_error': why it is None}, or the Scribe reply
+    alone from before MAI. ValueError when there is no usable Transcript in it; no speech is a
+    valid empty result. Without Scribe's half the Transcript has no language, laughter or
+    unsure marks, and `scribe_error` says why."""
+    if not isinstance(raw, dict) or 'mai' not in raw:
+        return _normalise_scribe_only(raw)
+    words, laughter, language, error = _mai_words(raw['mai']), [], None, raw.get('scribe_error')
+    if not error:
+        try:
+            scribe_words, laughter = _scribe_words(raw.get('scribe'))
+            words = mark_unsure(words, scribe_words)
+            language = raw['scribe'].get('language')  # MAI calls some German Clips English
+        except ValueError as e:
+            error = str(e)
+    out = _transcript(join_sentences(words), laughter, language)
+    return {**out, 'scribe_error': error} if error else out
+
+
+def _normalise_scribe_only(raw):
+    """A Scribe v3 reply from ElevenLabs' own API, as stored before MAI; a word keeps Scribe's
+    `logprob` (its confidence) when the reply has one."""
     if not isinstance(raw, dict) or not isinstance(raw.get('words'), list):
         raise ValueError('Scribe reply has no words list')
     words, laughter = [], []
@@ -116,33 +268,30 @@ def normalise(raw):
             if isinstance(w.get('logprob'), (int, float)):
                 word['logprob'] = round(w['logprob'], 3)
             words.append(word)
-    words.sort(key=lambda w: w['start'])
-    turns = group_turns(words)
-    language = raw.get('language_code')
-    return {'language': language if isinstance(language, str) else None,
-            'speakers': sorted({w['speaker'] for w in words}),
-            'turns': turns, 'words': words, 'laughter': laughter}
+    return _transcript(words, laughter, raw.get('language_code'))
 
 
-class ScribeClient:
-    def transcribe(self, audio_path, keyterms):
-        form = [('model_id', MODEL_ID), ('language_code', 'de'), ('secondary_language_codes', 'en'),
-                ('diarize', 'true'), ('tag_audio_events', 'true'), ('timestamps_granularity', 'word')]
-        form += [('keyterms', t) for t in keyterms]
-        with open(audio_path, 'rb') as f:
-            resp = requests.post(API_URL, headers={'xi-api-key': os.getenv('ELEVENLABS_API_KEY', '')},
-                                 data=form, files={'file': (Path(audio_path).name, f, 'audio/ogg')},
-                                 timeout=600)
+class OpenRouterClient:
+    def transcribe(self, model, audio_path, keyterms):
+        provider, options = PROVIDERS[model]
+        path = Path(audio_path)
+        body = {'model': model, 'language': 'de', 'diarize': True, 'response_format': 'verbose_json',
+                'timestamp_granularities': ['word'], 'keyterms': keyterms,
+                'input_audio': {'data': base64.b64encode(path.read_bytes()).decode(), 'format': path.suffix[1:]},
+                'provider': {'only': [provider], 'data_collection': 'deny', 'zdr': True,
+                             'options': {provider: options}}}
+        resp = requests.post(API_URL, headers={'Authorization': f'Bearer {os.getenv("OPENROUTER_API_KEY", "")}'},
+                             json=body, timeout=600)
         if resp.status_code != 200:
-            raise RuntimeError(f'Scribe HTTP {resp.status_code}: {resp.text[:200]}')
+            raise RuntimeError(f'OpenRouter HTTP {resp.status_code} for {model}: {resp.text[:200]}')
         return resp.json()
 
 
 def extract_audio(media_path, out_path):
-    """Small mono Opus extract (32 kbit/s)."""
+    """Mono 16 kHz FLAC: MAI rejects some Opus files as malformed."""
     proc = subprocess.run(
         ['ffmpeg', '-nostdin', '-y', '-v', 'error', '-i', str(media_path), '-vn', '-ac', '1',
-         '-ar', '16000', '-c:a', 'libopus', '-b:a', '32k', str(out_path)],
+         '-ar', '16000', '-c:a', 'flac', str(out_path)],
         capture_output=True, text=True, timeout=600)
     if proc.returncode != 0:
         raise RuntimeError(f'ffmpeg audio extract failed: {proc.stderr[-300:]}')
@@ -158,12 +307,24 @@ def clip_keyterms(video_id):
 
 
 class ScribeAdapter(Adapter):
-    provider = 'elevenlabs'
-    model = MODEL_ID
+    provider = 'openrouter'
+    model = MAI
     prompt_version = '1'
 
     def __init__(self, client=None):
-        self.client = client or ScribeClient()
+        self.client = client or OpenRouterClient()
+
+    def _scribe(self, audio, keyterms, video_id):
+        """Scribe's half of the raw reply. A failure here must not cost the Clip its Transcript."""
+        for _ in range(SCRIBE_TRIES):
+            try:
+                reply = self.client.transcribe(SCRIBE, audio, keyterms)
+                _scribe_words(reply)
+                return {'scribe': reply}
+            except (RuntimeError, ValueError, requests.RequestException) as e:
+                error = str(e)
+        logger.warning(f'No laughter or unsure words for {video_id}, Scribe failed: {error}')
+        return {'scribe': None, 'scribe_error': error}
 
     def run(self, inp):
         keyterms, lore_hash = clip_keyterms(inp.video_id)
@@ -171,13 +332,15 @@ class ScribeAdapter(Adapter):
             {'lore_hash': lore_hash or None})
         db.session.commit()
         if has_audio_stream(inp.media_path) is False:
-            output = normalise({'words': []})
+            output = _transcript([], [], None)
             review.scribe_done(inp.video_id, output)
             return {'skipped': 'no audio stream'}, output
         with tempfile.TemporaryDirectory(prefix='scribe-') as tmp:
-            audio = Path(tmp) / f'{inp.video_id}.ogg'
+            audio = Path(tmp) / f'{inp.video_id}.flac'
             extract_audio(inp.media_path, audio)
-            raw = self.client.transcribe(audio, keyterms)
+            raw = {'mai': self.client.transcribe(MAI, audio, keyterms)}
+            _mai_words(raw['mai'])  # an unusable reply fails the step before Scribe is asked
+            raw.update(self._scribe(audio, keyterms, inp.video_id))
         output = normalise(raw)
         # Speakers exist as soon as the Transcript does, so a confirmed Person carries
         # over a re-run without waiting for `embed` (which only adds the embeddings).

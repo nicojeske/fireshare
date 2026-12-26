@@ -29,7 +29,7 @@ granted individually — that is what keeps "administrator" a meaningful role.
 ### Reviewing clips
 
 Reviewing a clip means checking its transcript: correct words, name speakers, mark it
-reviewed or take that back, and revert to the Scribe transcript. It comes with
+reviewed or take that back, and revert to the automatic transcript. It comes with
 permissions an account already has; there is none of its own.
 
 An account may review a clip if it may edit the clip, or if it holds `upload` and one
@@ -49,7 +49,7 @@ refuses. The name goes away when they close it, or within two minutes if their b
 or computer stops.
 
 Reviewing gives nothing else. Title, trim, privacy, poster, dynamic range, deletion and
-the forced Scribe re-run still need edit or delete rights on the clip, and **Skip
+the forced transcription re-run still need edit or delete rights on the clip, and **Skip
 review** is for administrators. One thing to know: the transcript and the waveform in
 the editor cover the whole recording, also what the uploader trimmed away. So does the
 video a tool such as SteamReplay downloads with an [API token](./ApiTokens.md#the-review-video)

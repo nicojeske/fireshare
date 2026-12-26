@@ -66,7 +66,6 @@ def test_compilation_is_not_enriched_but_other_uploads_are(admin_client, enrichm
 def test_backfill_and_rerun_leave_a_compilation_alone(admin_client, upload, publish, monkeypatch):
     plain = upload("plain").get_json()["video_id"]
     compilation = publish("reel", plain)
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
     assert admin_client.post(BACKFILL).status_code == 200
     resp = admin_client.post(RERUN, json={"step": "ebur128", "video_ids": [compilation]})

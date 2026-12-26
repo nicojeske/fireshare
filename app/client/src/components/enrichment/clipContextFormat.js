@@ -7,14 +7,14 @@ export const hasEnrichment = (ctx) => Boolean(ctx && ctx.steps && Object.keys(ct
 // Enrichment steps in pipeline order; one absent from a Clip's steps shows as missing.
 export const KNOWN_STEPS = ['ebur128', 'scribe', 'embed', 'gemini']
 
-// Rows for the Details tab: every known step plus any unknown one, {step, status, finished_at, error}.
+// Rows for the Details tab: every known step plus any unknown one, {step, status, finished_at, error, warning}.
 export const stepRows = (steps) => {
   const have = steps || {}
   const names = [...KNOWN_STEPS, ...Object.keys(have).filter((k) => !KNOWN_STEPS.includes(k))]
   return names.map((step) =>
     have[step]
-      ? { step, status: have[step].status, finished_at: have[step].finished_at, error: have[step].error }
-      : { step, status: 'missing', finished_at: null, error: null }
+      ? { step, status: have[step].status, finished_at: have[step].finished_at, error: have[step].error, warning: have[step].warning || null }
+      : { step, status: 'missing', finished_at: null, error: null, warning: null }
   )
 }
 
@@ -28,17 +28,19 @@ export const stepStatus = (steps) => {
   if (failed.length) return { label: `Failed: ${failed.join(', ')}`, color: 'error' }
   const open = unfinishedSteps(steps)
   if (open.length) return { label: `In progress: ${open.join(', ')}`, color: 'info' }
+  const gaps = rows.filter((r) => r.warning).map((r) => r.step)
+  if (gaps.length) return { label: `Done with gaps: ${gaps.join(', ')}`, color: 'warning' }
   return { label: `${rows.length}/${rows.length} steps done`, color: 'success' }
 }
 
-// Confirmation shown before a forced Scribe re-run; with a Correction it says the Correction is lost.
+// Confirmation shown before a forced transcription re-run; with a Correction it says the Correction is lost.
 export const forceRerunWarning = (ctx) => {
   const corrected = Boolean(ctx?.transcript?.correction)
   return {
-    title: 'Force Scribe re-run?',
+    title: 'Force transcription re-run?',
     body: corrected
-      ? 'The Correction on this Clip is deleted for good and Scribe transcribes it again. The new Transcript is unreviewed, and Gemini waits for your review again.'
-      : 'Scribe transcribes this Clip again. The new Transcript is unreviewed, and Gemini waits for your review again.',
+      ? 'The Correction on this Clip is deleted for good and the Clip is transcribed again. The new Transcript is unreviewed, and Gemini waits for your review again.'
+      : 'This Clip is transcribed again. The new Transcript is unreviewed, and Gemini waits for your review again.',
     lost: corrected,
   }
 }

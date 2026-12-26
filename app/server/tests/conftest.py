@@ -120,26 +120,48 @@ def make_clip(tmp_path_factory):
     return make
 
 
+def mai_reply(reply):
+    """`reply` ({"words": [{text, start, end, speaker_id, type}]}) as MAI-Transcribe answers it."""
+    words = [{"word": w["text"], "start": w["start"], "end": w["end"], "speaker": int(w["speaker_id"].split("_")[1])}
+             for w in reply["words"] if w.get("type", "word") == "word"]
+    return {"text": " ".join(w["word"] for w in words), "language": reply.get("language_code"), "words": words}
+
+
+def scribe_reply(reply, confidence=1.0):
+    """The same `reply` as Scribe answers it through OpenRouter: it hears the same words, and
+    the audio events too."""
+    words = [{"word": w["text"], "start": w["start"], "end": w["end"], "speaker": 0, "confidence": confidence,
+              **({"type": "audio_event"} if w.get("type") == "audio_event" else {})} for w in reply["words"]]
+    return {"text": " ".join(w["word"] for w in words), "language": "deu", "words": words}
+
+
 class FakeScribeClient:
-    """Stands in for ElevenLabs: records what it receives, returns a scriptable reply."""
+    """Stands in for OpenRouter's speech-to-text: records the requests. `reply` is what was
+    said; both models hear it, unless `scribe` (a whole Scribe reply) or `scribe_error` say
+    otherwise. `calls` are the MAI requests, `scribe_calls` the Scribe ones."""
 
     def __init__(self):
-        self.calls = []
-        self.error = None
-        self.reply = {"language_code": "deu", "text": "hallo", "words": [
+        self.calls, self.scribe_calls = [], []
+        self.error = self.scribe = self.scribe_error = None
+        self.reply = {"language_code": "deu", "words": [
             {"text": "hallo", "type": "word", "start": 0.1, "end": 0.4, "speaker_id": "speaker_0"}]}
 
-    def transcribe(self, audio_path, keyterms):
-        self.calls.append({"keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
-                           "audio_suffix": Path(audio_path).suffix})
-        if self.error:
-            raise RuntimeError(self.error)
-        return self.reply
+    def transcribe(self, model, audio_path, keyterms):
+        from fireshare.enrichment.steps import scribe
+        mai = model == scribe.MAI
+        (self.calls if mai else self.scribe_calls).append({
+            "keyterms": list(keyterms), "audio_exists": Path(audio_path).exists(),
+            "audio_suffix": Path(audio_path).suffix})
+        if error := self.error if mai else self.scribe_error:
+            raise RuntimeError(error)
+        if "words" not in self.reply:
+            return self.reply
+        return mai_reply(self.reply) if mai else self.scribe or scribe_reply(self.reply)
 
 
 @pytest.fixture(autouse=True)
 def scribe_client():
-    """Never call ElevenLabs from tests: the scribe adapter gets a fake client."""
+    """Never call OpenRouter from tests: the scribe adapter gets a fake client."""
     from fireshare.enrichment.steps import scribe
     original = scribe.ADAPTER.client
     scribe.ADAPTER.client = FakeScribeClient()
@@ -243,7 +265,6 @@ def bearer(raw):
 @pytest.fixture
 def enrichment_keys(monkeypatch):
     """Turn Enrichment on. Request it BEFORE the clip is uploaded."""
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
 
 

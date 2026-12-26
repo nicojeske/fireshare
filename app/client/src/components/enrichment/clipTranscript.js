@@ -1,8 +1,8 @@
 // Pure helpers for the Transcript tab: grouping words into turns, locating the current word and
 // windowing a long list of variable-height turns. Times are source seconds (see clipSeek.js).
 
-// Turns with their words. Scribe's flat, time-sorted words are split to turns by time and Speaker (turns
-// of different Speakers may overlap: Crosstalk); `unsure` marks a word Scribe had low confidence in
+// Turns with their words. The flat, time-sorted words are split to turns by time and Speaker (turns
+// of different Speakers may overlap: Crosstalk); `unsure` marks a word the transcription may have misheard
 // (the server decides the threshold).
 export const groupTurns = (transcript) => {
   const turns = (transcript && transcript.turns) || []

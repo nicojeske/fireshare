@@ -64,12 +64,16 @@ _Avoid_: Analysis, processing, tagging
 The time-coded speech in a clip, split into turns by speaker.
 _Avoid_: Subtitles, captions (captions are what a compilation shows on screen)
 
+**Unsure word**:
+A word of a Transcript that was probably misheard: the second speech model heard nothing there, or surely heard another word. It stops being unsure once a person touches or confirms it.
+_Avoid_: Low confidence, doubtful
+
 **Turn**:
 A stretch of a Transcript one Speaker says without a long pause. Another Speaker ends it only by speaking in one of its pauses; Crosstalk over it does not. Turns follow from the words and their Speakers and are never kept on their own: a word added between two turns of the same Speaker joins them into one. Shown as a line in the editor's Transcript panel.
 _Avoid_: Line (only the panel's look), utterance, segment
 
 **Crosstalk**:
-Two Speakers talking at once: words of different Speakers that overlap in time. One Speaker's own words never overlap. Speech recognition never produces Crosstalk; only a Correction can.
+Two Speakers talking at once: words of different Speakers that overlap in time. One Speaker's own words never overlap. A Transcript has it where one Speaker talks into another's sentence; a Correction can add more.
 _Avoid_: Overlap (too generic), interruption
 
 **Speaker**:
@@ -85,7 +89,7 @@ Whether a person has checked a clip's Transcript: awaiting review, reviewed or s
 _Avoid_: Status, approval
 
 **Reviewer**:
-An account that may review a clip (correct its words, name its Speakers, set its Review state, revert to Scribe): every account that may edit the clip, and every account that may upload if the clip is its own, isn't private, or it may see private clips. Reviewing gives no other right over the clip.
+An account that may review a clip (correct its words, name its Speakers, set its Review state, revert to the automatic Transcript): every account that may edit the clip, and every account that may upload if the clip is its own, isn't private, or it may see private clips. Reviewing gives no other right over the clip.
 _Avoid_: Editor (may also change title, trim and privacy), approver
 
 **Reviewing now**:

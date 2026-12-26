@@ -36,6 +36,7 @@ const ClipContextDetails = ({ ctx, editing, videoId, onChanged }) => {
             <Chip size="small" variant="outlined" label={s.status} color={STEP_COLOR[s.status] || 'info'} />
             {s.finished_at && <Typography sx={{ fontSize: 12, color: '#FFFFFF80' }}>{whenText(s.finished_at)}</Typography>}
             {s.error && <Typography sx={{ fontSize: 12, color: 'error.main' }}>{s.error}</Typography>}
+            {s.warning && <Typography sx={{ fontSize: 12, color: 'warning.main' }}>{s.warning}</Typography>}
           </Box>
         ))}
         {canEdit && videoId && (

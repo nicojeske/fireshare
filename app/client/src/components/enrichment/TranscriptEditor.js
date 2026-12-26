@@ -473,7 +473,7 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
       <Box sx={{ display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1, minWidth: 0 }}>
         <Typography sx={{ flex: { xs: '1 1 0', md: '0 1 auto' }, minWidth: 0, fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</Typography>
         <Box sx={{ order: { xs: 2, md: 0 }, flexBasis: { xs: '100%', md: 'auto' }, display: 'flex', flexWrap: { xs: 'wrap', md: 'nowrap' }, alignItems: 'center', gap: 1 }}>
-        <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Scribe'} />
+        <Chip size="small" variant="outlined" label={ed.save.correctionId ? 'Corrected' : 'Automatic'} />
         {saveChip && <Chip size="small" label={saveChip} color={ed.save.status === 'saved' ? 'success' : 'default'} data-testid="editor-save-state" />}
         {summary && summary.label && (
           <Tooltip title={[summary.detail, summary.saved].filter(Boolean).join(' · ')}>
@@ -488,10 +488,10 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
         {ed.doc && (
           <>
             {ed.save.correctionId && (
-              <Tooltip title="Delete the correction and start over from Scribe's transcript">
+              <Tooltip title="Delete the correction and start over from the automatic transcript">
                 <span>
                   <Button size="small" color="inherit" startIcon={<RestoreIcon />} disabled={ed.reviewBusy || closing} onClick={() => setConfirmRevert(true)} data-testid="editor-revert">
-                    Revert to Scribe
+                    Revert to automatic
                   </Button>
                 </span>
               </Tooltip>
@@ -701,10 +701,10 @@ const EditorBody = ({ videoId, details, others, onClose }) => {
         ))}
       </Menu>
       <Dialog open={confirmRevert} onClose={() => setConfirmRevert(false)} data-testid="editor-revert-confirm">
-        <DialogTitle>Revert to Scribe?</DialogTitle>
+        <DialogTitle>Revert to the automatic transcript?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            This deletes the correction, including every edit and Speaker assignment in it, and reopens the clip for review. Scribe's transcript is loaded again.
+            This deletes the correction, including every edit and Speaker assignment in it, and reopens the clip for review. The automatic transcript is loaded again.
           </DialogContentText>
         </DialogContent>
         <DialogActions>

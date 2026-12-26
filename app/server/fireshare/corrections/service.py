@@ -79,10 +79,10 @@ def _labels(correction):
 
 
 def effective_transcript(video_id):
-    """The Transcript of a Clip, in the shape of Scribe's normalised output ({language,
+    """The Transcript of a Clip, in the shape of the scribe step's output ({language,
     speakers, turns, words, laughter}): the Correction's words if one exists, whatever the
     scribe step's status, else the done scribe output; None when there is neither. Turns
-    are rebuilt from the words; language and laughter always follow Scribe."""
+    are rebuilt from the words; language and laughter always follow the scribe step."""
     correction = get(video_id)
     row = EnrichmentStep.query.filter_by(video_id=video_id, step='scribe').first()
     out = (row.output or {}) if row else {}
@@ -102,7 +102,7 @@ def _label(v):
 
 
 def parse_words(raw):
-    """A save's word list -> stored words (text, start, end, speaker, logprob if given).
+    """A save's word list -> stored words (text, start, end, speaker, and logprob or unsure if given).
     ValueError on anything that is not such a list."""
     if not isinstance(raw, list):
         raise ValueError('words must be a list')
@@ -118,6 +118,8 @@ def parse_words(raw):
             if not _number(w['logprob']):
                 raise ValueError('logprob must be a number')
             word['logprob'] = w['logprob']
+        if w.get('unsure') is True:
+            word['unsure'] = True
         words.append(word)
     words = sorted(words, key=lambda w: (w['start'], w['end']))
     _check_no_self_overlap(words)
