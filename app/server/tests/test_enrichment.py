@@ -46,9 +46,8 @@ def test_clip_whose_poster_fails_is_still_enriched(app, admin_client, upload_cli
     assert clip_context(admin_client, vid)["steps"]["ebur128"]["status"] == "pending"
 
 
-@pytest.mark.parametrize("missing", ["ELEVENLABS_API_KEY", "OPENROUTER_API_KEY"])
-def test_missing_key_creates_nothing(app, admin_client, upload_clip, enrichment_keys, monkeypatch, missing):
-    monkeypatch.delenv(missing)
+def test_missing_key_creates_nothing(app, admin_client, upload_clip, enrichment_keys, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY")
     vid = upload_clip("off")
     assert clip_context(admin_client, vid)["steps"] == {}
     assert run_enrichment(app) == 0

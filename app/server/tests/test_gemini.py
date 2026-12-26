@@ -72,9 +72,10 @@ def test_transcript_lines_and_prompt():
 def test_transcript_lines_mark_unsure_words_from_the_word_list():
     words = [{"text": "Du", "start": 1.0, "end": 1.2, "speaker": "speaker_0", "logprob": -0.01},
              {"text": "Mongo", "start": 1.3, "end": 1.6, "speaker": "speaker_0", "logprob": -1.4},
-             {"text": "Ja", "start": 2.0, "end": 2.2, "speaker": "speaker_1"}]
+             {"text": "Ja", "start": 2.0, "end": 2.2, "speaker": "speaker_1"},
+             {"text": "Bongo", "start": 2.3, "end": 2.5, "speaker": "speaker_1", "unsure": True}]
     assert gemini.transcript_lines({"turns": [], "words": words}) == [
-        "[1.0s] speaker_0: Du Mongo(?)", "[2.0s] speaker_1: Ja"]
+        "[1.0s] speaker_0: Du Mongo(?)", "[2.0s] speaker_1: Ja Bongo(?)"]
     assert "marked (?)" in gemini.build_prompt("T", None, 12, [], {"note": "", "terms": []})
 
 

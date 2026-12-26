@@ -1,9 +1,9 @@
-"""Enrichment is on only when both provider keys are set."""
+"""Enrichment is on only when its provider key is set."""
 import os
 
 from .. import logger
 
-REQUIRED_ENV = ('ELEVENLABS_API_KEY', 'OPENROUTER_API_KEY')
+REQUIRED_ENV = ('OPENROUTER_API_KEY',)
 
 
 def enabled():

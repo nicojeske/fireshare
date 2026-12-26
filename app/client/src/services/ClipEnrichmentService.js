@@ -25,7 +25,7 @@ const service = {
   saveCorrection(videoId, body) {
     return Api().put(`/api/clips/${videoId}/correction`, body)
   },
-  // Forced Scribe re-run (edit rights, session only): deletes the Correction, awaits review again,
+  // Forced transcription re-run (edit rights, session only): deletes the Correction, awaits review again,
   // re-runs scribe and what depends on it -> {count}.
   forceScribeRerun(videoId) {
     return Api().post(`/api/clips/${videoId}/scribe/force-rerun`)
@@ -56,7 +56,7 @@ const service = {
   skipReview(videoId) {
     return Api().put(`/api/clips/${videoId}/skipped`)
   },
-  // Revert to Scribe: delete the Correction (204, idempotent). The server also clears the reviewed mark.
+  // Revert to the automatic Transcript: delete the Correction (204, idempotent). The server also clears the reviewed mark.
   // `base` {id, revision}: what the editor shows. 409 {code: 'correction_outdated', ...} when the
   // Correction has changed since.
   revertCorrection(videoId, base) {

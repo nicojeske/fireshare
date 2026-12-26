@@ -2,7 +2,7 @@ import React from 'react'
 import { ClipEnrichmentService } from '../../services'
 
 // Speaker editing state for a Clip: Speakers, persons (reviewers only), what the user may do and the onSet
-// handler for SpeakerControl. canReview: name Speakers and open the editor; canEdit: force a Scribe re-run.
+// handler for SpeakerControl. canReview: name Speakers and open the editor; canEdit: force a transcription re-run.
 // `initial` is ctx.transcript.speakers.
 export const useSpeakerEditing = (videoId, initial) => {
   const [speakers, setSpeakers] = React.useState(initial || [])

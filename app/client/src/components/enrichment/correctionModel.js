@@ -30,11 +30,13 @@ export const fromTranscript = (transcript, load = 0) => {
 }
 
 // The body of a Correction save, minus `extends`: whole word list and the Speakers' Persons.
-// `logprob` goes only with words nobody touched.
+// `logprob` and `unsure` go only with words nobody touched. `logprob` (Transcripts from Scribe alone)
+// already says that a word is unsure.
 export const toSave = (doc) => ({
   words: doc.words.map((w) => {
     const out = { text: w.text, start: w.start, end: w.end, speaker: w.speaker }
     if (typeof w.logprob === 'number') out.logprob = w.logprob
+    else if (w.unsure) out.unsure = true
     return out
   }),
   persons: { ...doc.persons },
@@ -540,7 +542,7 @@ export const mergeSpeakers = (doc, from, into, keepPersonId, onClash) => {
   return { ...moved, persons: named(moved, rest, into, keepPersonId) }
 }
 
-// A new Speaker with no words yet, for a voice Scribe missed (words are moved to it with 1–9).
+// A new Speaker with no words yet, for a voice the transcription missed (words are moved to it with 1–9).
 export const addSpeaker = (doc) => {
   const label = nextLabel(doc)
   return withLabel({ ...doc, persons: { ...doc.persons, [label]: null } }, label)

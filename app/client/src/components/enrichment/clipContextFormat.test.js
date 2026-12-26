@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forceRerunWarning, reviewSummary, stepStatus, unfinishedSteps, personName, REVIEW_STATE, whenText } from './clipContextFormat'
+import { forceRerunWarning, reviewSummary, stepRows, stepStatus, unfinishedSteps, personName, REVIEW_STATE, whenText } from './clipContextFormat'
 
 describe('unfinishedSteps / stepStatus', () => {
   it('counts missing known steps as unfinished', () => {
@@ -11,6 +11,14 @@ describe('unfinishedSteps / stepStatus', () => {
     const done = { ebur128: { status: 'done' }, scribe: { status: 'done' }, embed: { status: 'done' }, gemini: { status: 'done' } }
     expect(stepStatus(done).color).toBe('success')
     expect(stepStatus({ ...done, gemini: { status: 'failed' } })).toEqual({ label: 'Failed: gemini', color: 'error' })
+  })
+})
+
+describe('a done step that left something out', () => {
+  it('shows in the header and in its row', () => {
+    const steps = { ebur128: { status: 'done' }, scribe: { status: 'done', warning: 'No laughter' }, embed: { status: 'done' }, gemini: { status: 'done' } }
+    expect(stepStatus(steps)).toEqual({ label: 'Done with gaps: scribe', color: 'warning' })
+    expect(stepRows(steps)[1].warning).toBe('No laughter')
   })
 })
 

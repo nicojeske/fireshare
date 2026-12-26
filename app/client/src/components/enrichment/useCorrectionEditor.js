@@ -256,7 +256,7 @@ export const useCorrectionEditor = (videoId, title) => {
       }),
     [reviewAction, videoId],
   )
-  // Revert to Scribe: delete the Correction, then reload Scribe's Transcript (and Review state).
+  // Revert: delete the Correction, then reload the automatic Transcript (and Review state).
   const revert = React.useCallback(
     () =>
       // The Correction is discarded, so an edit that failed to save does not matter.

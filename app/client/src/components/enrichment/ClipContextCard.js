@@ -58,7 +58,7 @@ const EditorEntry = ({ ctx, onOpen }) => {
         Open transcript editor
       </Button>
       <Typography sx={{ fontSize: 13, color: '#FFFFFFB3' }}>
-        {words.length} words{unsure ? `, ${unsure} unsure` : ''} · {correction ? 'corrected' : "Scribe's transcript"}
+        {words.length} words{unsure ? `, ${unsure} unsure` : ''} · {correction ? 'corrected' : 'automatic transcript'}
       </Typography>
     </Box>
   )

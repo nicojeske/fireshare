@@ -37,7 +37,7 @@ const Turn = React.memo(function Turn({ index, turn, name, speaker, current, can
               key={i}
               data-testid={i === current ? 'transcript-current-word' : undefined}
               onClick={ok ? () => seek(w.start) : undefined}
-              title={w.unsure ? 'Scribe was unsure about this word' : undefined}
+              title={w.unsure ? 'The transcription was unsure about this word' : undefined}
               data-unsure={w.unsure || undefined}
               style={{
                 cursor: ok ? 'pointer' : 'default',

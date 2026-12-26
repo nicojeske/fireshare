@@ -198,7 +198,7 @@ const Review = ({ isAdmin, currentUser, can }) => {
     setSkipping(true)
     try {
       await ClipEnrichmentService.skipReview(sel.video_id)
-      setToast(`Skipped review on "${sel.title}"; gemini runs on Scribe's Transcript.`)
+      setToast(`Skipped review on "${sel.title}"; gemini runs on the automatic Transcript.`)
       await load()
     } catch {
       setToast('Could not skip review.')

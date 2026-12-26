@@ -4,7 +4,7 @@ import ReplayIcon from '@mui/icons-material/Replay'
 import { ClipEnrichmentService } from '../../services'
 import { forceRerunWarning } from './clipContextFormat'
 
-// "Force Scribe re-run" on the Clip Context card (users with edit rights). Asks first: the
+// "Force transcription re-run" on the Clip Context card (users with edit rights). Asks first: the
 // Correction is lost. `onDone` reloads the card.
 const ForceRerunButton = ({ ctx, videoId, onDone }) => {
   const [asking, setAsking] = React.useState(false)
@@ -29,7 +29,7 @@ const ForceRerunButton = ({ ctx, videoId, onDone }) => {
   return (
     <Box data-testid="force-rerun">
       <Button size="small" color="warning" variant="outlined" startIcon={<ReplayIcon />} onClick={() => setAsking(true)} data-testid="force-rerun-button">
-        Force Scribe re-run
+        Force transcription re-run
       </Button>
       {error && (
         <Typography variant="caption" color="error" sx={{ ml: 1 }}>

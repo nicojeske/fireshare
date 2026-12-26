@@ -50,12 +50,14 @@ def test_routes_refuse_non_admins(client, user_client):
 
 
 def test_status_reports_keys_and_off_reason(admin_client, monkeypatch):
-    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "secret-value")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     s = admin_client.get(BASE).get_json()
     assert s["enabled"] is False
-    assert s["keys"] == {"ELEVENLABS_API_KEY": False, "OPENROUTER_API_KEY": True}
-    assert "ELEVENLABS_API_KEY" in s["reason"]
+    assert s["keys"] == {"OPENROUTER_API_KEY": False}
+    assert "OPENROUTER_API_KEY" in s["reason"]
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret-value")
+    s = admin_client.get(BASE).get_json()
+    assert (s["enabled"], s["keys"], s["reason"]) == (True, {"OPENROUTER_API_KEY": True}, None)
     assert "secret-value" not in str(s)
 
 
@@ -63,7 +65,6 @@ def test_backfill_creates_rows_then_run_enriches(app, admin_client, upload_clip,
     vid = upload_clip("a")  # uploaded while Enrichment is off: no rows
     assert clip_context(admin_client, vid)["steps"] == {}
     assert admin_client.post(BASE + "/backfill").status_code == 400
-    monkeypatch.setenv("ELEVENLABS_API_KEY", "x")
     monkeypatch.setenv("OPENROUTER_API_KEY", "y")
     # one row per registered step (ebur128, scribe, and later gemini/embed)
     assert admin_client.post(BASE + "/backfill").get_json() == {"count": len(registry.step_names())}

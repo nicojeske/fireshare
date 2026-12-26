@@ -280,7 +280,7 @@ const TranscriptEditorPanel = ({ words, turns, labels, nameOf, selected, onSelec
                         setEditing(w.id)
                         onSeek(w.start)
                       }}
-                      title={w.unsure ? 'Scribe was unsure about this word' : w.touched ? 'Corrected' : undefined}
+                      title={w.unsure ? 'The transcription was unsure about this word' : w.touched ? 'Corrected' : undefined}
                       style={{
                         cursor: 'text', borderRadius: 3, padding: '0 1px',
                         background: currentIds.has(w.id) ? '#3399FF66' : selected.has(w.id) ? '#3399FF26' : 'transparent',

@@ -104,6 +104,12 @@ describe('editWord', () => {
   it('leaves a sure word alone when the text is unchanged', () => {
     expect(editWord(doc, 'w0', ' hello ')).toBe(doc)
   })
+  it('saves the unsure mark of an untouched word without logprob, and drops it once touched', () => {
+    const d = fromTranscript({ words: [{ text: 'wrld', start: 0, end: 1, speaker: 'speaker_0', unsure: true }] })
+    expect(toSave(d).words[0]).toEqual({ text: 'wrld', start: 0, end: 1, speaker: 'speaker_0', unsure: true })
+    expect(toSave(editWord(d, 'w0', 'world')).words[0]).toEqual({ text: 'world', start: 0, end: 1, speaker: 'speaker_0' })
+  })
+
   it('confirms an unsure word saved unchanged: it is touched, so never unsure again', () => {
     const d = editWord(doc, 'w1', 'wrld')
     expect(d.words[1]).toMatchObject({ text: 'wrld', unsure: false })
