@@ -6,9 +6,32 @@ Tags: **[independent]** third-party benchmark, **[vendor]** self-reported, **[de
 
 ## Test result (2026-12-26)
 
-**MAI-Transcribe-2.5 is probably the better model on our clips, but the lead is not proven. Nemotron is out.** The first scoring below favoured Scribe because its references were Scribe text; a blind check by ear reversed the order.
+**Switch to MAI-Transcribe-2.5: it was better in two blind rounds, on words and on speakers. Nemotron is out.** The first scoring below favoured Scribe because its references were Scribe text.
 
-### Blind check
+### Both rounds together
+
+20 clips, 1,177 reference words rebuilt from the blind picks. Production is direct Scribe v3; MAI counts only the runs nobody judged.
+
+| Model | WER | Wrong | Dropped | Invented |
+|---|---|---|---|---|
+| Scribe v3 direct (production) | 19% | 88 | 85 | 55 |
+| MAI-Transcribe-2.5 | 15% | 54 | 29 | 92 |
+
+Picks over both rounds: **MAI better 50, Scribe better 31.** Counting spots as independent, equal models would be this lopsided 4.5% of the time. Resampling whole clips gives MAI 48 to 75% of the decided spots (95%), so the evidence is good but not beyond doubt. MAI wins 11 clips, Scribe 6, three ties. In round 1 the Scribe side was the OpenRouter version.
+
+### Round 2: new clips, production's own transcripts, speakers
+
+10 uncorrected clips from the live library, picked by number of speakers, speaker changes and shouting or laughing, not by how a model did. Scribe's side is what production had stored.
+
+- Words, 48 spots: MAI 20, Scribe 11, both fine 4, both wrong 8, can't tell 5.
+- Speakers, one vote per clip: **MAI 7, Scribe 3.**
+- WER: production 23.8%, MAI 17.8, 18.0, 18.2%.
+
+### Crosstalk in the output
+
+MAI never returns overlapping words. It alternates the speakers word by word, which production's turn rule would cut into many one-word lines (32 per run on the first 10 clips, against 10 for Scribe). Joining each Speaker's sentences first fixes this: 7 against 5 one-word lines in round 2. Word times inside such a stretch are approximate. Only Nemotron returns real overlap.
+
+### Round 1
 
 One listener judged all 68 spots where one MAI run and one Scribe run (via OpenRouter) differ, without model names: **MAI better 30, Scribe better 20**, both fine 5, both wrong 8, can't tell 5. MAI wins 6 clips, Scribe 3, one tie. A split at least this lopsided happens 20% of the time between equal models.
 
