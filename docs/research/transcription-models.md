@@ -6,7 +6,28 @@ Tags: **[independent]** third-party benchmark, **[vendor]** self-reported, **[de
 
 ## Test result (2026-12-26)
 
-**Do not switch yet. Nemotron is out; MAI-Transcribe-2.5 against Scribe v3 is undecided.** The large lead MAI has in the benchmark below did not show up on our clips.
+**MAI-Transcribe-2.5 is probably the better model on our clips, but the lead is not proven. Nemotron is out.** The first scoring below favoured Scribe because its references were Scribe text; a blind check by ear reversed the order.
+
+### Blind check
+
+One listener judged all 68 spots where one MAI run and one Scribe run (via OpenRouter) differ, without model names: **MAI better 30, Scribe better 20**, both fine 5, both wrong 8, can't tell 5. MAI wins 6 clips, Scribe 3, one tie. A split at least this lopsided happens 20% of the time between equal models.
+
+Every stored run rescored against a reference rebuilt from those picks (744 words, 13 unresolved spots count against everyone):
+
+| Model | WER per run | Wrong | Dropped | Invented |
+|---|---|---|---|---|
+| MAI-Transcribe-2.5 | 12.8, 13.0, 12.8% | 26 | 17 | 53 |
+| Scribe v3 via OpenRouter | 15.3, 16.0, 15.5% | 50 | 22 | 45 |
+| Scribe v3 direct (production) | 17.2, 16.4% | 57 | 38 | 30 |
+| Nemotron 3.5 Transcribe | 38.8, 39.8, 40.2% | 125 | 56 | 114 |
+
+- MAI makes about half as many wrong and dropped words as production, and invents more.
+- MAI (the two unjudged runs) against direct Scribe: -3.9 points, 95% interval over clips -9.5 to +2.0. Ten clips are too few to be sure.
+- This reference leans towards the two runs it was built from, so direct Scribe is judged a little harshly. The unjudged MAI runs score like the judged one.
+- Not judged: speaker labels.
+- MAI returned no laughter or other audio events, and no word confidence.
+
+### First scoring, against the Scribe-seeded references
 
 10 clips, 753 scored reference words, 3 runs each through OpenRouter with `data_collection: deny`, German, production's keyterms. Total cost about $0.11.
 
@@ -25,7 +46,7 @@ Scoring unifies spoken short forms, keeps each Speaker's sentence whole and coll
 - The "ha, ha" loop appeared in both direct Scribe runs, 3 of 30 Nemotron replies, and none of the 60 replies from MAI and from Scribe via OpenRouter.
 - MAI details: it rejected 3 of our 10 Opus files as malformed (FLAC works), masks swearing unless `provider.options.azure.profanityFilterMode` is `None`, and returns no word confidence, so the unsure-word flags would be lost.
 
-Next: a blind check of those 79 spots by ear, with the model names hidden. That decides between MAI and Scribe.
+The blind check above covers those spots (68 after merging neighbours).
 
 ## Verdict before the test
 
