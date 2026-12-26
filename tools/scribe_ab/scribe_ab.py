@@ -257,8 +257,8 @@ def norm_tokens(text, spelling):
     return out
 
 
-def utterance_words(ws, gap=0.8):
-    """Words ordered sentence by sentence, each Speaker's sentence kept whole. Under Crosstalk
+def utterances(ws, gap=0.8):
+    """Words grouped sentence by sentence, each Speaker's sentence kept whole. Under Crosstalk
     the raw lists interleave Speakers word by word, which would score as errors."""
     utts, last = [], {}
     for w in sorted(ws, key=lambda w: w.get('start') or 0):
@@ -269,7 +269,11 @@ def utterance_words(ws, gap=0.8):
             utts.append(cur)
         cur['words'].append(w)
         cur['end'] = w.get('end') or start
-    return [w for u in sorted(utts, key=lambda u: u['start']) for w in u['words']]
+    return [u['words'] for u in sorted(utts, key=lambda u: u['start'])]
+
+
+def utterance_words(ws):
+    return [w for u in utterances(ws) for w in u]
 
 
 def utterance_text(ws):
@@ -502,7 +506,8 @@ def cmd_serve(a):
 def cmd_blind(a):
     from blind import build
     found = build(Path(a.out), a.a, a.b)
-    print(f'{len(found)} spots differ. Now: serve {a.out}, then open http://localhost:8777/blind')
+    clips = sum(s.get('kind') == 'lines' for s in found)
+    print(f'{len(found) - clips} spots differ in {clips} clips. Now: serve {a.out}, then open http://localhost:8777/blind')
 
 
 def main():

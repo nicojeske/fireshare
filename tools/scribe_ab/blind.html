@@ -24,6 +24,9 @@
   .sides button { text-align: left; padding: 18px; font-size: 22px; min-height: 120px; background: var(--panel); overflow-wrap: anywhere; }
   .sides small { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
   .none { color: var(--muted); font-style: italic; font-size: 17px; }
+  .lines button { text-align: left; font-size: 16px; padding: 14px; vertical-align: top; display: flex; flex-direction: column; justify-content: flex-start; }
+  .lines .ln { padding: 3px 6px; border-radius: 4px; } .lines .ln b { margin-right: 8px; font-size: 13px; }
+  .lines .ln.now { background: #33291d; }
   input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
   kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
   table { border-collapse: collapse; margin-top: 16px; } td, th { text-align: left; padding: 6px 18px 6px 0; border-bottom: 1px solid var(--line); }
@@ -53,9 +56,18 @@ async function play() {
   const end = s.end + wide;
   au.currentTime = Math.max(s.start - wide, 0);
   try { await au.play(); } catch { return; }  // the browser wants a click first
-  const tick = () => { if (au.currentTime >= end) au.pause(); else if (!au.paused) timer = requestAnimationFrame(tick); };
+  const tick = () => { mark(); if (au.currentTime >= end) au.pause(); else if (!au.paused) timer = requestAnimationFrame(tick); };
   tick();
 }
+
+const COLOURS = ['#4FC3F7', '#FFB74D', '#81C784', '#F06292', '#BA68C8', '#FFD54F'];
+const mark = () => document.querySelectorAll('.ln').forEach(e => e.classList.toggle('now', !au.paused && au.currentTime >= e.dataset.from && au.currentTime <= e.dataset.to));
+const lineViews = list => list.map(l => {
+  const c = COLOURS[(l.speaker - 1) % COLOURS.length], e = el('div', { className: 'ln' });
+  const who = el('b', { textContent: 'Speaker ' + l.speaker }); who.style.color = c;
+  e.append(who, l.text); e.dataset.from = l.start; e.dataset.to = l.end;
+  return e;
+});
 
 async function choose(pick) {
   if (busy || !spots[at]) return;
@@ -76,6 +88,7 @@ const side = (key, name) => {
   const s = spots[at];
   const b = el('button', { onclick: () => choose(key), className: picks[s.id]?.pick === key ? 'on' : '' });
   const label = el('small', { textContent: name }); label.append(el('kbd', { textContent: key === 'left' ? 'A' : 'B' }));
+  if (s.kind === 'lines') { b.append(label, ...lineViews(s[key])); return b; }
   b.append(label, s[key] ? s[key] : el('span', { className: 'none', textContent: 'nothing was said here' }));
   return b;
 };
@@ -85,16 +98,17 @@ async function draw() {
   $('fill').style.width = 100 * done / spots.length + '%';
   if (at >= spots.length) return finish(box, done);
   const s = spots[at];
-  $('pos').textContent = `Spot ${at + 1} of ${spots.length} · ${done} judged`; $('title').textContent = s.title;
+  $('pos').textContent = `${at + 1} of ${spots.length} · ${done} judged`; $('title').textContent = s.title;
+  const lines = s.kind === 'lines';
   const other = (key, text, k) => { const b = el('button', { textContent: text, onclick: () => choose(key), className: picks[s.id]?.pick === key ? 'on' : '' }); b.append(el('kbd', { textContent: k })); return b; };
   const rep = el('button', { textContent: 'Play again', onclick: play }); rep.append(el('kbd', { textContent: 'Space' }));
   const more = el('button', { textContent: 'Play more around it', onclick: () => { wide += 2; play(); } }); more.append(el('kbd', { textContent: 'M' }));
   const back = el('button', { textContent: 'Back', disabled: !at, onclick: () => go(at - 1) }); back.append(el('kbd', { textContent: '←' }));
   box.replaceChildren(
     el('div', { className: 'row' }, rep, more, back),
-    el('p', { className: 'line' }, s.before ? '… ' + s.before + ' ' : '', el('span', { className: 'gap' }, '\u00a0'), s.after ? ' ' + s.after + ' …' : ''),
-    el('p', { className: 'muted', textContent: 'What fits in the gap? Pick the version closer to what you hear.' }),
-    el('div', { className: 'sides' }, side('left', 'Version'), side('right', 'Version')),
+    lines ? el('p', { className: 'line', textContent: 'Whole clip: who said what?' }) : el('p', { className: 'line' }, s.before ? '… ' + s.before + ' ' : '', el('span', { className: 'gap' }, '\u00a0'), s.after ? ' ' + s.after + ' …' : ''),
+    el('p', { className: 'muted', textContent: lines ? 'Judge only the speakers: is each line given to the right person, and are different people kept apart? Ignore wrong words. The speaker numbers of the two versions need not match.' : 'What fits in the gap? Pick the version closer to what you hear.' }),
+    el('div', { className: lines ? 'sides lines' : 'sides' }, side('left', 'Version'), side('right', 'Version')),
     el('div', { className: 'row' }, other('both', 'Both fine', '1'), other('neither', 'Both wrong', '2'), other('unsure', "Can't tell", '3')),
     el('input', { id: 'heard', placeholder: 'Optional: what was really said (type before picking)', value: picks[s.id]?.heard || '' }));
 }
@@ -110,10 +124,10 @@ async function finish(box, done) {
     return;
   }
   $('pos').textContent = 'All spots judged';
-  const t = res.tally, rows = [[res.names.a + ' better', t.a], [res.names.b + ' better', t.b], ['Both fine', t.both], ['Both wrong', t.neither], ["Can't tell", t.unsure]];
+  const t = res.tally, u = res.speakers, rows = [['', 'Words', 'Speakers'], [res.names.a + ' better', t.a, u.a], [res.names.b + ' better', t.b, u.b], ['Both fine', t.both, u.both], ['Both wrong', t.neither, u.neither], ["Can't tell", t.unsure, u.unsure]];
   box.replaceChildren(
-    el('table', {}, ...rows.map(([n, v]) => el('tr', {}, el('td', { textContent: n }), el('td', { textContent: v })))),
-    el('p', { className: 'muted', textContent: `Two equally good models would give a split at least this lopsided ${(100 * res.chance).toFixed(1)}% of the time.` }),
+    el('table', {}, ...rows.map(r => el('tr', {}, ...r.map(v => el('td', { textContent: v }))))),
+    el('p', { className: 'muted', textContent: `Two equally good models would give a split of the words at least this lopsided ${(100 * res.chance).toFixed(1)}% of the time.` }),
     el('div', { className: 'row' }, back));
 }
 

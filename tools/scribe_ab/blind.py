@@ -1,10 +1,12 @@
-"""Blind check of two runs: every spot where they differ, judged by ear.
+"""Blind check of two runs, judged by ear: the words at every spot where they differ, then per
+clip who said what.
 
 `build` freezes the spots, and which run is shown on which side, into ab/blind.json. The page
 never receives the run names, and the result is only given once every spot is judged.
 """
 import json
 import random
+import re
 from difflib import SequenceMatcher
 from math import comb
 
@@ -13,6 +15,7 @@ import scribe_ab as ab
 PICKS = ('left', 'right', 'both', 'neither', 'unsure')
 CONTEXT = 5  # words shown around a spot
 PAD = 0.6  # seconds played around it
+LINE_GAP = 2.0  # like TURN_GAP_S in production's scribe.py
 
 
 def _tokens(ws, spelling):
@@ -58,6 +61,23 @@ def spots(clip_id, wa, wb, spelling):
                'a': _show(wa[a1:a2]), 'b': _show(wb[b1:b2])}
 
 
+def lines(ws):
+    """[{speaker, start, end, text}]: each Speaker's sentences whole, also under Crosstalk, and
+    Speakers numbered in order of appearance so the numbering does not give a run away."""
+    out, numbers = [], {}
+    for utt in ab.utterances(ws):
+        spk = numbers.setdefault(utt[0].get('speaker_id'), len(numbers) + 1)
+        # Each model marks broken-off words its own way ("--", "..."); drop that.
+        text = ' '.join(t for w in utt if (t := re.sub(r'(-+|–|…|\.{2,})$', '', w['text'].strip())))
+        last = out[-1] if out else None
+        if last and last['speaker'] == spk and utt[0]['start'] - last['end'] <= LINE_GAP:
+            last['text'] += ' ' + text
+            last['end'] = max(last['end'], utt[-1]['end'])
+        else:
+            out.append({'speaker': spk, 'start': utt[0]['start'], 'end': utt[-1]['end'], 'text': text})
+    return out
+
+
 def build(out, a, b):
     path = out / 'blind.json'
     if path.exists():
@@ -65,8 +85,11 @@ def build(out, a, b):
     spelling = ab.load(out / 'spelling.json') if (out / 'spelling.json').exists() else {}
     manifest, found = ab.load(out / 'manifest.json'), []
     for clip in manifest['clips']:
-        ws = [ab.utterance_words(ab.words(ab.load(out / 'raw' / v / f"{clip['id']}.json"))) for v in (a, b)]
-        found += spots(clip['id'], *ws, spelling)
+        raw = [ab.words(ab.load(out / 'raw' / v / f"{clip['id']}.json")) for v in (a, b)]
+        found += spots(clip['id'], *map(ab.utterance_words, raw), spelling)
+        la, lb = map(lines, raw)
+        found.append({'id': f"{clip['id'][:8]}-lines", 'clip': clip['id'], 'kind': 'lines', 'start': 0,
+                      'end': max((x['end'] for x in la + lb), default=0) + PAD, 'a': la, 'b': lb})
     for s in found:
         s['a_side'] = random.choice(('left', 'right'))
     path.write_text(json.dumps({'a': a, 'b': b, 'spots': found, 'picks': {}}, indent=1, ensure_ascii=False))
@@ -80,7 +103,7 @@ def state(out):
     view = []
     for s in data['spots']:
         left, right = (s['a'], s['b']) if s['a_side'] == 'left' else (s['b'], s['a'])
-        view.append({k: s[k] for k in ('id', 'clip', 'start', 'end', 'before', 'after')}
+        view.append({k: s[k] for k in ('id', 'clip', 'kind', 'start', 'end', 'before', 'after') if k in s}
                     | {'title': titles[s['clip']], 'left': left, 'right': right})
     return {'spots': view, 'picks': data['picks']}
 
@@ -100,10 +123,14 @@ def result(out):
     left = len(data['spots']) - len(data['picks'])
     if left:
         return {'left': left}
-    tally, by_clip = dict.fromkeys(('a', 'b', 'both', 'neither', 'unsure'), 0), {}
+    tally, speakers = (dict.fromkeys(('a', 'b', 'both', 'neither', 'unsure'), 0) for _ in range(2))
+    by_clip = {}
     for s in data['spots']:
         p = data['picks'][s['id']]['pick']
         key = ('a' if p == s['a_side'] else 'b') if p in ('left', 'right') else p
+        if s.get('kind') == 'lines':
+            speakers[key] += 1
+            continue
         tally[key] += 1
         by_clip.setdefault(s['clip'][:8], {'a': 0, 'b': 0})
         if key in ('a', 'b'):
@@ -111,5 +138,5 @@ def result(out):
     n, k = tally['a'] + tally['b'], max(tally['a'], tally['b'])
     # Two-sided sign test: how often a coin flip would be at least this lopsided.
     chance = min(1, 2 * sum(comb(n, i) for i in range(k, n + 1)) / 2 ** n) if n else 1
-    return {'left': 0, 'names': {'a': data['a'], 'b': data['b']}, 'tally': tally, 'by_clip': by_clip,
+    return {'left': 0, 'names': {'a': data['a'], 'b': data['b']}, 'tally': tally, 'speakers': speakers, 'by_clip': by_clip,
             'chance': chance}
