@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A/B test Scribe v3 settings on a handful of clips, scored against hand-corrected references.
+"""A/B test Scribe v3 settings and other transcription models on a handful of clips, scored
+against hand-corrected references.
 
 Standalone (needs only `requests` and `ffmpeg`), so it runs on any machine with the clip
 files. The baseline variant mirrors the production request in
@@ -22,21 +23,29 @@ Workflow:
      Word error rate per variant (lower is better), keyterms Scribe heard that the reference
      does not contain (hallucinated names/lore), and speaker-count error.
 
+Other models (`mai25`, `nemotron`, and Scribe itself as `scribe_or`) go through OpenRouter and need OPENROUTER_API_KEY. Replies
+vary between identical requests, so compare models over repeats: `run ... --variants
+scribe_or,mai25,nemotron --repeat 3`, then `compare ab/`.
+
 Seeding the references from the baseline biases them slightly towards it, so a variant has
 to clearly beat the baseline to count as better.
 """
 import argparse
+import base64
 import json
 import os
 import re
 import subprocess
 import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
 
 API = 'https://api.elevenlabs.io/v1'
 MODEL_ID = 'scribe_v3'
+OPENROUTER_API = 'https://openrouter.ai/api/v1/audio/transcriptions'
 MEDIA_EXT = {'.mp4', '.mkv', '.mov', '.webm', '.avi', '.m4v', '.m4a', '.mka', '.aac'}
 
 # Same rules as production (scribe.py): limits from the ElevenLabs keyterms reference.
@@ -65,6 +74,19 @@ VARIANTS = {
     'isolated': ('isolated', 'all', {}),  # ElevenLabs voice isolation first (extra cost)
 }
 DEFAULT_VARIANTS = [v for v in VARIANTS if v != 'isolated']
+
+# Models through OpenRouter: name -> (model, the one provider that may serve it, its options).
+# Nemotron is pinned to Morph, the only provider there that returns Speakers. They get
+# production's audio and keyterms.
+OPENROUTER = {
+    'mai25': ('microsoft/mai-transcribe-2.5', 'azure', {'profanityFilterMode': 'None'}),
+    'nemotron': ('nvidia/nemotron-3.5-transcribe', 'morph', {}),
+    # Production's model without an ElevenLabs key.
+    'scribe_or': ('elevenlabs/scribe-v3', 'elevenlabs',
+                  {'secondary_language_codes': ['en'], 'tag_audio_events': True}),
+}
+VARIANTS.update({v: ('opus32', 'all', {}) for v in OPENROUTER})
+VARIANTS['mai25'] = ('flac16', 'all', {})  # Azure rejects some of our Opus files as malformed
 
 
 def keyterms(terms):
@@ -95,10 +117,10 @@ def ffmpeg(src, dst, args):
         sys.exit(f'ffmpeg failed for {src}: {proc.stderr[-300:]}')
 
 
-def api_key():
-    key = os.getenv('ELEVENLABS_API_KEY')
+def api_key(name='ELEVENLABS_API_KEY'):
+    key = os.getenv(name)
     if not key:
-        sys.exit('Set ELEVENLABS_API_KEY')
+        sys.exit(f'Set {name}')
     return key
 
 
@@ -137,6 +159,34 @@ def transcribe(path, terms, extra):
     return resp.json()
 
 
+def from_openrouter(raw):
+    """OpenRouter verbose_json -> Scribe's shape, so scoring and the web UI read both."""
+    out = []
+    for w in raw.get('words') or []:
+        spk, text = w.get('speaker'), w.get('word') or ''
+        event = re.fullmatch(r'[\[(].*[\])]', text.strip())  # "[lacht]" is not speech
+        out.append({'type': 'audio_event' if event else 'word', 'text': text, 'start': w.get('start'), 'end': w.get('end'),
+                    'speaker_id': None if spk is None else f'speaker_{spk}'})
+    return {'text': raw.get('text', ''), 'words': out, '_raw': raw}
+
+
+def transcribe_openrouter(path, terms, variant):
+    model, provider, options = OPENROUTER[variant]
+    body = {'model': model, 'language': 'de', 'diarize': True, 'response_format': 'verbose_json',
+            'timestamp_granularities': ['word'], 'keyterms': terms,
+            'input_audio': {'data': base64.b64encode(path.read_bytes()).decode(), 'format': path.suffix[1:]},
+            'provider': {'only': [provider], 'data_collection': 'deny',
+                         **({'options': {provider: options}} if options else {})}}
+    resp = requests.post(OPENROUTER_API, json=body, timeout=600,
+                         headers={'Authorization': f"Bearer {api_key('OPENROUTER_API_KEY')}"})
+    if resp.status_code != 200:
+        raise RuntimeError(f'OpenRouter HTTP {resp.status_code}: {resp.text[:300]}')
+    raw = resp.json()
+    if raw.get('text', '').strip() and not raw.get('words'):
+        raise RuntimeError('OpenRouter reply has text but no words')
+    return from_openrouter(raw)
+
+
 def words(raw):
     return [w for w in raw.get('words', []) if w.get('type') in (None, 'word') and isinstance(w.get('text'), str)]
 
@@ -173,6 +223,62 @@ def edit_distance(ref, hyp):
     return prev[-1]
 
 
+def edit_ops(ref, hyp):
+    """(wrong, dropped, invented) word counts of one minimal alignment."""
+    prev = [(j, 0, 0, j) for j in range(len(hyp) + 1)]
+    for i, r in enumerate(ref, 1):
+        cur = [(i, 0, i, 0)]
+        for j, h in enumerate(hyp, 1):
+            d, u, l = prev[j - 1], prev[j], cur[j - 1]
+            cur.append(min((d[0] + (r != h), d[1] + (r != h), d[2], d[3]),
+                           (u[0] + 1, u[1], u[2] + 1, u[3]),
+                           (l[0] + 1, l[1], l[2], l[3] + 1)))
+        prev = cur
+    return prev[-1][1:]
+
+
+# Spoken short forms the models write in different ways; not recognition errors.
+SPOKEN = {'is': 'ist', 'nich': 'nicht', 'nix': 'nichts', "'n": 'ein', 'n': 'ein', "'ne": 'eine', 'ne': 'eine',
+          "'nen": 'einen', 'nen': 'einen', 'grade': 'gerade', 'zwo': 'zwei', 'ok': 'okay', "'s": 'es',
+          'wollt': 'wollte', 'hab': 'habe', 'ey': 'hey'}
+
+
+def norm_tokens(text, spelling):
+    """tokens() with spoken short forms, stretched letters ("ahhh") and `spelling` unified."""
+    out = []
+    for t in tokens(text):
+        t = re.sub(r'(.)\1{2,}', r'\1', t)
+        t = SPOKEN.get(t, t.strip("'"))
+        t = spelling.get(t, t)
+        if t:
+            out.append(t)
+    return out
+
+
+def utterance_text(ws, gap=0.8):
+    """Words joined sentence by sentence, each Speaker's sentence kept whole. Under Crosstalk
+    the raw lists interleave Speakers word by word, which would score as errors."""
+    utts, last = [], {}
+    for w in sorted(ws, key=lambda w: w.get('start') or 0):
+        spk, start = w.get('speaker_id'), w.get('start') or 0
+        cur = last.get(spk)
+        if cur is None or start - cur['end'] > gap or re.search(r'[.!?]$', cur['words'][-1].strip()):
+            cur = last[spk] = {'start': start, 'words': []}
+            utts.append(cur)
+        cur['words'].append(w['text'])
+        cur['end'] = w.get('end') or start
+    return ' '.join(t for u in sorted(utts, key=lambda u: u['start']) for t in u['words'])
+
+
+def collapse_loops(toks, keep=3):
+    """Cut a token repeated more than `keep` times in a row down to `keep` (the "ha, ha" loop)."""
+    out = []
+    for t in toks:
+        if out[-keep:] != [t] * keep:
+            out.append(t)
+    return out
+
+
 def phantom_keyterms(terms, ref_text, hyp_text):
     """Keyterms in the hypothesis that the reference does not contain."""
     ref, hyp = ' '.join(tokens(ref_text)), ' '.join(tokens(hyp_text))
@@ -205,9 +311,12 @@ def cmd_run(a):
     for v in variants:
         if v not in VARIANTS:
             sys.exit(f'Unknown variant {v}; known: {", ".join(VARIANTS)}')
+    runs = [(v, v) for v in variants] if not a.repeat else [
+        (f'{v}_r{i}', v) for i in range(1, a.repeat + 1) for v in variants]
+    jobs = []
     for clip in manifest['clips']:
-        for v in variants:
-            kind, kt, extra = VARIANTS[v]
+        for v, name in runs:
+            kind, kt, extra = VARIANTS[name]
             raw_path = out / 'raw' / v / f"{clip['id']}.json"
             if raw_path.exists():
                 continue
@@ -215,19 +324,27 @@ def cmd_run(a):
                 print(f"{clip['id']} / {v}: skipped, set {', '.join(extra)} for this clip first")
                 continue
             extra = {k: clip[k] if val == 'clip' else val for k, val in extra.items()}
-            terms = clip_keyterms(manifest, clip, kt)
-            print(f"{clip['id']} / {v}: {len(terms)} keyterms {extra or ''}", flush=True)
-            try:
-                raw = transcribe(audio_file(clip, kind, out), terms, extra)
-            except RuntimeError as e:
-                print(f'  failed: {e}', file=sys.stderr)
-                continue
-            raw['_ab'] = {'keyterms': terms, 'extra': extra}
-            raw_path.parent.mkdir(parents=True, exist_ok=True)
-            raw_path.write_text(json.dumps(raw, ensure_ascii=False))
-            txt = out / 'transcripts' / v / f"{clip['id']}.txt"
-            txt.parent.mkdir(parents=True, exist_ok=True)
-            txt.write_text(turns_text(raw))
+            # Audio is made here, one at a time: repeats share the cached file.
+            jobs.append((clip, v, name, audio_file(clip, kind, out), clip_keyterms(manifest, clip, kt), extra, raw_path))
+
+    def one(job):
+        clip, v, name, audio, terms, extra, raw_path = job
+        try:
+            raw = (transcribe_openrouter(audio, terms, name) if name in OPENROUTER
+                   else transcribe(audio, terms, extra))
+        except (RuntimeError, requests.RequestException) as e:
+            print(f"{clip['id']} / {v}: failed: {e}", file=sys.stderr)
+            return
+        raw['_ab'] = {'keyterms': terms, 'extra': extra}
+        raw_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path.write_text(json.dumps(raw, ensure_ascii=False))
+        txt = out / 'transcripts' / v / f"{clip['id']}.txt"
+        txt.parent.mkdir(parents=True, exist_ok=True)
+        txt.write_text(turns_text(raw))
+        print(f"{clip['id']} / {v}: {len(terms)} keyterms {extra or ''}", flush=True)
+
+    with ThreadPoolExecutor(a.jobs) as pool:
+        list(pool.map(one, jobs))
 
 
 def cmd_refs(a):
@@ -294,6 +411,83 @@ def cmd_score(a):
                 print('  phantom keyterms: ' + ', '.join(r['phantoms']))
 
 
+def cmd_compare(a):
+    """Repeated runs side by side, scored so that models are comparable: spoken short forms
+    unified, Speakers' sentences kept whole, repetition loops collapsed. `any order` ignores
+    word order inside a clip, so it is the part of the WER that Crosstalk ordering cannot cause."""
+    out = Path(a.out)
+    # Optional ab/spelling.json: {"variant": "form"} for names and words spelled several ways.
+    spelling = load(out / 'spelling.json') if (out / 'spelling.json').exists() else {}
+    norm = lambda text: collapse_loops(norm_tokens(text, spelling))
+    refs = {p.stem: norm(p.read_text()) for p in sorted((out / 'refs').glob('*.txt'))}
+    refs = {c: t for c, t in refs.items() if t}
+    want = {c['id']: c.get('num_speakers') for c in load(out / 'manifest.json')['clips']}
+    groups = {}
+    for vdir in sorted((out / 'raw').glob('*_r[0-9]*')):
+        if all((vdir / f'{c}.json').exists() for c in refs):
+            groups.setdefault(re.sub(r'_r\d+$', '', vdir.name), []).append(vdir)
+        else:
+            print(f'{vdir.name}: skipped, clips missing')
+    if not groups:
+        sys.exit('No complete repeated runs; use `run --repeat N` first.')
+    total = sum(map(len, refs.values()))
+    mean = lambda xs: sum(xs) / len(xs)
+    print(f'{len(refs)} clips, {total} reference words\n')
+    print(f"{'model':<12} {'runs':>4} {'WER':>6} {'min-max':>13} {'any order':>9} "
+          f"{'wrong':>6} {'dropped':>7} {'invented':>8} {'loops':>5} {'spk err':>7}")
+    per_clip, bags = {}, {}
+    for name, dirs in groups.items():
+        wer, bag, ops, spk, loops = [], [], [], [], 0
+        for d in dirs:
+            run_ops, bag_err = [0, 0, 0], 0
+            for cid, ref in refs.items():
+                ws = words(json.loads((d / f'{cid}.json').read_text()))
+                full = norm_tokens(utterance_text(ws), spelling)
+                hyp = collapse_loops(full)
+                loops += len(full) - len(hyp) > 20
+                o = edit_ops(ref, hyp)
+                run_ops = [x + y for x, y in zip(run_ops, o)]
+                h, rf = Counter(hyp), Counter(ref)
+                bag_err += max((h - rf).total(), (rf - h).total())
+                bags.setdefault(cid, {}).setdefault(name, []).append(h)
+                per_clip.setdefault(cid, {}).setdefault(name, []).append(sum(o) / len(ref))
+                if want.get(cid):
+                    spk.append(abs(len({w.get('speaker_id') for w in ws}) - want[cid]))
+            wer.append(sum(run_ops) / total)
+            bag.append(bag_err / total)
+            ops.append(run_ops)
+        wrong, dropped, invented = (mean(col) for col in zip(*ops))
+        print(f"{name:<12} {len(wer):>4} {mean(wer):>6.1%} {min(wer):>6.1%}-{max(wer):<6.1%} {mean(bag):>9.1%} "
+              f"{wrong:>6.1f} {dropped:>7.1f} {invented:>8.1f} {loops:>5} "
+              f"{format(mean(spk), '.2f') if spk else '-':>7}")
+    print('\nMean WER per clip')
+    print(f"{'clip':<10}" + ''.join(f'{n:>12}' for n in groups))
+    for cid, by in per_clip.items():
+        print(f'{cid[:8]:<10}' + ''.join(f'{mean(by[n]):>12.0%}' for n in groups))
+
+    # Words the reference lacks although two different models hear them in every run: likely
+    # real speech the reference missed. All Scribe variants count as one model.
+    family = lambda n: n if n in ('mai25', 'nemotron') else 'scribe'
+    print('\nWords the reference lacks but two models hear in every run')
+    gap = 0
+    for cid, by in bags.items():
+        steady = {}
+        for n, runs in by.items():
+            m = runs[0]
+            for x in runs[1:]:
+                m = m & x
+            steady[family(n)] = steady.get(family(n), Counter()) | m
+        extra = [c - Counter(refs[cid]) for c in steady.values()]
+        agreed = Counter()
+        for i, x in enumerate(extra):
+            for y in extra[i + 1:]:
+                agreed |= x & y
+        gap += agreed.total()
+        if agreed:
+            print(f'{cid[:8]}: ' + ', '.join(f'{t}×{n}' if n > 1 else t for t, n in agreed.most_common()))
+    print(f'total {gap}')
+
+
 def cmd_serve(a):
     from serve import serve
     serve(Path(a.out), a.port)
@@ -310,6 +504,8 @@ def main():
     s.add_argument('out')
     s.add_argument('--variants', help=f'comma list; default {",".join(DEFAULT_VARIANTS)}; '
                                       f'opt-in: isolated')
+    s.add_argument('--repeat', type=int, help='run each variant N times, cached as <variant>_r1..rN')
+    s.add_argument('--jobs', type=int, default=4, help='requests in flight at once (default 4)')
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser('refs', help='seed hand-correctable references')
     s.add_argument('out')
@@ -319,6 +515,9 @@ def main():
     s.add_argument('out')
     s.add_argument('-v', '--verbose', action='store_true', help='per-clip WER and phantom keyterms')
     s.set_defaults(fn=cmd_score)
+    s = sub.add_parser('compare', help='repeated runs: mean WER, wrong/dropped/invented words')
+    s.add_argument('out')
+    s.set_defaults(fn=cmd_compare)
     s = sub.add_parser('serve', help='local web UI to correct references and rate variants')
     s.add_argument('out')
     s.add_argument('--port', type=int, default=8777)
