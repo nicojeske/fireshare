@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blind check</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg: #111317; --panel: #181b21; --panel2: #1f232b; --line: #2b303a; --text: #e6e8ec; --muted: #9aa2b0; --accent: #f2994a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 20px 60px; }
+  button, input { font: inherit; color: inherit; }
+  button { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .muted { color: var(--muted); }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin: 8px 0 24px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0; }
+  .line { font-size: 18px; margin: 18px 0 8px; }
+  .gap { display: inline-block; min-width: 60px; border-bottom: 2px dashed var(--accent); margin: 0 4px; }
+  .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .sides button { text-align: left; padding: 18px; font-size: 22px; min-height: 120px; background: var(--panel); overflow-wrap: anywhere; }
+  .sides small { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .none { color: var(--muted); font-style: italic; font-size: 17px; }
+  input { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
+  table { border-collapse: collapse; margin-top: 16px; } td, th { text-align: left; padding: 6px 18px 6px 0; border-bottom: 1px solid var(--line); }
+  #err { color: #ef6b6b; }
+  @media (max-width: 600px) { .sides { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between;margin:0"><span id="pos"></span><span id="title" class="muted"></span></div>
+  <div class="bar"><i id="fill"></i></div>
+  <p id="err" role="alert"></p>
+  <div id="spot"></div>
+  <audio id="au" preload="auto"></audio>
+</main>
+<script>
+const $ = id => document.getElementById(id), au = $('au');
+let spots = [], picks = {}, at = 0, wide = 0, timer = null, busy = false;
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+async function play() {
+  const s = spots[at]; if (!s) return;
+  cancelAnimationFrame(timer);
+  const src = '/audio/' + s.clip;
+  if (!au.src.endsWith(src)) { au.src = src; await new Promise(r => au.addEventListener('loadedmetadata', r, { once: true })); }
+  if (spots[at] !== s) return;
+  const end = s.end + wide;
+  au.currentTime = Math.max(s.start - wide, 0);
+  try { await au.play(); } catch { return; }  // the browser wants a click first
+  const tick = () => { if (au.currentTime >= end) au.pause(); else if (!au.paused) timer = requestAnimationFrame(tick); };
+  tick();
+}
+
+async function choose(pick) {
+  if (busy || !spots[at]) return;
+  busy = true;
+  const id = spots[at].id, answer = { pick, heard: $('heard').value };
+  try {
+    const r = await fetch('/api/blind/' + id, { method: 'PUT', body: JSON.stringify(answer) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    picks[id] = answer; $('err').textContent = '';
+    go(at + 1);
+  } catch (e) { $('err').textContent = 'Not saved (' + e.message + '). Is the server still running?'; }
+  busy = false;
+}
+
+function go(i) { au.pause(); at = Math.max(0, Math.min(i, spots.length)); wide = 0; draw(); play(); }
+
+const side = (key, name) => {
+  const s = spots[at];
+  const b = el('button', { onclick: () => choose(key), className: picks[s.id]?.pick === key ? 'on' : '' });
+  const label = el('small', { textContent: name }); label.append(el('kbd', { textContent: key === 'left' ? 'A' : 'B' }));
+  b.append(label, s[key] ? s[key] : el('span', { className: 'none', textContent: 'nothing was said here' }));
+  return b;
+};
+
+async function draw() {
+  const done = Object.keys(picks).length, box = $('spot');
+  $('fill').style.width = 100 * done / spots.length + '%';
+  if (at >= spots.length) return finish(box, done);
+  const s = spots[at];
+  $('pos').textContent = `Spot ${at + 1} of ${spots.length} · ${done} judged`; $('title').textContent = s.title;
+  const other = (key, text, k) => { const b = el('button', { textContent: text, onclick: () => choose(key), className: picks[s.id]?.pick === key ? 'on' : '' }); b.append(el('kbd', { textContent: k })); return b; };
+  const rep = el('button', { textContent: 'Play again', onclick: play }); rep.append(el('kbd', { textContent: 'Space' }));
+  const more = el('button', { textContent: 'Play more around it', onclick: () => { wide += 2; play(); } }); more.append(el('kbd', { textContent: 'M' }));
+  const back = el('button', { textContent: 'Back', disabled: !at, onclick: () => go(at - 1) }); back.append(el('kbd', { textContent: '←' }));
+  box.replaceChildren(
+    el('div', { className: 'row' }, rep, more, back),
+    el('p', { className: 'line' }, s.before ? '… ' + s.before + ' ' : '', el('span', { className: 'gap' }, '\u00a0'), s.after ? ' ' + s.after + ' …' : ''),
+    el('p', { className: 'muted', textContent: 'What fits in the gap? Pick the version closer to what you hear.' }),
+    el('div', { className: 'sides' }, side('left', 'Version'), side('right', 'Version')),
+    el('div', { className: 'row' }, other('both', 'Both fine', '1'), other('neither', 'Both wrong', '2'), other('unsure', "Can't tell", '3')),
+    el('input', { id: 'heard', placeholder: 'Optional: what was really said (type before picking)', value: picks[s.id]?.heard || '' }));
+}
+
+async function finish(box, done) {
+  $('title').textContent = '';
+  const res = await (await fetch('/api/blind-result')).json();
+  const back = el('button', { textContent: 'Back', onclick: () => go(at - 1) });
+  if (res.left) {
+    $('pos').textContent = `${done} of ${spots.length} judged`;
+    box.replaceChildren(el('p', { textContent: `${res.left} spots are still open. The result appears once all are judged.` }),
+      el('div', { className: 'row' }, el('button', { textContent: 'Go to the next open spot', onclick: () => go(spots.findIndex(s => !picks[s.id])) }), back));
+    return;
+  }
+  $('pos').textContent = 'All spots judged';
+  const t = res.tally, rows = [[res.names.a + ' better', t.a], [res.names.b + ' better', t.b], ['Both fine', t.both], ['Both wrong', t.neither], ["Can't tell", t.unsure]];
+  box.replaceChildren(
+    el('table', {}, ...rows.map(([n, v]) => el('tr', {}, el('td', { textContent: n }), el('td', { textContent: v })))),
+    el('p', { className: 'muted', textContent: `Two equally good models would give a split at least this lopsided ${(100 * res.chance).toFixed(1)}% of the time.` }),
+    el('div', { className: 'row' }, back));
+}
+
+addEventListener('keydown', e => {
+  if (e.target.id === 'heard') { if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const f = { ' ': play, m: () => { wide += 2; play(); }, a: () => choose('left'), b: () => choose('right'), 1: () => choose('both'), 2: () => choose('neither'), 3: () => choose('unsure'), ArrowLeft: () => go(at - 1) }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (f && at < spots.length) { e.preventDefault(); f(); }
+});
+
+fetch('/api/blind').then(async r => {
+  if (!r.ok) throw new Error('no blind check has been prepared');
+  ({ spots, picks } = await r.json());
+  const open = spots.findIndex(s => !picks[s.id]); at = open < 0 ? spots.length : open;
+  draw(); play();
+}).catch(e => { $('err').textContent = 'Could not load: ' + e.message; });
+</script>
+</body>
+</html>

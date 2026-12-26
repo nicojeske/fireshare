@@ -1,18 +1,22 @@
 """Local web UI for the Scribe A/B test: listen, correct references, rate variants blind.
 
-Writes only inside the out folder: refs/<clip>.txt, ratings.json and the clip fields
+Writes only inside the out folder: refs/<clip>.txt, ratings.json, blind.json and the clip fields
 (people, num_speakers) in manifest.json. Binds to localhost.
 """
 import hashlib
 import json
 import mimetypes
 import re
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import blind
 from scribe_ab import clip_keyterms, load, scores, words
 
 UI = Path(__file__).with_name('ui.html')
+BLIND_UI = Path(__file__).with_name('blind.html')
+_blind_lock = threading.Lock()
 _ID = re.compile(r'^[\w.-]+$')
 
 
@@ -81,6 +85,12 @@ def serve(out, port):
                 return self.json(state(out))
             if path == '/api/score':
                 return self.json(scores(out))
+            if path == '/blind':
+                return self.send(200, BLIND_UI.read_bytes(), 'text/html; charset=utf-8')
+            if path in ('/api/blind', '/api/blind-result'):
+                if not (out / 'blind.json').exists():
+                    return self.send(404, b'run `blind` first', 'text/plain')
+                return self.json(blind.state(out) if path == '/api/blind' else blind.result(out))
             m = re.match(r'^/audio/([\w.-]+)$', path)
             if m and (f := self.clip_file(m[1])) and f.exists():
                 return self.audio(f)
@@ -103,6 +113,13 @@ def serve(out, port):
             if len(parts) < 3 or parts[0] != 'api' or not all(_ID.match(p) for p in parts[2:]):
                 return self.send(400, b'bad path', 'text/plain')
             kind, cid = parts[1], parts[2]
+            if kind == 'blind':
+                try:
+                    with _blind_lock:
+                        blind.pick(out, cid, json.loads(self.body()))
+                except (ValueError, AttributeError, FileNotFoundError):
+                    return self.send(400, b'bad pick', 'text/plain')
+                return self.json({'ok': True})
             if kind == 'ref':
                 (out / 'refs').mkdir(exist_ok=True)
                 (out / 'refs' / f'{cid}.txt').write_text(self.body().decode('utf-8'))

@@ -26,6 +26,8 @@ Workflow:
 Other models (`mai25`, `nemotron`, and Scribe itself as `scribe_or`) go through OpenRouter and need OPENROUTER_API_KEY. Replies
 vary between identical requests, so compare models over repeats: `run ... --variants
 scribe_or,mai25,nemotron --repeat 3`, then `compare ab/`.
+References seeded from one model favour it. To decide between two close runs, use
+`blind ab/ RUN_A RUN_B` and judge the differing spots by ear at /blind in `serve`.
 
 Seeding the references from the baseline biases them slightly towards it, so a variant has
 to clearly beat the baseline to count as better.
@@ -255,19 +257,23 @@ def norm_tokens(text, spelling):
     return out
 
 
-def utterance_text(ws, gap=0.8):
-    """Words joined sentence by sentence, each Speaker's sentence kept whole. Under Crosstalk
+def utterance_words(ws, gap=0.8):
+    """Words ordered sentence by sentence, each Speaker's sentence kept whole. Under Crosstalk
     the raw lists interleave Speakers word by word, which would score as errors."""
     utts, last = [], {}
     for w in sorted(ws, key=lambda w: w.get('start') or 0):
         spk, start = w.get('speaker_id'), w.get('start') or 0
         cur = last.get(spk)
-        if cur is None or start - cur['end'] > gap or re.search(r'[.!?]$', cur['words'][-1].strip()):
+        if cur is None or start - cur['end'] > gap or re.search(r'[.!?]$', cur['words'][-1]['text'].strip()):
             cur = last[spk] = {'start': start, 'words': []}
             utts.append(cur)
-        cur['words'].append(w['text'])
+        cur['words'].append(w)
         cur['end'] = w.get('end') or start
-    return ' '.join(t for u in sorted(utts, key=lambda u: u['start']) for t in u['words'])
+    return [w for u in sorted(utts, key=lambda u: u['start']) for w in u['words']]
+
+
+def utterance_text(ws):
+    return ' '.join(w['text'] for w in utterance_words(ws))
 
 
 def collapse_loops(toks, keep=3):
@@ -493,6 +499,12 @@ def cmd_serve(a):
     serve(Path(a.out), a.port)
 
 
+def cmd_blind(a):
+    from blind import build
+    found = build(Path(a.out), a.a, a.b)
+    print(f'{len(found)} spots differ. Now: serve {a.out}, then open http://localhost:8777/blind')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -518,6 +530,11 @@ def main():
     s = sub.add_parser('compare', help='repeated runs: mean WER, wrong/dropped/invented words')
     s.add_argument('out')
     s.set_defaults(fn=cmd_compare)
+    s = sub.add_parser('blind', help='prepare a blind check of two runs, judged at /blind in `serve`')
+    s.add_argument('out')
+    s.add_argument('a', help='run name under raw/, e.g. scribe_or_r1')
+    s.add_argument('b')
+    s.set_defaults(fn=cmd_blind)
     s = sub.add_parser('serve', help='local web UI to correct references and rate variants')
     s.add_argument('out')
     s.add_argument('--port', type=int, default=8777)
